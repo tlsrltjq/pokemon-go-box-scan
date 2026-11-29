@@ -256,6 +256,17 @@ class FieldParserTests(unittest.TestCase):
         evolve = MOVE_SCREEN + boxed(("진화", 77, 530, 24, 11), ("50", 290, 530, 20, 11))
         self.assertNotIn("진화", [m["name"] for m in parse_frame(evolve, 332)["moves"]])
 
+    def test_type_label_between_weight_and_height(self):
+        from boxscan.fields import parse_types
+        row = [("83.2kg", 45, 385, 48, 18), ("1.11m", 241, 385, 46, 15), ("가장 무거움", 45, 403, 46, 12)]
+        self.assertEqual(parse_types(boxed(*row, ("전기 / 강청", 143, 403, 50, 12)), 332), ["ELECTRIC", "STEEL"])
+        self.assertEqual(parse_types(boxed(*row, ("얼음", 167, 395, 18, 11)), 332), ["ICE"])
+        self.assertEqual(parse_frame(boxed(*row, ("물", 167, 400, 12, 11)), 332)["types"], ["WATER"])
+        for text in ("왜머리 / 감", "룰", "전기 /", "불꽃 / 불꽃"):  # garbled, a one-letter guess, cut, repeated
+            self.assertIsNone(parse_types(boxed(*row, (text, 143, 403, 50, 12)), 332), text)
+        self.assertIsNone(parse_types(boxed(("얼음", 167, 395, 18, 11)), 332))  # no weight line to anchor it
+        self.assertIsNone(parse_types(boxed(*row, ("얼음", 40, 403, 18, 11)), 332))  # not in the middle
+
     def test_ten_man_move_keeps_its_digits(self):
         lines = boxed(("체육관 배틀 & 레이드배틀", 63, 400, 94, 11), ("테스트펀치", 43, 435, 50, 16), ("12", 290, 434, 16, 14),
                       ("• 10만볼트 |", 37, 463, 70, 16), ("90", 288, 464, 18, 14))

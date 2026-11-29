@@ -25,6 +25,14 @@ SPECIAL = {
     (889, "Crowned_Shield"): "방패왕의 모습",  # 자마젠타
     (889, "Hero"): "역전의 용사",
     (890, "Eternamax"): "무한다이맥스",  # 무한다이노
+    (351, "Sunny"): "태양의 모습",  # 캐스퐁: fire, water and ice forms with the regular stats
+    (351, "Rainy"): "빗방울의 모습",
+    (351, "Snowy"): "설운의 모습",
+    (555, "Galarian_Standard"): "가라르의 모습",  # 불비달마 (달마모드는 Galarian_Zen)
+    (741, "Baile"): "이글이글스타일",  # 춤추새: four styles with the same stats and their own types
+    (741, "Pompom"): "파칙파칙스타일",
+    (741, "Pau"): "훌라훌라스타일",
+    (741, "Sensu"): "하늘하늘스타일",
 }
 
 

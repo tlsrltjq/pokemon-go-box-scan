@@ -148,6 +148,7 @@ function candidateValues(individual) {
     mega_move: individual.moves?.mega_plus ? (individual.moves.mega_plus.name ?? `${individual.moves.mega_plus.value}+`) : null,
     mega_level: individual.moves?.mega_plus?.mega_level ?? null,
     nickname: individual.nickname?.value ?? "",
+    form: individual.form_from_types ?? null,  // the form the type label picked (autosave.raw_values)
   };
 }
 
@@ -206,7 +207,7 @@ function readForm(formNode) {
     max_moves: formNode.elements.max_name_0 ? readMaxMoves(formNode) : JSON.parse(formNode.dataset.maxMoves || "[]"),
     mega_move: formNode.dataset.megaMove || null,
     mega_level: formNode.dataset.megaLevel || null,
-    form: formNode.elements.form?.value || null,
+    form: formNode.elements.form?.value || formNode.dataset.form || null,
     nickname: get("nickname") || null,
   };
 }
@@ -446,6 +447,7 @@ function candidateRow(individual, index) {
       detailToggle(panel)),
     diff, message);
   if (values.temp_evolution) formNode.dataset.temp = values.temp_evolution;
+  if (values.form) formNode.dataset.form = values.form;
   formNode.dataset.maxMoves = JSON.stringify(values.max_moves);
   if (values.mega_move) formNode.dataset.megaMove = values.mega_move;
   if (values.mega_level) formNode.dataset.megaLevel = values.mega_level;

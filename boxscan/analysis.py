@@ -170,6 +170,11 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
         individual["species"] = species_from_nickname(individual.get("nickname"), data)
     screen_name = (individual["species"] or {}).get("value")
     resolved = species.resolve(screen_name, data)
+    if resolved["form"] is None:
+        by_types = form_from_types(data, resolved["species"], (individual.get("types") or {}).get("value"))
+        if by_types:
+            resolved = {**resolved, "form": by_types}
+            individual["form_from_types"] = by_types
     if individual["species"] and resolved["species"] != screen_name:
         individual["species"] = {**individual["species"], "value": resolved["species"]}
     temp = resolved["temp_evolution"]
@@ -252,6 +257,21 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     if any(m and m.get("marker_kind") == "shadow" for m in [moves.get("fast"), *moves.get("charged", [])]):
         evidence.append("그림자 전용 기술")
     individual["shadow"] = {"value": True if evidence else None, "evidence": evidence}
+
+
+def form_from_types(data: reference.Reference | None, species_name: str | None, read: str | None) -> str | None:
+    """The one form of the species whose types are the ones read on the detail screen ("FIRE" ->
+    캐스퐁 Sunny, "ICE" -> 가라르 불비달마, "ELECTRIC/PSYCHIC" -> 알로라 라이츄). None when the species has one
+    form, when several forms share those types (테오키스, 볼트로스: the stats decide) or none has them."""
+    if data is None or not species_name or not read or not data.types:
+        return None
+    names = data.form_names(species_name)
+    if len(names) < 2:
+        return None
+    pokemon_id = data.forms(species_name)[0].pokemon_id
+    wanted = set(read.split("/"))
+    matching = [name for name in names if set(data.types.get(f"{pokemon_id}|{name}") or []) == wanted]
+    return matching[0] if len(matching) == 1 else None
 
 
 def species_from_nickname(nickname: dict | None, data: reference.Reference | None) -> dict | None:

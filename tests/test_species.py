@@ -81,6 +81,32 @@ class SpeciesNameTests(unittest.TestCase):
         self.assertEqual((unknown["mega_plus"]["name"], unknown["mega_plus"]["match"]), ("새기술+", "none"))
         self.assertIn("아직 없는", unknown["mega_plus"]["reason"])
 
+    def test_type_label_picks_a_form_that_shares_the_regular_stats(self):
+        from boxscan import level, review
+        from boxscan.analysis import apply_reference, form_from_types
+        from boxscan.reference import _type_forms
+        normal = BaseStats(351, "Castform", "Normal", 139, 139, 172)
+        types = {"351|Normal": ["NORMAL"], "351|Sunny": ["FIRE"], "351|Costume": ["NORMAL"],
+                 "386|Normal": ["PSYCHIC"], "386|Attack": ["PSYCHIC"]}
+        lines = {"351|Normal": (139, 139, 172), "351|Sunny": (139, 139, 172), "351|Costume": (139, 139, 172)}
+        type_forms = _type_forms({351: [normal]}, lines, types)
+        self.assertEqual(type_forms, {"351|Sunny": "Normal"})  # a costume with the regular types stays merged
+        data = Reference("t", "", {351: [normal], 386: [BaseStats(386, "Deoxys", "Normal", 345, 115, 137),
+                                                         BaseStats(386, "Deoxys", "Attack", 414, 46, 137)]},
+                         {1.0: 0.1, 20.0: 0.5974}, {"캐스퐁": 351, "테오키스": 386}, types=types, type_forms=type_forms)
+        self.assertEqual(data.form_names("캐스퐁"), ["Normal", "Sunny"])
+        self.assertEqual(form_from_types(data, "캐스퐁", "FIRE"), "Sunny")
+        self.assertIsNone(form_from_types(data, "캐스퐁", "WATER"))  # no such form
+        self.assertIsNone(form_from_types(data, "테오키스", "PSYCHIC"))  # same types: the stats decide
+        (sunny,) = level._stat_options(data, "캐스퐁", None, "Sunny")
+        self.assertEqual((sunny.form, sunny.attack, sunny.stamina), ("Sunny", 139, 172))
+        individual = {"species": {"value": "캐스퐁", "votes": 2, "observations": 2}, "types": {"value": "FIRE", "votes": 2},
+                      "cp": None, "max_hp": None, "appraisals": [], "moves": {"fast": None, "charged": []}}
+        apply_reference(individual, data)
+        self.assertEqual((individual["form_from_types"], individual["state"]["form"]), ("Sunny", "Sunny"))
+        saved = review.normalize({"species": "캐스퐁", "cp": 500, "form": "Sunny"}, data)
+        self.assertEqual(saved["form"], "Sunny")
+
     def test_species_from_nickname_when_the_caption_was_not_read(self):
         from boxscan.analysis import apply_reference, species_from_nickname
         data = named_reference()

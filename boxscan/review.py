@@ -108,7 +108,7 @@ def normalize(raw: dict, reference: Reference | None) -> dict:
     temp = temp or resolved["temp_evolution"]
     if chosen_form and reference is not None and species and reference.forms(species):
         pokemon_id = reference.forms(species)[0].pokemon_id
-        known = {f.form for f in reference.forms(species)} | {
+        known = set(reference.form_names(species)) | {
             c["target"] for c in (reference.form_changes or {}).get(pokemon_id, [])}
         if chosen_form not in known:
             raise ValueError("그 종에 없는 모습입니다.")

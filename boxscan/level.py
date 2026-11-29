@@ -6,6 +6,7 @@ their own stats. When the CP number is hidden behind the Pokémon, the next powe
 and IV can still fix the level (`from_power_up`). Best buddy boosts are not used yet.
 """
 import math
+from dataclasses import replace
 
 from .forms import display_name
 from .reference import BaseStats, Reference
@@ -100,7 +101,11 @@ def _stat_options(reference: Reference, species: str, temp_evolution: str | None
             if change["target"] == form and change.get("stats"):
                 attack, defense, stamina = change["stats"]
                 return [BaseStats(pokemon_id, forms[0].name, form, attack, defense, stamina)]
-        return [f for f in forms if f.form == form]
+        found = [f for f in forms if f.form == form]
+        shared = (reference.type_forms or {}).get(f"{pokemon_id}|{form}")
+        if not found and shared:  # 캐스퐁 태양의 모습: its own types and moves, the regular stats
+            found = [replace(f, form=form) for f in forms if f.form == shared]
+        return found
     return forms
 
 

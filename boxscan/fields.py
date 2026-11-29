@@ -2,10 +2,11 @@
 
 Every value stays a candidate with its source frames. Nothing here is an approved box entry.
 """
+import difflib
 import re
 from collections import Counter
 
-CP = re.compile(r"[cC][pP]\s*(\d{3,4})\b")
+CP =re.compile(r"[cC][pP]\s*(\d{3,4})\b")
 # Other readings of the CP line kept as candidates (spec 5.3): a fifth digit stuck on ("CP34921"), or
 # the number alone when "CP" was read as a separate word ("3492" big and centred near the top).
 CP_LONG = re.compile(r"[cC][pP]\s*(\d{4})\d\b")
@@ -264,6 +265,42 @@ def _cp_candidates(lines: list[dict], width: int | None) -> list[int]:
     return sorted(set(found))
 
 
+# The type label on the detail screen, in the middle of the weight / height row ("드래곤 / 얼음").
+TYPE_NAMES = {"노말": "NORMAL", "불꽃": "FIRE", "물": "WATER", "풀": "GRASS", "전기": "ELECTRIC", "얼음": "ICE",
+              "격투": "FIGHTING", "독": "POISON", "땅": "GROUND", "비행": "FLYING", "에스퍼": "PSYCHIC", "벌레": "BUG",
+              "바위": "ROCK", "고스트": "GHOST", "드래곤": "DRAGON", "악": "DARK", "강철": "STEEL", "페어리": "FAIRY"}
+WEIGHT = re.compile(r"\d\s*kg")
+
+
+def _type_name(token: str) -> str | None:
+    token = re.sub(r"[^가-힣]", "", token)
+    if token in TYPE_NAMES:
+        return TYPE_NAMES[token]
+    if len(token) < 2:  # one-letter types (물, 풀, 독, 땅, 악) only when read exactly
+        return None
+    close = difflib.get_close_matches(token, [n for n in TYPE_NAMES if len(n) >= 2], n=2, cutoff=0.5)
+    return TYPE_NAMES[close[0]] if len(close) == 1 else None
+
+
+def parse_types(lines: list[dict], width: int | None) -> list[str] | None:
+    """The Pokémon's types from the label between weight and height, in game data names
+    (["DRAGON", "ICE"]). None unless every part of the label is a type name."""
+    if not lines:
+        return None
+    width = width or max(line["box"][0] + line["box"][2] for line in lines)
+    weight = next((line for line in lines if WEIGHT.search(line["text"])), None)
+    if weight is None:
+        return None
+    _, top, _, h = weight["box"]
+    for line in lines:
+        x, y, w, _ = line["box"]
+        if 0 < y - top <= 2.5 * max(h, 1) and 0.33 * width <= x + w / 2 <= 0.67 * width:
+            parts = [_type_name(part) for part in line["text"].split("/")]
+            if 1 <= len(parts) <= 2 and all(parts) and len(set(parts)) == len(parts):
+                return parts
+    return None
+
+
 def parse_frame(lines: list[dict], width: int | None = None) -> dict:
     texts = [line["text"].strip() for line in lines]
     found: dict = {"screen": "UNKNOWN"}
@@ -282,6 +319,8 @@ def parse_frame(lines: list[dict], width: int | None = None) -> dict:
         found["resources"] = resources
     if power_up := parse_power_up(lines):
         found["power_up"] = power_up
+    if types := parse_types(lines, width):
+        found["types"] = types
     for text in texts:
         if "cp" not in found and (match := CP.search(text)):
             found["cp"] = int(match[1])
@@ -407,6 +446,7 @@ def _summarize(group: list[dict]) -> dict:
         "code": vote([f["code"] for f in group if "code" in f]),
         "resources": _resources(group),
         "power_up": _power_up(group),
+        "types": vote(["/".join(f["types"]) for f in group if f.get("types")]),
         "nickname": vote([f["nickname"] for f in group if "nickname" in f]),
     }
 

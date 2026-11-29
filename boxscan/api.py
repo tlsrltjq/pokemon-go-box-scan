@@ -158,7 +158,8 @@ def create_app(
             pokemon_id = forms[0].pokemon_id
             learnset = (data.learnsets or {}).get(f"{pokemon_id}|Normal") or {}
             options["boss"] = {
-                "forms": [{"id": f.form, "name": display_name(pokemon_id, f.form) or "기본 모습"} for f in forms],
+                "forms": [{"id": name, "name": display_name(pokemon_id, name) or "기본 모습"}
+                          for name in data.form_names(species)],
                 "temp": [{"id": k, "name": TEMP_NAMES.get(k, k)} for k in (data.temp_stats or {}).get(pokemon_id, {})],
                 "fast": [{"id": m, "name": data.move_names.get(m, m)} for m in learnset.get("fast", [])],
                 "charged": [{"id": m, "name": data.move_names.get(m, m)} for m in learnset.get("charged", [])],
@@ -341,7 +342,8 @@ def create_app(
             pokemon_id = forms[0].pokemon_id
             learnset = (data.learnsets or {}).get(f"{pokemon_id}|Normal") or {}
             options["boss"] = {
-                "forms": [{"id": f.form, "name": display_name(pokemon_id, f.form) or "기본 모습"} for f in forms],
+                "forms": [{"id": name, "name": display_name(pokemon_id, name) or "기본 모습"}
+                          for name in data.form_names(species)],
                 "charged": [{"id": m, "name": data.move_names.get(m, m),
                              "type": raid.TYPE_NAMES.get(getattr(raid._move(data, m), "type", None))}
                             for m in learnset.get("charged", [])],
@@ -635,7 +637,7 @@ def create_app(
         if not forms:
             return []
         pokemon_id = forms[0].pokemon_id
-        names = [f.form for f in forms] + [c["target"] for c in (data.form_changes or {}).get(pokemon_id, [])]
+        names = data.form_names(species) + [c["target"] for c in (data.form_changes or {}).get(pokemon_id, [])]
         options = [{"id": name, "name": display_name(pokemon_id, name) or "기본 모습"} for name in dict.fromkeys(names)]
         return options if len(options) > 1 else []
 

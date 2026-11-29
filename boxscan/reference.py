@@ -101,6 +101,17 @@ class Reference:
     #  "xl": [...], "xl_from": 40, "shadow": 1.2, "purified": 0.9, "overrides": {"890": {"candy", "xl"}}};
     #  index = level - 1 (xl: level - xl_from). Overrides are species with their own candy cost (무한다이노).
     upgrades: dict | None = None
+    # Forms with their own types and moves but another form's stats: "id|form" -> that form
+    # ("351|Sunny" -> "Normal"). `stats` keeps one entry per stat line, so they are not listed there.
+    type_forms: dict[str, str] | None = None
+
+    def form_names(self, korean_name: str) -> list[str]:
+        """Every form of a species: the distinct stat lines first, then the type-only forms."""
+        forms = self.forms(korean_name)
+        if not forms:
+            return []
+        prefix = f"{forms[0].pokemon_id}|"
+        return [f.form for f in forms] + [key[len(prefix):] for key in (self.type_forms or {}) if key.startswith(prefix)]
 
     def candy_name(self, korean_name: str | None) -> str | None:
         """The species whose name the candy carries: 마기라스 -> 애버라스."""
@@ -123,7 +134,8 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
     """Validate and combine the raw files. Raises ValueError when the data looks wrong."""
     try:
         master = json.loads(files["game_master.json"])
-        stats, learnsets = _master_stats(master)
+        lines: dict[str, tuple[int, int, int]] = {}
+        stats, learnsets = _master_stats(master, lines)
         temp_stats, form_changes, enum_ids = _master_extras(master)
         numbers, move_power = _master_moves(master)
         move_names, unmatched = _korean_moves(
@@ -157,7 +169,9 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
         forms.sort(key=lambda form: form.form != "Normal")
     if len(move_names) < 100:
         raise ValueError("기술 이름을 거의 연결하지 못했습니다.")
-    kept = {f"{form.pokemon_id}|{form.form}" for forms in stats.values() for form in forms}
+    types, move_stats, type_chart, weather, battle = _battle_data(master)
+    type_forms = _type_forms(stats, lines, types)
+    kept = {f"{form.pokemon_id}|{form.form}" for forms in stats.values() for form in forms} | set(type_forms)
     learnsets = {key: _resolve(value, numbers) for key, value in learnsets.items() if key in kept}
     notes = {"cpm_checked_levels": len(shared), "cpm_max_difference": worst,
              "stats_from_pogoapi": fallback, "moves_without_korean_name": unmatched}
@@ -170,7 +184,6 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
                 change[key] = sorted({numbers.get(m, m) for m in change[key]})
     mega_moves = _mega_moves(master, move_names)
     notes["mega_moves"] = sum(len(v) for v in mega_moves.values())
-    types, move_stats, type_chart, weather, battle = _battle_data(master)
     max_moves, max_move_by_type, species_max_moves = _max_data(master, files["move_names.csv"])
     temp_boosts = _temp_boosts(master, enum_ids)
     families = _families(master, enum_ids)
@@ -179,7 +192,25 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
         raise ValueError("전투 계산용 데이터(상성·기술·전투 설정)를 읽지 못했습니다.")
     return Reference(version, fetched_at, stats, cpm, names, notes, move_names, move_power, learnsets,
                      temp_stats, form_changes, mega_moves, types, move_stats, type_chart, weather, battle,
-                     max_moves, max_move_by_type, species_max_moves, temp_boosts, families, upgrades)
+                     max_moves, max_move_by_type, species_max_moves, temp_boosts, families, upgrades,
+                     type_forms)
+
+
+def _type_forms(stats: dict[int, list[BaseStats]], lines: dict[str, tuple[int, int, int]],
+                types: dict[str, list[str]]) -> dict[str, str]:
+    """Forms merged into another form's stat line but with their own types (캐스퐁 태양의 모습 is a fire
+    type with Normal stats; 가라르 불비달마 is an ice type with Normal stats): "id|form" -> the form
+    whose stats they share. Costumes have the regular types and are left merged."""
+    found = {}
+    for key, line in lines.items():
+        pokemon_id, form = key.split("|", 1)
+        forms = stats.get(int(pokemon_id), [])
+        if any(f.form == form for f in forms):
+            continue
+        same = next((f for f in forms if (f.attack, f.defense, f.stamina) == line), None)
+        if same is not None and types.get(key) and types.get(key) != types.get(f"{pokemon_id}|{same.form}"):
+            found[key] = same.form
+    return found
 
 
 def _upgrades(master: list[dict]) -> dict | None:
@@ -479,7 +510,10 @@ def _add(stats: dict[int, list[BaseStats]], entry: BaseStats) -> None:
     forms.append(entry)
 
 
-def _master_stats(master: list[dict]) -> tuple[dict[int, list[BaseStats]], dict]:
+def _master_stats(master: list[dict], lines: dict[str, tuple[int, int, int]] | None = None
+                  ) -> tuple[dict[int, list[BaseStats]], dict]:
+    """Distinct stat lines per species and every form's learnset. With `lines`, also every form's own
+    stat line ("351|Sunny" -> (139, 139, 172)), including forms merged into another one's stats."""
     stats: dict[int, list[BaseStats]] = {}
     learnsets: dict[str, dict[str, set[str]]] = {}
     for item in master:
@@ -494,6 +528,9 @@ def _master_stats(master: list[dict]) -> tuple[dict[int, list[BaseStats]], dict]
         form = _form_code(name, settings.get("form"))
         _add(stats, BaseStats(int(match[1]), name.title(), form, int(base["baseAttack"]),
                               int(base["baseDefense"]), int(base["baseStamina"])))
+        if lines is not None:
+            lines.setdefault(f"{int(match[1])}|{form}",
+                             (int(base["baseAttack"]), int(base["baseDefense"]), int(base["baseStamina"])))
         learnset = learnsets.setdefault(f"{int(match[1])}|{form}", {})
         for key, role in LEARNSET_KEYS.items():
             learnset.setdefault(role, set()).update(str(m) for m in settings.get(key) or [])
@@ -550,6 +587,7 @@ def to_json(reference: Reference) -> dict:
         "temp_boosts": reference.temp_boosts,
         "families": {str(k): v for k, v in (reference.families or {}).items()},
         "upgrades": reference.upgrades,
+        "type_forms": reference.type_forms,
     }
 
 
@@ -570,7 +608,8 @@ def from_json(data: dict) -> Reference:
                      data.get("types"), data.get("move_stats"), data.get("type_chart"),
                      data.get("weather"), data.get("battle"), data.get("max_moves"),
                      data.get("max_move_by_type"), data.get("species_max_moves"), data.get("temp_boosts"),
-                     {int(k): v for k, v in (data.get("families") or {}).items()}, data.get("upgrades"))
+                     {int(k): v for k, v in (data.get("families") or {}).items()}, data.get("upgrades"),
+                     data.get("type_forms"))
 
 
 def rebuild(data_dir: Path) -> dict:

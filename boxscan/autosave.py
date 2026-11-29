@@ -67,6 +67,7 @@ def raw_values(individual: dict) -> dict:
         "mega_move": (plus.get("name") or f"{plus['value']}+") if plus else None,
         "mega_level": plus.get("mega_level") if plus else None,
         "nickname": value("nickname"),
+        "form": individual.get("form_from_types"),  # the form the type label picked (캐스퐁 태양의 모습)
     }
 
 
