@@ -40,7 +40,7 @@ SOURCES = {
 USER_AGENT = "boxscan-raid-bosses/0.1"
 KEEP_VERSIONS = 20
 KEEP_CACHE = 300
-SUMMARY_VERSION = 2  # bump when summary() gains fields, so saved results are computed again
+SUMMARY_VERSION = 4  # bump when summary() gains fields or names change (3: 테오키스 (어택폼), 4: mega parties), so saved results are computed again
 CATCH_LEVEL = 20.0  # raid and max battle catch CP is shown at level 20
 
 # Source level -> (raid tier in raid.RULESET, shadow raid)
@@ -322,6 +322,54 @@ def mapped(reference: Reference, listing: dict) -> dict:
                                                      if b.get("tier") in MAX_LEVELS.values() else 1, b["index"])),
         "failed": sum(1 for b in raids + max_list if b["status"] != "ok"),
     }
+
+
+CALENDAR_INDEX = 1000  # calendar bosses come after the source list's own indexes
+CALENDAR_MAX_DAYS = 7
+MAX_EVENT_TYPES = {"max-battles", "max-mondays"}
+
+
+def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict], now: datetime | None = None) -> list[dict]:
+    """Max battle bosses from the event calendar, for when the source's current list has none (it was
+    empty on 2026-11-29): Pokémon named in a Max Battle Day or Max Monday that is on now or starts
+    within a week. Gigantamax is the 거다이맥스 tier; a Dynamax boss's tier is not published, so it is
+    calculated as 3성 and said to be a guess. Bosses the source already lists are skipped."""
+    if not calendar or reference is None:
+        return []
+    now = now or datetime.now()
+    taken = {(b.get("species"), b.get("form")) for b in listed if b.get("status") == "ok"}
+    found = []
+    for event in calendar.get("events", []):
+        if event.get("type") not in MAX_EVENT_TYPES or event.get("status") == "ended":
+            continue
+        start = datetime.fromisoformat(event["start"]) if event.get("start") else None
+        if event.get("status") == "upcoming" and (start is None or (start - now).days >= CALENDAR_MAX_DAYS):
+            continue
+        for pokemon in event.get("featured") or event.get("bosses") or []:
+            pokemon_id = pokemon.get("dex")
+            if not pokemon_id or not pokemon.get("species"):
+                continue
+            form = pokemon.get("form") if pokemon.get("form") and _known_form(reference, pokemon_id, pokemon["form"]) else None
+            if (pokemon["species"], form) in taken:
+                continue
+            taken.add((pokemon["species"], form))
+            gmax = pokemon.get("max") == "거다이맥스"
+            tier = "gmax" if gmax else "3"
+            form_name = display_name(pokemon_id, form)
+            found.append({
+                "kind": "max", "status": "ok", "reason": None, "index": CALENDAR_INDEX + len(found),
+                "source": {"level": "calendar", "id": pokemon["species"], "form": form, "cp_range": None,
+                           "name_en": event["name"]},
+                "notes": [f"이벤트 달력의 '{event['name']}' 일정에서 가져온 보스입니다(출처의 현재 맥스배틀 목록에는 없음)." +
+                          ("" if gmax else " 등급은 달력에 없어 3성으로 짐작해 계산합니다.")],
+                "label": pokemon["species"] + (f" ({form_name})" if form_name else ""),
+                "species": pokemon["species"], "pokemon_id": pokemon_id, "form": form, "form_name": form_name,
+                "temp": None, "temp_name": None, "variant": None, "tier": tier,
+                "tier_name": max_battle.RULESET["tiers"][tier]["name"] + ("" if gmax else " (짐작)"), "shadow": False,
+                "types": [raid.TYPE_NAMES.get(t, t) for t in raid._types(reference, pokemon_id, form)],
+                "calendar_event": {k: event.get(k) for k in ("name", "type_name", "start", "end", "status", "link")},
+            })
+    return found
 
 
 # ---------------------------------------------------------------- the list against the event calendar

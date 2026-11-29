@@ -1,11 +1,10 @@
-// Event calendar on the 이벤트 page: live events as swipeable cards with how much time is left, a
-// strip of the next 14 days, and the chosen day's timeline. The 레이드 추천 page loads it too, for
+// Event calendar on the 이벤트 page: today at the top, what is on now as a list (raids first, long
+// seasons and research folded), and the next 14 days one after another. The 레이드 추천 page loads it too, for
 // each boss's schedule, the next raids and the boss list check, without the calendar card.
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const CALENDAR_DAYS = 14;
 const LONG_MS = 26 * 3_600_000;
 let calendar = null;
-let selectedDay = null;
 
 const parseLocal = text => (text ? new Date(text) : null);  // "2026-12-01T22:00" is local time
 const dayKey = date => `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
@@ -19,17 +18,25 @@ function eventCategory(event) {
   return "event";
 }
 
-// A Korean headline from the details when there are any; the published English name stays below it.
+// A Korean headline from the details when there are any (forms of one boss counted: 테오키스 (4가지 모습));
+// the published English name stays below it. Events without Pokémon keep the English name.
 function eventTitle(event) {
-  const names = event.bosses.map(b => b.name);
+  const seen = new Map();
+  for (const boss of event.bosses) seen.set(boss.name.replace(/\s*\(.*\)$/, ""), (seen.get(boss.name.replace(/\s*\(.*\)$/, "")) ?? 0) + 1);
+  const names = [...seen].map(([name, count]) => count > 1 ? `${name} (${count}가지 모습)` : name);
   if (names.length) return `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}` : ""}`;
   if (event.spotlight) return event.spotlight.name;
   if (event.spawns.length) return event.spawns.slice(0, 3).join(", ");
+  if (event.featured?.length) return event.featured.map(p => p.name).join(", ");  // named in the title only
   return event.name;
 }
 
 function eventPokemon(event) {
-  return [...event.bosses, ...(event.spotlight ? [event.spotlight] : [])].filter(p => p.dex).slice(0, 3);
+  const unique = new Map();
+  for (const p of [...event.bosses, ...(event.spotlight ? [event.spotlight] : []), ...(event.featured ?? [])]) {
+    if (p.dex && !unique.has(p.dex)) unique.set(p.dex, p);
+  }
+  return [...unique.values()].slice(0, 3);
 }
 
 function remaining(end, now) {
@@ -39,9 +46,11 @@ function remaining(end, now) {
   return `${Math.floor(hours / 24)}일 남음`;
 }
 
+// Pokémon images when the event has Pokémon; otherwise a sign of its kind instead of a letter.
+const CATEGORY_MARK = { raid: "⚔", catch: "◎", season: "▤", event: "★" };
 function spriteStack(event) {
   const list = eventPokemon(event);
-  if (!list.length) return element("span", { class: `event-mark ${eventCategory(event)}` }, event.type_name.slice(0, 1));
+  if (!list.length) return element("span", { class: `event-mark ${eventCategory(event)}`, "aria-hidden": "true" }, CATEGORY_MARK[eventCategory(event)]);
   return element("span", { class: "sprite-stack" }, ...list.map(p => avatar({ ...p, name: p.species ?? p.name }, "sm")));
 }
 
@@ -50,54 +59,38 @@ function linked(event, attrs, ...children) {
     : element("div", { ...attrs, title: event.name }, ...children);
 }
 
-function liveCard(event, now) {
+const isLong = event => {
   const start = parseLocal(event.start);
   const end = parseLocal(event.end);
-  const share = start && end ? Math.min(1, Math.max(0, (now - start) / (end - start))) : null;
-  return linked(event, { class: `live-card ${eventCategory(event)}` },
-    element("div", { class: "live-top" }, spriteStack(event), element("span", { class: "event-kind" }, event.type_name)),
-    element("strong", { class: "live-title" }, eventTitle(event)),
-    element("span", { class: "live-name" }, event.name),
-    share === null ? null : element("span", { class: "progress", style: `--done:${Math.round(share * 100)}%` }),
-    element("span", { class: "live-when" }, end ? `${remaining(end, now)} · ${shortDate(end)} ${clock(end)}까지` : "진행 중"));
-}
+  return Boolean(start && end && end - start > 14 * 24 * 3_600_000) || ["season", "go-pass", "go-battle-league"].includes(event.type)
+    || /research/.test(event.type ?? "");
+};
 
-function dayEvents(day) {
-  const startOfDay = new Date(day.getFullYear(), day.getMonth(), day.getDate());
-  const endOfDay = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-  return calendar.events.filter(event => {
-    const start = parseLocal(event.start);
-    const end = parseLocal(event.end);
-    if (!start || event.status === "ended") return false;
-    const long = end && end - start > LONG_MS;
-    return long ? start >= startOfDay && start < endOfDay : start < endOfDay && (end ?? start) >= startOfDay;
-  }).sort((a, b) => (a.start < b.start ? -1 : 1));
-}
-
-function dayPill(day, today, events) {
-  const key = dayKey(day);
-  const categories = [...new Set(events.map(eventCategory))].slice(0, 3);
-  const pill = element("button", { type: "button", class: `day-pill${key === selectedDay ? " selected" : ""}${key === dayKey(today) ? " today" : ""}`,
-    "aria-pressed": String(key === selectedDay), "aria-label": `${day.getMonth() + 1}월 ${day.getDate()}일 일정 ${events.length}개` },
-    element("span", { class: "pill-weekday" }, key === dayKey(today) ? "오늘" : WEEKDAYS[day.getDay()]),
-    element("span", { class: "pill-date" }, String(day.getDate())),
-    element("span", { class: "pill-dots" }, ...categories.map(c => element("i", { class: c }))));
-  pill.addEventListener("click", () => { selectedDay = key; showCalendar(); });
-  return pill;
-}
-
-function timelineRow(event) {
+// One event as a row: sign or images, Korean title, kind, and when (left time for live, time for the agenda).
+function eventRow(event, when, now) {
   const start = parseLocal(event.start);
   const end = parseLocal(event.end);
-  const long = end && end - start > LONG_MS;
-  const time = long ? ["시작", clock(start)] : [clock(start), end ? clock(end) : ""];
-  return element("li", { class: "timeline-row" },
-    element("span", { class: "timeline-time" }, element("strong", {}, time[0]), element("span", {}, time[1])),
-    linked(event, { class: `timeline-card ${eventCategory(event)}` }, spriteStack(event),
-      element("span", { class: "timeline-text" },
-        element("span", { class: "event-kind" }, event.type_name + (long && end ? ` · ${shortDate(end)}까지` : "")),
-        element("strong", {}, eventTitle(event)),
-        element("span", { class: "live-name" }, event.name + (event.spotlight?.bonus ? ` · ${event.spotlight.bonus}` : "")))));
+  const title = eventTitle(event);
+  const share = event.status === "live" && start && end ? Math.min(1, Math.max(0, (now - start) / (end - start))) : null;
+  return linked(event, { class: `event-row ${eventCategory(event)}` }, spriteStack(event),
+    element("span", { class: "event-text" },
+      element("strong", {}, title),
+      element("span", { class: "event-kind" }, [event.type_name, title !== event.name ? event.name : null,
+        event.spotlight?.bonus].filter(Boolean).join(" · ")),
+      share === null ? null : element("span", { class: "progress", style: `--done:${Math.round(share * 100)}%` })),
+    element("span", { class: "event-when" }, when));
+}
+
+function liveWhen(event, now) {
+  const end = parseLocal(event.end);
+  return end ? `${remaining(end, now)} · ${shortDate(end)} ${clock(end)}까지` : "진행 중";
+}
+
+function agendaWhen(event) {
+  const start = parseLocal(event.start);
+  const end = parseLocal(event.end);
+  if (!end) return `${clock(start)} 시작`;
+  return end - start > LONG_MS ? `${clock(start)} 시작 · ${shortDate(end)}까지` : `${clock(start)}–${clock(end)}`;
 }
 
 // The saved list against the saved calendar (both as last fetched), in this device's local time.
@@ -141,55 +134,114 @@ function renderListCheck(box, check) {
   box.hidden = false;
 }
 
+// The check as a small badge ("목록 확인 필요 1") that opens the lines below it; used on both pages.
+function listCheckBadge(check) {
+  const box = document.querySelector("#list-check");
+  const toggle = document.querySelector("#list-check-toggle");
+  if (!box || !toggle) return;
+  const wasOpen = !box.hidden;
+  renderListCheck(box, check);
+  const lines = box.querySelectorAll("p").length;
+  const warnings = box.querySelectorAll(".warn-text").length;
+  toggle.hidden = !lines;
+  toggle.classList.toggle("warn", warnings > 0);
+  toggle.textContent = warnings ? `목록 확인 필요 ${warnings}` : "목록 참고";
+  box.hidden = !lines || !wasOpen;
+  toggle.setAttribute("aria-expanded", String(!box.hidden));
+  if (!toggle.dataset.bound) {
+    toggle.dataset.bound = "1";
+    toggle.addEventListener("click", () => {
+      box.hidden = !box.hidden;
+      toggle.setAttribute("aria-expanded", String(!box.hidden));
+    });
+  }
+}
+
 function showCalendar() {
   const source = document.querySelector("#calendar-source");
+  const todayBox = document.querySelector("#calendar-today");
   const nowBox = document.querySelector("#calendar-now");
-  const strip = document.querySelector("#calendar-strip");
-  const dayBox = document.querySelector("#calendar-day");
+  const daysBox = document.querySelector("#calendar-days");
   const later = document.querySelector("#calendar-later");
-  if (!nowBox) return;  // a page without the calendar card
+  if (!nowBox) return;  // a page without the calendar
   if (!calendar?.version) {
-    source.textContent = "저장된 이벤트 달력이 없습니다. 아래 갱신 버튼을 누르면 보스 목록과 함께 받습니다.";
-    [nowBox, strip, dayBox, later].forEach(node => node.replaceChildren());
+    source.textContent = "저장된 이벤트 달력이 없습니다. 갱신을 누르면 보스 목록과 함께 받습니다.";
+    [todayBox, nowBox, daysBox, later].forEach(node => node.replaceChildren());
     return;
   }
   const now = new Date();
-  source.replaceChildren("출처 ", element("a", { href: calendar.source_home, target: "_blank", rel: "noopener" }, calendar.credit),
-    ` · ${new Date(calendar.fetched_at).toLocaleDateString("ko-KR")} 받음`);
-
-  const live = calendar.events.filter(e => e.status === "live")
-    .sort((a, b) => (b.raid - a.raid) || ((a.end ?? "9") < (b.end ?? "9") ? -1 : 1));
-  nowBox.replaceChildren(element("div", { class: "row-head" }, element("h3", {}, "지금 진행 중"), element("span", { class: "count" }, String(live.length))),
-    live.length ? element("div", { class: "live-rail" }, ...live.map(e => liveCard(e, now)))
-      : element("p", { class: "muted" }, "지금 진행 중인 이벤트가 없습니다."));
-
+  const fetched = new Date(calendar.fetched_at);
+  source.textContent = `달력 ${shortDate(fetched)} ${clock(fetched)} 받음`;
+  document.querySelector("#calendar-credit")?.replaceChildren("출처 ",
+    element("a", { href: calendar.source_home, target: "_blank", rel: "noopener" }, calendar.credit));
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const days = Array.from({ length: CALENDAR_DAYS }, (_, i) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + i));
-  const perDay = new Map(days.map(d => [dayKey(d), dayEvents(d)]));
-  if (!selectedDay || !perDay.has(selectedDay)) {
-    selectedDay = dayKey(days.find(d => perDay.get(dayKey(d)).length) ?? today);
-  }
-  strip.replaceChildren(element("div", { class: "row-head" }, element("h3", {}, "다가오는 일정"),
-    element("span", { class: "muted" }, `${days[0].getMonth() + 1}/${days[0].getDate()} – ${days.at(-1).getMonth() + 1}/${days.at(-1).getDate()}`)),
-    element("div", { class: "day-strip", role: "group", "aria-label": "날짜 고르기" }, ...days.map(d => dayPill(d, today, perDay.get(dayKey(d))))));
-  const stripRow = strip.querySelector(".day-strip");
-  const pill = stripRow.querySelector(".selected");
-  if (pill) stripRow.scrollLeft = pill.offsetLeft - stripRow.offsetLeft - (stripRow.clientWidth - pill.offsetWidth) / 2;  // keep the chosen day in view
-  const chosen = days.find(d => dayKey(d) === selectedDay);
-  const items = perDay.get(selectedDay);
-  dayBox.replaceChildren(element("p", { class: "day-title" }, `${chosen.getMonth() + 1}월 ${chosen.getDate()}일 ${WEEKDAYS[chosen.getDay()]}요일`),
-    items.length ? element("ol", { class: "timeline" }, ...items.map(timelineRow))
-      : element("p", { class: "muted" }, "이날 새로 시작하는 일정은 없습니다. 이어지는 이벤트는 위 진행 중 카드에 있습니다."));
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  const live = calendar.events.filter(e => e.status === "live");
 
+  // 오늘: the raid bosses on now and what else happens today (raid hour, spotlight, community day, max monday).
+  const raidBosses = new Map();
+  for (const event of live.filter(e => e.raid)) {
+    for (const boss of event.bosses) {
+      const name = boss.name.replace(/\s*\(.*\)$/, "");
+      if (!raidBosses.has(name)) raidBosses.set(name, { boss, event });
+    }
+  }
+  const todays = calendar.events.filter(e => {
+    const start = parseLocal(e.start);
+    const end = parseLocal(e.end);
+    return e.status !== "ended" && start && start < tomorrow && (end ?? start) >= today && !isLong(e) && (!end || end - start <= LONG_MS);
+  }).sort((a, b) => (a.start < b.start ? -1 : 1));
+  todayBox.replaceChildren(
+    element("div", { class: "row-head" }, element("h2", {}, `오늘 ${shortDate(today)}`)),
+    raidBosses.size ? element("div", { class: "today-raids" },
+      element("span", { class: "today-label" }, "지금 레이드"),
+      ...[...raidBosses.values()].map(({ boss, event }) => element("a", { class: "today-boss", href: "/raid",
+        title: `${boss.name} · ${liveWhen(event, now)} · 레이드 추천에서 파티 보기` },
+        avatar({ ...boss, name: boss.species ?? boss.name }, "sm"), element("span", {}, boss.name.replace(/\s*\(.*\)$/, "")))),
+      element("a", { class: "today-more", href: "/raid" }, "추천 파티 →")) : null,
+    todays.length ? element("div", { class: "event-list" }, ...todays.map(e => eventRow(e,
+      e.status === "live" ? `지금 · ${clock(parseLocal(e.end))}까지` : agendaWhen(e), now)))
+      : element("p", { class: "muted" }, "오늘 따로 시작하는 짧은 이벤트(레이드 아워·스포트라이트 아워 등)는 없습니다."));
+
+  // 진행 중: raids first, then events; seasons, passes and long research folded.
+  const byEnd = (a, b) => ((a.end ?? "9") < (b.end ?? "9") ? -1 : 1);
+  const liveRaids = live.filter(e => e.raid).sort(byEnd);
+  const liveEvents = live.filter(e => !e.raid && !isLong(e)).sort(byEnd);
+  const liveLong = live.filter(e => !e.raid && isLong(e)).sort(byEnd);
+  const group = (title, events) => events.length ? element("section", { class: "event-group" },
+    element("h3", {}, title, element("span", { class: "tab-count" }, String(events.length))),
+    element("div", { class: "event-list" }, ...events.map(e => eventRow(e, liveWhen(e, now), now)))) : null;
+  nowBox.replaceChildren(element("div", { class: "row-head" }, element("h2", {}, "지금 진행 중")),
+    ...(live.length ? [group("레이드·맥스배틀", liveRaids), group("이벤트", liveEvents),
+      liveLong.length ? element("details", { class: "event-group long" },
+        element("summary", {}, `시즌·패스·리서치 ${liveLong.length}개`),
+        element("div", { class: "event-list" }, ...liveLong.map(e => eventRow(e, liveWhen(e, now), now)))) : null]
+      : [element("p", { class: "muted" }, "지금 진행 중인 이벤트가 없습니다.")]));
+
+  // 다가오는 일정: the next 14 days one after another, each event on the day it starts.
   const lastDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() + CALENDAR_DAYS);
-  const after = calendar.events.filter(e => e.status === "upcoming" && parseLocal(e.start) >= lastDay);
+  const upcoming = calendar.events.filter(e => e.status === "upcoming" && parseLocal(e.start) >= tomorrow && parseLocal(e.start) < lastDay)
+    .sort((a, b) => (a.start < b.start ? -1 : 1));
+  const perDay = new Map();
+  for (const event of upcoming) {
+    const key = dayKey(parseLocal(event.start));
+    if (!perDay.has(key)) perDay.set(key, []);
+    perDay.get(key).push(event);
+  }
+  daysBox.replaceChildren(element("div", { class: "row-head" }, element("h2", {}, "다가오는 일정"),
+    element("span", { class: "muted" }, `${shortDate(tomorrow)} – ${shortDate(new Date(lastDay - 1))}`)),
+    ...(perDay.size ? [...perDay].map(([, events]) => {
+      const day = parseLocal(events[0].start);
+      return element("section", { class: "agenda-day" },
+        element("h3", {}, shortDate(day), element("span", { class: "muted" }, ` · ${Math.round((new Date(day.getFullYear(), day.getMonth(), day.getDate()) - today) / 86_400_000)}일 뒤`)),
+        element("div", { class: "event-list" }, ...events.map(e => eventRow(e, agendaWhen(e), now))));
+    }) : [element("p", { class: "muted" }, "2주 안에 새로 시작하는 일정이 없습니다.")]));
+
+  const after = calendar.events.filter(e => e.status === "upcoming" && parseLocal(e.start) >= lastDay)
+    .sort((a, b) => (a.start < b.start ? -1 : 1));
   later.replaceChildren(...(after.length ? [element("details", { class: "cal-later" },
-    element("summary", {}, `2주 뒤 일정 ${after.length}개`),
-    element("ol", { class: "timeline" }, ...after.map(e => {
-      const row = timelineRow(e);
-      row.querySelector(".timeline-time strong").textContent = shortDate(parseLocal(e.start));
-      return row;
-    })))] : []));
+    element("summary", {}, `그 뒤 일정 ${after.length}개`),
+    element("div", { class: "event-list" }, ...after.map(e => eventRow(e, `${shortDate(parseLocal(e.start))} ${clock(parseLocal(e.start))}`, now))))] : []));
 }
 
 // The raid-rotation event a boss card belongs to: "12/1(화) 22:00까지 · 4일 남음".

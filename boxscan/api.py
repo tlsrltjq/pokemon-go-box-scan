@@ -225,7 +225,14 @@ def create_app(
             raise HTTPException(500, f"저장된 보스 목록을 읽지 못했습니다: {error}") from None
         if listing is None:
             return {"version": None, "raids": [], "max_battles": [], "failed": 0, "errors": {}}
-        return raid_bosses.mapped(data, listing)
+        result = raid_bosses.mapped(data, listing)
+        # Max battles the source does not list (its list can be empty) come from the event calendar.
+        try:
+            calendar = events.view(events.current(store.root), data)
+        except (OSError, ValueError, KeyError):
+            calendar = None
+        result["max_battles"] += raid_bosses.calendar_max(data, calendar, result["max_battles"])
+        return result
 
     def with_calendar_check(listing: dict, data) -> dict:
         """The saved list compared with the saved calendar; never downloads."""

@@ -237,13 +237,30 @@ async function prefill(params = new URLSearchParams(location.search)) {
 
 const optionsReady = loadOptions();
 
+// The calculator lives in a panel over the boss list: "다른 보스 계산", a boss's "직접 계산" link, or a
+// /raid?species=… link opens it.
+const manualDialog = document.querySelector("#manual-dialog");
+function openManual() {
+  if (!manualDialog.open) manualDialog.showModal();
+}
+document.querySelector("#manual-open").addEventListener("click", () => {
+  openManual();
+  form.elements.species.focus();
+});
+document.querySelector("#manual-close").addEventListener("click", () => manualDialog.close());
+manualDialog.addEventListener("click", event => { if (event.target === manualDialog) manualDialog.close(); });
+manualDialog.addEventListener("close", () => {
+  if (location.search) history.replaceState(null, "", location.pathname);
+});
+
 function openRaidBoss(params) {
   history.replaceState(null, "", `/raid?${params}`);
-  document.querySelector("#manual").scrollIntoView({ behavior: "smooth", block: "start" });
+  openManual();
+  manualDialog.scrollTop = 0;
   optionsReady.then(() => prefill(params)).catch(error => { status.textContent = error.message; });
 }
 
 optionsReady.then(() => {
-  if (new URLSearchParams(location.search).get("species")) document.querySelector("#manual").scrollIntoView({ block: "start" });
+  if (new URLSearchParams(location.search).get("species")) openManual();
   return prefill();
 }).catch(error => { status.textContent = error.message; });

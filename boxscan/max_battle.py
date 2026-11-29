@@ -190,8 +190,8 @@ def fighter(reference: Reference, entry: dict) -> tuple[MaxFighter | None, str |
 
     marks = "".join(mark for key, mark in (("shiny", "*"), ("lucky", "♣"), ("background", "◆")) if entry.get(key) is True)
     form_name = entry.get("form_name") if form != "Normal" else None
-    label = (f"{species}{marks} ({form_name})" if form_name and form_name.endswith(("모습", "용사", "다이맥스"))
-             else (form_name or species) + marks)
+    label = (form_name + marks if form_name and species in form_name else
+             f"{species}{marks} ({form_name})" if form_name else species + marks)
     if entry.get("shadow") is True:
         label += " (그림자)"
     return MaxFighter(entry["id"], label, attack, defense, int(hp), _types(reference, stats.pokemon_id, form), fast,

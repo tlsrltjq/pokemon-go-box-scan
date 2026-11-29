@@ -175,6 +175,36 @@ def pokemon(name: str, reference: Reference | None, english: dict[str, int] | No
             "shadow": shadow, "mapped": True}
 
 
+PREFIXES = {"Mega", "Primal", "Shadow", *REGIONAL}
+MAX_WORDS = {"Dynamax": "다이맥스", "Gigantamax": "거다이맥스"}
+REGION_FORMS = {"Alolan": "Alola", "Galarian": "Galarian", "Hisuian": "Hisuian", "Paldean": "Paldea"}  # game data form codes
+
+
+def featured(name: str, reference: Reference | None, english: dict[str, int] | None = None) -> list[dict]:
+    """The Pokémon an event is named after when its details list none ("Regidrago Raid Hour",
+    "Dynamax Cryogonal during Max Monday", "Tornadus, Thundurus and Landorus … Raid Hour"), so the page
+    can show them in Korean. Whole words only, longer names first, in the order they appear (at most 3)."""
+    english = _names(reference) if english is None else english
+    words = re.findall(r"[A-Za-z][A-Za-z'.\-]*", name)
+    used, found = set(), []
+    for size in (3, 2, 1):
+        for i in range(len(words) - size + 1):
+            span = set(range(i, i + size))
+            if span & used or re.sub(r"[^a-z]", "", "".join(words[i:i + size]).lower()) not in english:
+                continue
+            start = i
+            while start > 0 and words[start - 1] in PREFIXES and start - 1 not in used:
+                start -= 1
+            hit = pokemon(" ".join(words[start:i + size]), reference, english)
+            if hit["mapped"]:
+                used |= set(range(start, i + size))
+                state = next((MAX_WORDS[w] for w in words[max(0, start - 1):start] if w in MAX_WORDS), None)
+                region = next((REGION_FORMS[w] for w in words[start:i] if w in REGION_FORMS), None)
+                found.append((start, {**hit, "name": f"{state} {hit['name']}" if state else hit["name"], "max": state,
+                                      "form": region}))
+    return [item for _, item in sorted(found, key=lambda pair: pair[0])][:3]
+
+
 def shadow_event(event: dict) -> bool:
     """A shadow raid rotation ("Shadow Dialga in Shadow Raids"): its bosses are published without the
     "Shadow" word, so the event name says they are shadow bosses."""
@@ -230,6 +260,8 @@ def view(listing: dict | None, reference: Reference | None, now: datetime | None
                        for s in community.get("spawns") or [] if isinstance(s, dict) and s.get("name")],
             "bonuses": [str(b.get("text")) for b in community.get("bonuses") or [] if isinstance(b, dict) and b.get("text")],
         }
+        item["featured"] = (featured(event["name"], reference, english)
+                            if not item["bosses"] and not item["spotlight"] and not item["spawns"] else [])
         shown.append(item)
     shown.sort(key=lambda e: (e["status"] == "ended", e["start"] or "", e["end"] or ""))
     manifest = listing["manifest"]

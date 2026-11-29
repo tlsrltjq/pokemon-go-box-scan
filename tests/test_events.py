@@ -116,3 +116,21 @@ class EventTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeaturedTests(unittest.TestCase):
+    def test_pokemon_named_in_the_title_only(self):
+        from boxscan.reference import BaseStats, Reference
+        stats = {895: [BaseStats(895, "Regidrago", "Normal", 1, 1, 1)], 615: [BaseStats(615, "Cryogonal", "Normal", 1, 1, 1)],
+                 641: [BaseStats(641, "Tornadus", "Normal", 1, 1, 1)], 642: [BaseStats(642, "Thundurus", "Normal", 1, 1, 1)],
+                 27: [BaseStats(27, "Sandshrew", "Normal", 1, 1, 1)], 250: [BaseStats(250, "Ho_Oh", "Normal", 1, 1, 1)]}
+        data = Reference("t", "", stats, {1.0: 0.1}, {"레지드래고": 895, "프리지오": 615, "토네로스": 641, "볼트로스": 642,
+                                                     "모래두지": 27, "칠색조": 250})
+        names = lambda title: [p["name"] for p in events.featured(title, data)]
+        self.assertEqual(names("Regidrago Raid Hour"), ["레지드래고"])
+        self.assertEqual(names("Dynamax Cryogonal during Max Monday"), ["다이맥스 프리지오"])
+        self.assertEqual(names("Dynamax Alolan Sandshrew during Max Monday"), ["다이맥스 모래두지 (알로라)"])
+        self.assertEqual(names("Tornadus (Therian Forme) and Thundurus (Therian Forme) Raid Hour"), ["토네로스", "볼트로스"])
+        self.assertEqual(names("Ho-Oh Raid Hour"), ["칠색조"])
+        self.assertEqual(names("Twilight Wishes"), [])
+        self.assertEqual(names("GO Pass: December"), [])

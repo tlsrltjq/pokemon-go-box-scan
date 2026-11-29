@@ -6,7 +6,7 @@ const eventRefresh = document.querySelector("#refresh");
 // The boss list is only read for the check; without game data or a list the check is left out.
 async function loadListCheck(url = "/api/raids/current", init) {
   const listing = await jsonResponse(await fetch(url, init));
-  renderListCheck(document.querySelector("#list-check"), listing.calendar_check);
+  listCheckBadge(listing.calendar_check);
   return listing;
 }
 
@@ -16,7 +16,7 @@ eventRefresh.addEventListener("click", async () => {
   try {
     const listing = await loadListCheck("/api/raids/current/refresh", { method: "POST" });
     await loadCalendar();
-    eventStatus.textContent = listing.events_error ?? "갱신했습니다.";
+    eventStatus.textContent = listing.events_error ?? "";
   } catch (error) {
     eventStatus.textContent = error.message;
   } finally {

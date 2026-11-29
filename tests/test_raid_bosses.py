@@ -399,12 +399,13 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIsNotNone(self.client.get("/api/raids/current").json()["version"])
 
     def test_page_and_navigation(self):
-        raid_page = self.client.get("/raid")  # the current bosses sit above the manual raid form
+        raid_page = self.client.get("/raid")  # the current bosses by tier; the manual form in a panel
         self.assertEqual(raid_page.status_code, 200)
-        for text in ("/assets/raids.js", "/assets/calendar.js", "/assets/raid.js", "보스 목록·이벤트 갱신",
-                     'id="quick-now"', 'id="groups"', 'id="raid-form"'):
+        for text in ("/assets/raids.js", "/assets/calendar.js", "/assets/raid.js", 'id="refresh"', 'id="tier-tabs"',
+                     'id="boss-list"', 'id="boss-dialog"', 'id="manual-dialog"', 'id="raid-form"'):
             self.assertIn(text, raid_page.text)
-        self.assertLess(raid_page.text.index('id="quick-now"'), raid_page.text.index('id="raid-form"'))
+        self.assertLess(raid_page.text.index('id="boss-list"'), raid_page.text.index('id="raid-form"'))
+        self.assertLess(raid_page.text.index('id="manual-dialog"'), raid_page.text.index('id="raid-form"'))
         self.assertLess(raid_page.text.index("/assets/raids.js"), raid_page.text.index("/assets/raid.js"))
         events_page = self.client.get("/events")  # the calendar has its own page
         self.assertEqual(events_page.status_code, 200)
@@ -425,3 +426,29 @@ class CurrentRaidApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalendarMaxTests(unittest.TestCase):
+    def test_max_battle_bosses_from_the_calendar(self):
+        from datetime import datetime, timedelta
+        from test_raid import reference as raid_reference
+        data = raid_reference()
+        now = datetime(2026, 11, 29, 20, 0)
+        at = lambda days: (now + timedelta(days=days)).isoformat(timespec="minutes")
+        def event(kind, days, featured, status="upcoming"):
+            return {"type": kind, "status": status, "start": at(days), "end": at(days + 0.5), "name": f"{kind} {days}",
+                    "type_name": "맥스배틀", "link": None, "featured": featured, "bosses": []}
+        calendar = {"events": [
+            event("max-mondays", 1, [{"dex": 2, "species": "물몬", "max": "다이맥스", "form": None}]),
+            event("max-battles", 6, [{"dex": 3, "species": "풀몬", "max": "거다이맥스", "form": None}]),
+            event("max-battles", 9, [{"dex": 1, "species": "불꽃몬", "max": "다이맥스", "form": None}]),  # more than a week away
+            event("raid-hour", 1, [{"dex": 1, "species": "불꽃몬", "max": None, "form": None}]),  # not a max battle
+            event("max-mondays", -2, [{"dex": 1, "species": "불꽃몬", "max": "다이맥스", "form": None}], status="ended"),
+        ]}
+        found = raid_bosses.calendar_max(data, calendar, [], now)
+        self.assertEqual([(b["species"], b["tier"], b["index"]) for b in found], [("물몬", "3", 1000), ("풀몬", "gmax", 1001)])
+        self.assertEqual(found[0]["tier_name"], "3성 (짐작)")
+        self.assertIn("3성으로 짐작", found[0]["notes"][0])
+        listed = [{"status": "ok", "species": "물몬", "form": None}]  # the source already lists it
+        self.assertEqual([b["species"] for b in raid_bosses.calendar_max(data, calendar, listed, now)], ["풀몬"])
+        self.assertEqual(raid_bosses.calendar_max(data, None, [], now), [])

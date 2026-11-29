@@ -356,6 +356,15 @@ class ShortlistTests(unittest.TestCase):
         from boxscan.forms import display_name
         self.assertEqual(display_name(888, "Crowned_Sword"), "검왕의 모습")
         self.assertEqual(display_name(646, "Black"), "블랙큐레무")
+        # In a party, a form keeps its species: 테오키스 (어택폼), not 어택폼 alone; 블랙큐레무 already names it.
+        data = mega_reference()
+        regular = data.stats[2][0]
+        data.stats[2] = [regular, BaseStats(2, regular.name, "Other", regular.attack, regular.defense, regular.stamina)]
+        for form_name, expected in (("어택폼", "물몬 (어택폼)"), ("방패왕의 모습", "물몬 (방패왕의 모습)"), ("블랙물몬", "블랙물몬")):
+            fighter, _ = raid.attacker(data, {**entry(1, "물몬"), "form": "Normal", "form_name": form_name})
+            self.assertEqual(fighter.name, "물몬")  # the regular form shows no form name
+            fighter, reason = raid.attacker(data, {**entry(1, "물몬"), "form": "Other", "form_name": form_name})
+            self.assertEqual(fighter.name, expected, reason)
 
 
 class MegaTests(unittest.TestCase):

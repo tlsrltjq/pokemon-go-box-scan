@@ -5,7 +5,7 @@
   --bg: #faf8f5; --surface: #ffffff; --surface-2: #f5f2ed; --text: #1f1d1a; --muted: #6b665e;
   --border: #e5e0d7; --line: #efebe4; --accent: #ee4b36; --accent-hover: #d63c28; --on-accent: #ffffff; --accent-soft: #fdece8;
   --accent-text: #b52d1c; --ink: #1f1d1a; --on-ink: #faf8f5; --done-soft: #e6f5ec; --done-text: #17784a;
-  --warn-text: #995200; --warn-soft: #fff3df; --focus: #ee4b36;
+  --warn-text: #995200; --warn-soft: #fff3df; --danger: #c62828; --focus: #ee4b36;
   --iv: #f2a33a; --iv-full: #e4566b; --track: #ebe6de; --bar-gap: #ffffff; --mega-text: #6a3cbc;
   --max-text: #ad2560; --max-soft: #fde9f1; --mega-soft: #f1ebfd; --mega-badge: #5b34a8;
   --shadow-text: #ffffff; --shadow-soft: #5a3a86; --catch-text: #17784a; --catch-soft: #e6f5ec;
@@ -23,7 +23,7 @@
     --bg: #131211; --surface: #1c1b19; --surface-2: #24221f; --text: #f2eee7; --muted: #a9a297;
     --border: #35322d; --line: #2a2825; --accent: #ff6a54; --accent-hover: #ff8a78; --on-accent: #1a0d0a; --accent-soft: #3b1f1a;
     --accent-text: #ffb4a7; --ink: #f2eee7; --on-ink: #131211; --done-soft: #14301f; --done-text: #7ad6a3;
-    --warn-text: #ffc26b; --warn-soft: #3a2a12; --focus: #ff8a78;
+    --warn-text: #ffc26b; --warn-soft: #3a2a12; --danger: #ff7b72; --focus: #ff8a78;
     --iv: #f0a640; --iv-full: #ef6f80; --track: #35322d; --bar-gap: #1c1b19; --mega-text: #c6aaff;
     --max-text: #ff9dc3; --max-soft: #3c1c2b; --mega-soft: #2a2141; --mega-badge: #c6aaff;
     --shadow-text: #f3e8ff; --shadow-soft: #4b2a6b; --catch-text: #7ad6a3; --catch-soft: #14301f;
@@ -626,3 +626,177 @@ dd strong { font-size: 1.35rem; letter-spacing: -.01em; }
 .result-head .muted { margin: .1rem 0 .3rem; }
 .member-card dd strong { font-size: 1.02rem; }
 .member-card dl { gap: .4rem .8rem; }
+
+/* Editing a box entry: the detail row is already grey, so filled inputs vanished into it. Give them the
+   page surface and a border, and put save / cancel in a bar above the form as well as below it. */
+.sheet .edit-form .field input, .sheet .edit-form .field select,
+.sheet .edit-form .max-move input, .sheet .edit-form .max-move select {
+  background: var(--surface); border-color: var(--border); }
+.edit-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: .5rem 1rem;
+  padding: .5rem .7rem; margin-bottom: .7rem; border-radius: 10px; background: var(--accent-soft); }
+.edit-bar strong { font-size: .95rem; }
+.edit-bar strong:empty { display: none; }
+.edit-bar .actions { margin: 0; }
+.edit-form { scroll-margin-top: 4.5rem; }  /* scrolled into view below the sticky app bar */
+
+/* ================================================================ 내 박스 (2026-11-29 개편)
+   The list first; one Pokémon opens in a panel (a sheet on a phone); a card per Pokémon on a phone. */
+.box-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .6rem; }
+.box-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; gap: .6rem; align-items: end; }
+.box-toolbar .field.sort { max-width: none; margin: 0; }
+.box-toolbar .field input { margin: 0; }
+#status { margin: .7rem 0 .2rem; font-size: .88rem; color: var(--muted); }
+.box-table tr.entry { cursor: pointer; }
+.box-table tr.entry:hover { background: var(--surface-2); }
+.box-table tr.entry.highlight { background: var(--accent-soft); }
+.box-table .c-open { color: var(--muted); font-size: 1.1rem; }
+.tools { margin-top: 1.6rem; padding: .9rem 0; border-top: 1px solid var(--line); }
+.tools > summary { font-weight: 700; cursor: pointer; }
+.tools > summary .summary-meta { font-weight: 400; color: var(--muted); font-size: .85rem; margin-left: .4rem; }
+.tools-exports { margin: .8rem 0 .4rem; }
+
+/* The panel: a dialog on the right half of a wide screen, a sheet from the bottom on a phone. */
+dialog.sheet { width: min(44rem, 100vw); max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0 0 0 auto; padding: 0;
+  border: 0; border-left: 1px solid var(--border); background: var(--surface); color: var(--text); overflow-y: auto;
+  box-shadow: -12px 0 32px rgb(0 0 0 / .18); }
+dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
+.sheet-head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem;
+  padding: .8rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.sheet-head .name-cell { display: inline-flex; align-items: center; gap: .5rem; font-size: 1.1rem; }
+.sheet-head .icon-button { margin-left: auto; min-height: 2.4rem; min-width: 2.4rem; padding: .3rem .6rem; }
+.entry-panel, dialog.sheet > .edit-form { padding: .9rem 1rem 2rem; }
+.sheet-actions { margin: 0 0 .9rem; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; margin-bottom: .9rem; }
+.fact { background: var(--surface-2); border-radius: 10px; padding: .45rem .6rem; min-width: 0; }
+.fact span { display: block; font-size: .72rem; color: var(--muted); }
+.fact strong { display: block; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.entry-panel .detail-grid { display: grid; gap: .3rem; }
+.entry-panel .detail-grid p { margin: .2rem 0; }
+.sheet .edit-bar { position: sticky; top: 3.9rem; z-index: 2; }
+.sheet .edit-form { border-top: 0; margin-top: 0; }
+
+/* Buttons say what they do: tomato for the one main action, red-outlined for removing. */
+button.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, var(--danger, #c62828) 40%, var(--border)); }
+
+@media (max-width: 44rem) {
+  .appbar-inner { gap: .4rem; padding: .4rem .7rem; }
+  .brand { font-size: 0; gap: 0; }  /* the dot stays; the menu gets the room */
+  nav { gap: 0; }
+  nav a { padding: .35rem .42rem; font-size: .84rem; letter-spacing: -.02em; }
+  .box-toolbar { grid-template-columns: minmax(0, 1fr) 8.5rem; }
+  .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: .2rem; }
+  .filters::-webkit-scrollbar { display: none; }
+  .filter-chip { flex: none; }
+
+  /* A card per Pokémon instead of a 12-column table. */
+  .table-wrap { border: 0; background: none; overflow: visible; }
+  .box-table, .box-table tbody { display: block; }
+  .box-table thead { display: none; }
+  .box-table tr.entry { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .25rem .7rem; align-items: center;
+    grid-template-areas: "name name cp" "iv level hp" "fast fast fast" "charged charged charged" "state state candy";
+    padding: .65rem .75rem; margin-bottom: .5rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  .box-table tr.entry td { display: block; padding: 0; border: 0; white-space: normal; position: static; background: none; min-width: 0; }
+  .box-table .c-name { grid-area: name; } .box-table .c-cp { grid-area: cp; font-weight: 800; font-size: 1.05rem; }
+  .box-table .c-iv { grid-area: iv; } .box-table .c-level { grid-area: level; } .box-table .c-hp { grid-area: hp; }
+  .box-table .c-fast { grid-area: fast; } .box-table .c-charged { grid-area: charged; }
+  .box-table .c-state { grid-area: state; } .box-table .c-candy { grid-area: candy; font-size: .8rem; color: var(--muted); }
+  .box-table .c-cp::before { content: "CP "; font-size: .72rem; color: var(--muted); font-weight: 600; }
+  .box-table .c-level::before { content: "Lv "; font-size: .72rem; color: var(--muted); }
+  .box-table .c-hp::before { content: "HP "; font-size: .72rem; color: var(--muted); }
+  .box-table .c-fast::before { content: "노말 "; font-size: .72rem; color: var(--muted); }
+  .box-table .c-charged::before { content: "스페셜 "; font-size: .72rem; color: var(--muted); }
+  .box-table .c-nick, .box-table .c-recent, .box-table .c-open { display: none !important; }
+  .box-table tr.entry td.sticky-col { background: none; box-shadow: none; }
+  .box-table .c-state:has(.muted:empty) { display: none; }
+
+  dialog.sheet { width: 100vw; height: auto; max-height: 92dvh; margin: auto 0 0; border-left: 0; border-radius: 16px 16px 0 0;
+    box-shadow: 0 -12px 32px rgb(0 0 0 / .2); }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sheet .edit-bar { top: 3.6rem; }
+}
+.box-toolbar .field.search, .box-toolbar .field.search input { max-width: none; width: 100%; }
+
+/* ================================================================ 레이드 추천 (2026-11-29 개편)
+   One settings bar, bosses by tier tab, one compact card per boss; details and the calculator in panels. */
+.raid-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; padding-bottom: .6rem; }
+.raid-head p { max-width: 40rem; }
+.raid-bar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; background: none; border: 0; padding: 0; box-shadow: none; }
+.raid-bar .field { flex: 1 1 9rem; max-width: 14rem; }
+.raid-bar .field input { margin: 0; }
+.source-line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; margin: .7rem 0 .3rem; font-size: .85rem; color: var(--muted); }
+.source-line #refresh { min-height: 2rem; padding: .2rem .8rem; font-size: .85rem; margin-left: auto; }
+.check-badge { min-height: 1.8rem; padding: .1rem .7rem; font-size: .8rem; font-weight: 700; border-radius: 99rem;
+  background: var(--surface-2); color: var(--muted); border: 0; }
+.check-badge.warn { background: var(--warn-soft); color: var(--warn-text); }
+#raids-status { margin: .2rem 0; font-size: .85rem; color: var(--muted); min-height: 1.2em; }
+.tier-tabs { display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; margin: .4rem 0 .6rem; border-bottom: 1px solid var(--line); }
+.tier-tabs::-webkit-scrollbar { display: none; }
+.tier-tab { flex: none; background: none; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  min-height: 2.6rem; padding: .3rem .8rem; font-weight: 700; }
+.tier-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.tab-count { margin-left: .35rem; font-size: .75rem; color: var(--muted); font-weight: 600; }
+.boss-list { display: grid; gap: .5rem; }
+.boss-row { display: grid; grid-template-columns: auto minmax(8rem, 12rem) 9.5rem 1fr; align-items: center; gap: .8rem;
+  padding: .6rem .85rem; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--t);
+  border-radius: 12px; cursor: pointer; }
+.boss-row:hover, .boss-row:focus-visible { background: color-mix(in srgb, var(--t) 6%, var(--surface)); }
+.boss-main { display: grid; min-width: 0; }
+.boss-meta { font-size: .78rem; color: var(--muted); }
+.boss-outcome { font-size: .9rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.boss-outcome.clear { color: var(--done-text); }
+.boss-outcome.warn { color: var(--warn-text); }
+.boss-party { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .4rem .4rem; }
+.boss-party .quick-member { min-width: 0; }
+.boss-party .quick-member > span:last-child { max-width: 100%; }
+.sheet-body { padding: .9rem 1rem 2rem; }
+.sheet-body h3 { font-size: 1rem; margin: 1.1rem 0 .3rem; }
+.sheet-body .party-list { padding-left: 1.3rem; }
+.sheet-body .party-list li { margin: .3rem 0; }
+#manual-dialog .raid-form { border: 0; padding: 0; box-shadow: none; }
+@media (min-width: 60rem) { #manual-dialog { width: min(56rem, 100vw); } }
+@media (max-width: 52rem) {
+  .boss-row { grid-template-columns: auto 1fr auto; grid-template-areas: "img main outcome" "party party party"; }
+  .boss-row > .avatar { grid-area: img; } .boss-main { grid-area: main; } .boss-outcome { grid-area: outcome; text-align: right; }
+  .boss-party { grid-area: party; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .raid-head p { display: none; }
+}
+@media (max-width: 44rem) {
+  .raid-bar .field { flex: 1 1 30%; max-width: none; }
+  .boss-outcome { font-size: .82rem; max-width: 9rem; }
+}
+
+/* ================================================================ 이벤트 (2026-11-29 개편)
+   Today first, what is on now as a list (raids first, long ones folded), the next two weeks day by day. */
+.calendar-block { margin-top: 1.4rem; }
+.calendar-block .row-head h2 { margin: 0; font-size: 1.2rem; }
+.today-raids { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .5rem 0 .7rem; padding: .55rem .7rem;
+  border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.today-label { font-size: .8rem; font-weight: 700; color: var(--accent-text, var(--accent)); margin-right: .2rem; }
+.today-boss { display: inline-flex; align-items: center; gap: .3rem; color: var(--text); text-decoration: none; font-weight: 700; font-size: .9rem; }
+.today-more { margin-left: auto; font-size: .85rem; font-weight: 700; }
+.event-group { margin-top: .8rem; }
+.event-group h3 { font-size: .95rem; margin: 0 0 .3rem; color: var(--muted); }
+.event-group.long > summary { cursor: pointer; font-weight: 700; color: var(--muted); font-size: .95rem; }
+.event-list { display: grid; gap: .3rem; }
+.event-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: .5rem .7rem;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--cat); color: var(--text); text-decoration: none; }
+.event-row:hover { background: var(--surface-2); color: var(--text); }
+.event-row { --cat: var(--muted); }
+.event-row.raid { --cat: var(--accent); } .event-row.catch { --cat: var(--catch-text); } .event-row.season { --cat: #8a8172; }
+.event-text { display: grid; gap: .05rem; min-width: 0; }
+.event-text strong { overflow-wrap: anywhere; }
+.event-text .event-kind { font-size: .76rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-text .progress { margin-top: .2rem; }
+.event-when { font-size: .8rem; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agenda-day { margin-top: .8rem; }
+.agenda-day h3 { font-size: .95rem; margin: 0 0 .3rem; }
+.event-mark { font-size: 1rem; }
+@media (max-width: 44rem) {
+  .event-row { grid-template-columns: auto minmax(0, 1fr); }
+  .event-when { grid-column: 2; text-align: left; white-space: normal; }
+  .today-more { margin-left: 0; }
+}
+.boss-alt { display: block; font-size: .76rem; font-weight: 600; color: var(--mega-badge, var(--muted)); margin-top: .1rem; }
+.mega-party { margin: .5rem 0; padding: .55rem .7rem; border-radius: 12px; background: var(--surface-2); }
+.mega-party.chosen { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.mega-party p { margin: 0 0 .4rem; font-size: .9rem; }

@@ -1,23 +1,27 @@
-// 레이드 추천 page, top part: the current raid and max battle bosses with a party for each.
+// 레이드 추천 page: the current raid and max battle bosses, by tier, each with its party in order.
+// A boss opens in a panel with the details; another boss is calculated in a second panel (raid.js).
 // Scoped so its names do not clash with raid.js, which runs on the same page.
 (() => {
 const form = document.querySelector("#raids-form");
 const status = document.querySelector("#raids-status");
-const groups = document.querySelector("#groups");
+const list = document.querySelector("#boss-list");
+const tabs = document.querySelector("#tier-tabs");
+const dialog = document.querySelector("#boss-dialog");
 const refreshButton = document.querySelector("#refresh");
 let listing = null;
 let run = 0;
-const results = new Map();  // "raid-3" -> recommendation summary, for the quick party list
+let activeTab = null;
+let shownGroup = null;
+const results = new Map();  // "raid-3" -> recommendation result
 
-const GROUPS = [
-  ["raids", false, "mega_legendary", "메가 전설·원시회귀"],
-  ["raids", false, "5", "5성 (전설)"],
-  ["raids", false, "mega", "메가"],
-  ["raids", false, "3", "3성"],
-  ["raids", false, "1", "1성"],
-  ["raids", true, "5", "그림자 5성"],
-  ["raids", true, "3", "그림자 3성"],
-  ["raids", true, "1", "그림자 1성"],
+const TIER_ORDER = ["mega_legendary", "5", "mega", "3", "1"];
+// The tabs, most played first; a tab without bosses is not shown.
+const TABS = [
+  ["top", "5성·메가", b => b.kind === "raid" && !b.shadow && ["mega_legendary", "5", "mega"].includes(b.tier)],
+  ["3", "3성", b => b.kind === "raid" && !b.shadow && b.tier === "3"],
+  ["1", "1성", b => b.kind === "raid" && !b.shadow && b.tier === "1"],
+  ["shadow", "그림자", b => b.kind === "raid" && b.shadow],
+  ["max", "맥스배틀", b => b.kind === "max"],
 ];
 
 function range(summary, unit = "") {
@@ -32,31 +36,45 @@ function ago(iso) {
   return `${Math.floor(hours / 24)}일 전`;
 }
 
+const key = boss => `${boss.kind}-${boss.index}`;
+
+// Bosses that differ only in a costume (피카츄 두 가지 의상) fight the same: one card for them.
+function groups() {
+  const ok = [...listing.raids, ...listing.max_battles].filter(b => b.status === "ok");
+  const found = new Map();
+  for (const boss of ok) {
+    const id = [boss.kind, boss.species, boss.form ?? "", boss.temp ?? "", boss.shadow, boss.tier].join("|");
+    if (!found.has(id)) found.set(id, []);
+    found.get(id).push(boss);
+  }
+  return [...found.values()].sort((a, b) => TIER_ORDER.indexOf(a[0].tier) - TIER_ORDER.indexOf(b[0].tier));
+}
+
 function showSource() {
   const source = document.querySelector("#source");
+  const detail = document.querySelector("#source-detail");
   if (!listing.version) {
-    source.textContent = "저장된 보스 목록이 없습니다. 아래 갱신 버튼으로 오늘 목록을 받으세요.";
+    source.textContent = "저장된 보스 목록이 없습니다. 갱신을 눌러 오늘 목록을 받으세요.";
+    detail.textContent = "";
     return;
   }
-  const fetched = new Date(listing.fetched_at).toLocaleString("ko-KR");
-  source.replaceChildren(
-    "출처 ", element("a", { href: listing.source_home, target: "_blank", rel: "noopener" }, listing.source),
-    ` (레이드: LeekDuck 정리, 맥스배틀: Snacknap 정리) · 받은 시각 ${fetched} (이 기기 시각, ${ago(listing.fetched_at)})` +
-    ` · 레이드 ${listing.raids.length}개 · 맥스배틀 ${listing.max_battles.length}개` +
-    (listing.failed ? ` · 매핑 실패 ${listing.failed}개` : ""));
-  for (const [name, error] of Object.entries(listing.errors || {})) {
-    source.append(element("br"), element("span", { class: "warn-text" }, `${name}을(를) 받지 못했습니다: ${error}`));
-  }
-  if ((Date.now() - new Date(listing.fetched_at).getTime()) / 3_600_000 >= 24) {
-    source.append(element("br"), element("span", { class: "warn-text" }, "하루 넘게 지난 목록입니다. 레이드가 바뀌었을 수 있으니 갱신하세요."));
-  }
+  const fetched = new Date(listing.fetched_at);
+  const old = (Date.now() - fetched.getTime()) / 3_600_000 >= 24;
+  source.replaceChildren(`보스 목록 ${fetched.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 받음 (${ago(listing.fetched_at)})`,
+    old ? element("span", { class: "warn-text" }, " · 하루 넘게 지났습니다. 갱신하세요.") : "",
+    ...Object.entries(listing.errors || {}).map(([name, error]) => element("span", { class: "warn-text" }, ` · ${name}을(를) 받지 못함: ${error}`)));
+  const failed = listing.raids.filter(b => b.status !== "ok");
+  detail.replaceChildren("출처 ", element("a", { href: listing.source_home, target: "_blank", rel: "noopener" }, listing.source),
+    ` (레이드: LeekDuck 정리, 맥스배틀: Snacknap 정리) · 레이드 ${listing.raids.length}개 · 맥스배틀 ${listing.max_battles.length}개` +
+    (failed.length ? ` · 이름을 맞추지 못한 보스 ${failed.length}개: ${failed.map(b => `${b.source.id} (${b.reason})`).join(", ")}` : ""));
 }
 
+// The list-versus-calendar check is a small badge; the lines open below it on a click (calendar.js).
 function showCalendarCheck() {
-  renderListCheck(document.querySelector("#list-check"), listing?.calendar_check);
+  listCheckBadge(listing?.calendar_check);
 }
 
-function detailHref(boss) {
+function detailParams(boss) {
   const params = new URLSearchParams({ species: boss.species, tier: boss.tier });
   if (boss.form) params.set("form", boss.form);
   if (boss.temp) params.set("temp", boss.temp);
@@ -65,84 +83,223 @@ function detailHref(boss) {
   if (options.weather) params.set("weather", options.weather);
   if (options.trainers && options.trainers !== "1") params.set("trainers", options.trainers);
   if (options.mega !== "off") params.set("mega", options.mega);
-  return `/raid?${params}`;
+  return params;
 }
 
-// On the 레이드 추천 page the boss opens in the form below without reloading the page.
+// Links that open a boss in the 직접 계산 panel (raid.js) instead of reloading the page.
 function openInForm(link, href) {
   link.addEventListener("click", event => {
     const url = new URL(href(), location.href);
     if (typeof openRaidBoss !== "function" || url.pathname !== location.pathname) return;
     event.preventDefault();
+    if (dialog.open) dialog.close();
     openRaidBoss(url.searchParams);
   });
   return link;
 }
 
-function detailLink(boss) {
-  if (boss.kind !== "raid") return element("a", { href: "/max" }, "맥스배틀 추천에서 자세히");
-  const link = element("a", { href: detailHref(boss) }, "아래 직접 계산에서 자세히");
-  link.addEventListener("click", () => { link.href = detailHref(boss); });  // the options may have changed
-  return openInForm(link, () => detailHref(boss));
+// "혼자 194초 처치" / "혼자 28% · 4명이면 처치 (어림)": what to do next, not only how far one gets.
+function outcome(result, boss) {
+  const s = result?.summary;
+  if (!s) return { text: "계산 중", kind: "" };
+  if (!s.damage) return { text: "쓸 수 있는 개체 없음", kind: "warn" };
+  if (s.clear_s) return { text: `혼자 ${Math.round(s.clear_s.avg)}초 처치`, kind: "clear" };
+  const percent = Math.round((s.damage.avg / s.boss_hp) * 100);
+  const trainers = Number(readOptions().trainers) || 1;
+  const need = trainers === 1 && s.damage.avg > 0 ? Math.ceil(s.boss_hp / s.damage.avg) : null;
+  // A Max Battle takes at most 4 trainers, so a count beyond that says it is out of reach.
+  const limit = boss?.kind === "max" ? 4 : 20;
+  const help = need && need <= limit ? ` · 약 ${need}명이면 처치` : need ? ` · ${limit}명으로도 어려움` : "";
+  return { text: trainers > 1 ? `${trainers}명이 ${percent}%` : `혼자 ${percent}%` + help, kind: "" };
 }
 
-function bossCard(boss) {
-  const badges = [element("span", { class: "badge neutral" }, boss.tier_name ?? "등급 미확인")];
-  if (boss.shadow) badges.push(element("span", { class: "badge state shadow" }, "그림자"));
-  if (boss.temp_name) badges.push(element("span", { class: "badge state mega" }, boss.temp_name));
-  const card = element("article", { class: `card boss-card t-${typeCode(boss.types?.[0])}`, id: `boss-${boss.kind}-${boss.index}` },
-    element("header", { class: "boss-head" },
-      avatar({ dex: boss.pokemon_id, form: boss.form, temp: boss.temp, types: boss.types, name: boss.species ?? boss.label }, "lg"),
-      element("div", { class: "boss-title" }, element("h3", {}, boss.label),
-        element("div", { class: "badges" }, ...badges, boss.types ? typeChips(boss.types) : null))));
-  if (boss.status !== "ok") {
-    card.append(element("p", { class: "warn-text" }, `매핑 실패: ${boss.reason}`),
-      element("p", { class: "muted" }, `출처 값: ${boss.source.id} · ${boss.source.form ?? "모습 없음"} · 등급 ${boss.source.level}` +
-        (boss.source.name_en ? ` · ${boss.source.name_en}` : "")));
-    return card;
+// When a boss is on: the raid rotation it belongs to, or for a Max Battle from the calendar its own event.
+function bossSchedule(boss) {
+  const fromCalendar = typeof scheduleFor === "function" ? scheduleFor(boss) : null;
+  if (fromCalendar || !boss.calendar_event) return fromCalendar;
+  const event = boss.calendar_event;
+  const start = parseLocal(event.start);
+  const end = parseLocal(event.end);
+  return event.status === "upcoming" && start ? `${event.type_name} · ${shortDate(start)} ${clock(start)}부터`
+    : end ? `${event.type_name} · ${remaining(end, new Date())} · ${shortDate(end)} ${clock(end)}까지` : event.type_name;
+}
+
+const MEGA_TITLES = { off: "메가 없이", evolved: "메가진화해 본 개체 포함", all: "메가 되는 개체 모두 포함" };
+
+function optionOutcome(option, bossHp) {
+  if (!option) return "";
+  return option.clear_s ? `혼자 ${Math.round(option.clear_s)}초 처치` : `혼자 ${Math.round((option.damage / bossHp) * 100)}%`;
+}
+
+// The other way of playing it, on the card: "메가 넣으면 혼자 144초 처치" / "메가 없이 혼자 194초 처치".
+function megaAlternative(s) {
+  const options = s?.mega_comparison?.options;
+  if (!options) return null;
+  const mode = s.mega_comparison.mode;
+  if (mode === "off") {
+    const best = [options.evolved, options.all].find(o => o?.member);
+    if (!best || best.party.join() === options.off?.party.join()) return null;
+    return `메가 넣으면 ${optionOutcome(best, s.boss_hp)}`;
   }
-  card.append(element("p", { class: "muted" }, `${boss.types.join("/")}` +
-    (boss.variant ? ` · 출처 모습 ${boss.variant}` : "") +
-    (boss.source.cp_range ? ` · 잡을 때 CP ${boss.source.cp_range[0]}–${boss.source.cp_range[1]}` : "")));
-  for (const note of boss.notes) card.append(element("p", { class: "muted" }, note));
-  card.append(element("div", { class: "boss-result" }, element("p", { class: "muted" }, "계산 대기 중")));
-  card.append(element("p", { class: "muted" }, detailLink(boss)));
-  return card;
+  return options.off && options.off.party.join() !== options[mode]?.party.join() ? `메가 없이 ${optionOutcome(options.off, s.boss_hp)}` : null;
 }
 
-// The top of the page: each current raid boss with its party in order, ready to copy in the game.
-function quickRow(boss) {
-  const s = results.get(`${boss.kind}-${boss.index}`)?.summary;
-  const schedule = typeof scheduleFor === "function" ? scheduleFor(boss) : null;
-  const outcome = !s ? "계산 중" : !s.damage ? "쓸 수 있는 개체 없음"
-    : s.clear_s ? `혼자 ${Math.round(s.clear_s.avg)}초 처치` : `피해 ${Math.round((s.damage.avg / s.boss_hp) * 100)}% (처치 못 함)`;
-  const party = s?.party ?? [];
-  const row = element("a", { class: `quick-row t-${typeCode(boss.types?.[0])}`, href: `#boss-${boss.kind}-${boss.index}` },
-    avatar({ dex: boss.pokemon_id, form: boss.form, temp: boss.temp, types: boss.types, name: boss.species ?? boss.label }, "md"),
-    element("span", { class: "quick-boss" }, element("strong", {}, boss.label),
-      element("span", {}, [boss.tier_name, boss.kind === "max" ? "맥스배틀" : null, schedule].filter(Boolean).join(" · "))),
-    element("span", { class: `quick-outcome${s?.clear_s ? " clear" : ""}` }, outcome),
-    element("span", { class: "quick-party" }, ...party.map(m => element("span", { class: "quick-member", title: `${m.order}. ${m.name} ${m.code ?? ""}` },
-      avatar({ dex: m.dex, form: m.form, temp: m.temp, shiny: m.shiny, name: m.name }, "sm"),
-      element("span", {}, m.code ? `${m.name.replace(/\s*\(.*\)$/, "")} ${m.code}` : m.name)))));
+// Every mega choice that gives a different party, each with its result and members (in order).
+function megaParties(s) {
+  const options = s?.mega_comparison?.options;
+  if (!options) return [];
+  const seen = new Set();
+  const blocks = [];
+  for (const mode of ["off", "evolved", "all"]) {
+    const option = options[mode];
+    if (!option?.members) continue;
+    const signature = option.party.join("|");
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    blocks.push(element("div", { class: `mega-party${mode === s.mega_comparison.mode ? " chosen" : ""}` },
+      element("p", {}, element("strong", {}, MEGA_TITLES[mode]), ` · ${optionOutcome(option, s.boss_hp)}` +
+        (option.member ? ` · ${option.member}${option.code ? ` ${option.code}` : ""}${option.evolved === false ? " (아직 메가진화 안 함)" : ""}` : "") +
+        (mode === s.mega_comparison.mode ? " · 카드에 보이는 파티" : "")),
+      element("div", { class: "boss-party" }, ...option.members.map(memberChip))));
+  }
+  return blocks.length > 1 ? [element("h3", {}, "메가진화 있을 때와 없을 때"),
+    element("p", { class: "muted" }, "메가는 한 파티에 하나만 넣습니다. 다른 개체를 메가진화하면 앞의 메가가 풀리기 때문입니다."),
+    ...blocks] : [];
+}
+
+function memberChip(m) {
+  return element("span", { class: "quick-member", title: `${m.order}. ${m.name} ${m.code ?? ""}` },
+    avatar({ dex: m.dex, form: m.form, temp: m.temp, shiny: m.shiny, name: m.name }, "sm"),
+    element("span", {}, m.code ? `${m.name.replace(/\s*\(.*\)$/, "")} ${m.code}` : m.name));
+}
+
+function bossRow(group) {
+  const boss = group[0];
+  const result = results.get(key(boss));
+  const { text, kind } = outcome(result, boss);
+  const schedule = bossSchedule(boss);
+  const party = result?.summary?.party ?? [];
+  const alternative = megaAlternative(result?.summary);
+  const row = element("article", { class: `boss-row t-${typeCode(boss.types?.[0])}`, id: `boss-row-${key(boss)}`, tabindex: "0",
+    role: "button", "aria-haspopup": "dialog" },
+    avatar({ dex: boss.pokemon_id, form: boss.form, temp: boss.temp, types: boss.types, name: boss.species ?? boss.label }, "lg"),
+    element("div", { class: "boss-main" },
+      element("strong", {}, boss.label, group.length > 1 ? element("span", { class: "muted" }, ` · 모습 ${group.length}가지`) : ""),
+      element("span", { class: "boss-meta" }, [boss.tier_name, boss.kind === "max" && !boss.calendar_event ? "맥스배틀" : null, schedule]
+        .filter(Boolean).join(" · "))),
+    element("span", { class: `boss-outcome ${kind}` }, text,
+      alternative ? element("span", { class: "boss-alt" }, alternative) : null),
+    element("div", { class: "boss-party" }, ...party.map(memberChip)));
+  row.addEventListener("click", () => openBoss(group));
+  row.addEventListener("keydown", event => { if (event.key === "Enter") openBoss(group); });
   return row;
 }
 
-function renderQuick() {
-  const now = document.querySelector("#quick-now");
+function tabCounts() {
+  const all = groups();
+  return TABS.map(([id, label, test]) => [id, label, all.filter(g => test(g[0]))]).filter(([, , found]) => found.length);
+}
+
+function renderList() {
   if (!listing?.version) {
-    now.replaceChildren(element("p", { class: "muted" }, "저장된 보스 목록이 없습니다. 아래 갱신 버튼으로 받으세요."));
+    tabs.replaceChildren();
+    list.replaceChildren(element("p", { class: "muted" }, "저장된 보스 목록이 없습니다. 갱신을 눌러 받으세요."));
+    renderNext();
     return;
   }
-  const order = ["mega_legendary", "5", "mega", "3", "1"];
-  const bosses = [...listing.raids.filter(b => b.status === "ok")
-    .sort((a, b) => (a.shadow - b.shadow) || (order.indexOf(a.tier) - order.indexOf(b.tier))),
-  ...listing.max_battles.filter(b => b.status === "ok")];
-  now.replaceChildren(...bosses.map(quickRow));
+  const available = tabCounts();
+  if (!available.some(([id]) => id === activeTab)) activeTab = available[0]?.[0] ?? null;
+  tabs.replaceChildren(...available.map(([id, label, found]) => {
+    const tab = element("button", { type: "button", role: "tab", class: "tier-tab", "aria-selected": String(id === activeTab) },
+      label, element("span", { class: "tab-count" }, String(found.length)));
+    tab.addEventListener("click", () => { activeTab = id; renderList(); });
+    return tab;
+  }));
+  const shown = available.find(([id]) => id === activeTab)?.[2] ?? [];
+  list.replaceChildren(...(shown.length ? shown.map(bossRow)
+    : [element("p", { class: "muted" }, listing.max_battles.length || listing.raids.length ? "" : "출처의 현재 보스 목록이 비어 있습니다.")]));
   renderNext();
 }
 
-// Bosses of raid events that start later, with a link that fills the raid form below.
+// The panel for one boss: what the card shows, and the details behind it.
+function openBoss(group) {
+  shownGroup = group;
+  const boss = group[0];
+  const close = element("button", { type: "button", class: "secondary icon-button", "aria-label": "닫기" }, "✕");
+  close.addEventListener("click", () => dialog.close());
+  const badges = [element("span", { class: "badge neutral" }, boss.tier_name ?? "등급 미확인")];
+  if (boss.shadow) badges.push(element("span", { class: "badge state shadow" }, "그림자"));
+  if (boss.temp_name) badges.push(element("span", { class: "badge state mega" }, boss.temp_name));
+  const schedule = bossSchedule(boss);
+  const body = element("div", { class: "sheet-body" },
+    element("p", { class: "muted" }, [schedule, boss.types.join("/"),
+      boss.source.cp_range ? `잡을 때 CP ${boss.source.cp_range[0]}–${boss.source.cp_range[1]}` : null,
+      group.length > 1 ? `출처 모습 ${group.map(b => b.variant ?? "기본").join(", ")} (같은 능력치)` : boss.variant ? `출처 모습 ${boss.variant}` : null]
+      .filter(Boolean).join(" · ")),
+    ...boss.notes.map(note => element("p", { class: "muted" }, note)),
+    element("div", { class: "boss-result" }, ...detailLines(boss, results.get(key(boss)))));
+  if (boss.kind === "raid") {
+    const params = detailParams(boss);
+    body.append(element("p", {}, openInForm(element("a", { class: "button secondary", href: `/raid?${params}` },
+      "이 보스 직접 계산 (날씨·회피·재입장 등)"), () => `/raid?${detailParams(boss)}`)));
+  } else {
+    body.append(element("p", {}, element("a", { class: "button secondary", href: "/max" }, "맥스배틀 추천에서 자세히")));
+  }
+  dialog.replaceChildren(element("div", { class: "sheet-head" },
+    avatar({ dex: boss.pokemon_id, form: boss.form, temp: boss.temp, types: boss.types, name: boss.species ?? boss.label }, "md"),
+    element("strong", {}, boss.label), element("span", { class: "badges" }, ...badges, typeChips(boss.types)), close), body);
+  if (!dialog.open) dialog.showModal();
+}
+dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+dialog.addEventListener("close", () => { shownGroup = null; dialog.replaceChildren(); });
+
+function detailLines(boss, result) {
+  if (!result) return [element("p", { class: "muted" }, "계산하고 있습니다.")];
+  if (result.error) return [element("p", { class: "warn-text" }, result.error)];
+  const s = result.summary;
+  if (!s.damage) return [element("p", { class: "warn-text" }, `추천에 쓸 수 있는 개체가 없습니다 (제외 ${s.excluded}마리).`)];
+  const percent = Math.round((s.damage.avg / s.boss_hp) * 100);
+  const moveList = items => items.map(m => `${m.name}(${m.type})`).join(", ");
+  const lines = [
+    s.clear_s
+      ? element("p", {}, element("strong", {}, `혼자 처치 ${range(s.clear_s, "초")}`),
+        ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치`)
+      : element("p", {}, element("strong", {}, `${outcome(result, boss).text}`), ` · 예상 피해 ${range(s.damage)} / 보스 HP ${s.boss_hp.toLocaleString()}` +
+        (s.defeated_scenarios ? ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치` : "")),
+    element("h3", {}, "출전 순서"),
+    element("ol", { class: "party-list" }, ...s.party.map(m => element("li", {},
+      avatar({ dex: m.dex, form: m.form, temp: m.temp, shiny: m.shiny, name: m.name }, "xs"),
+      element("strong", {}, m.name), m.code ? ` ${m.code}` : "",
+      element("span", { class: "muted" }, ` · Lv ${m.level} · ${m.fast} / ${m.charged ?? "스페셜어택 안 씀"}` +
+        (m.mega ? ` · ${m.mega}${m.mega_evolved ? "" : " (아직 메가진화 안 함)"}` : "") + (m.max_move ? ` · ${m.max_move} · ${m.plan}` : "") +
+        (m.damage.max > 0 ? ` · 피해 ${Math.round(m.damage.avg).toLocaleString()}` : " · 나오기 전에 끝남"))))),
+    s.dodge_comparison && s.dodge_comparison.chosen === "tank"
+      ? element("p", { class: "mega-note" }, boss.kind === "raid"
+        ? "다 맞으면서 하기 추천: 스페셜어택을 피하면 시간 안에 덜 깎습니다."
+        : "다 맞으면서 하기 추천: 노림 공격을 피하면 시간 안에 덜 깎습니다.") : null,
+  ];
+  if (s.mega_comparison?.options) {
+    const parties = megaParties(s);
+    lines.push(...(parties.length ? parties : megaLines(s.mega_comparison)));
+  }
+  if (s.shadow) {
+    const when = s.shadow.enraged_s == null ? "이 피해로는 격앙하지 않습니다" : `평균 ${s.shadow.enraged_s}초에 격앙`;
+    const other = s.shadow.comparison ? ` · 바로 진정하면 ${Math.round(s.shadow.comparison.damage).toLocaleString()}` : "";
+    lines.push(element("p", { class: "mega-note" }, `그림자 레이드 · 진정 안 함 · ${when}${other}`));
+  }
+  if (s.shortfall) lines.push(element("p", { class: "warn-text" }, s.shortfall));
+  if (s.boss_moves) {
+    lines.push(element("h3", {}, "보스 기술"), element("p", { class: "muted" }, [
+      s.boss_moves.fast.length ? `노말어택: ${moveList(s.boss_moves.fast)}` : null,
+      `스페셜어택: ${moveList(s.boss_moves.charged)}`].filter(Boolean).join(" · ")));
+  }
+  lines.push(element("details", { class: "help" }, element("summary", {}, "계산 정보"),
+    element("p", { class: "muted" }, (result.cached ? "저장된 결과" : "새로 계산") +
+      ` · ${s.engine} · ${s.ruleset} · 기준 데이터 ${s.reference}` + (s.search_approximate ? " · 후보를 줄인 근사 탐색" : ""))));
+  return lines.filter(Boolean);
+}
+
+// Bosses of raid events that start later, with a link that opens them in the 직접 계산 panel.
 function renderNext() {
   const holder = document.querySelector("#quick-next");
   if (typeof calendar === "undefined" || !calendar?.events) { holder.replaceChildren(); return; }
@@ -150,7 +307,7 @@ function renderNext() {
   if (!upcoming.length) { holder.replaceChildren(); return; }
   const items = upcoming.flatMap(e => e.bosses.filter(b => b.mapped).map(b => ({ boss: b, event: e })));
   holder.replaceChildren(element("div", { class: "row-head" }, element("h3", {}, "다음 레이드"),
-    element("span", { class: "muted" }, "누르면 그 보스로 파티를 미리 계산합니다 (등급은 짐작값이라 바꿀 수 있음)")),
+    element("span", { class: "muted" }, "누르면 그 보스로 파티를 미리 계산합니다 (등급은 짐작값)")),
     element("div", { class: "next-rail" }, ...items.slice(0, 12).map(({ boss, event }) => {
       const tier = boss.temp === "PRIMAL" ? "mega_legendary" : boss.temp ? "mega" : "5";
       const params = new URLSearchParams({ species: boss.species, tier });
@@ -164,64 +321,13 @@ function renderNext() {
     })));
 }
 
-function showRecommendation(boss, result) {
-  results.set(`${boss.kind}-${boss.index}`, result);
-  const quick = document.querySelector(`.quick-row[href="#boss-${boss.kind}-${boss.index}"]`);
-  quick?.replaceWith(quickRow(boss));
-  const box = document.querySelector(`#boss-${boss.kind}-${boss.index} .boss-result`);
-  const s = result.summary;
-  if (!s.damage) {
-    box.replaceChildren(element("p", { class: "warn-text" }, `추천에 쓸 수 있는 개체가 없습니다 (제외 ${s.excluded}마리).`));
-    return;
+function showResult(boss, result) {
+  results.set(key(boss), result);
+  const group = groups().find(g => g.some(b => key(b) === key(boss)));
+  if (group && key(group[0]) === key(boss)) {
+    document.querySelector(`#boss-row-${key(boss)}`)?.replaceWith(bossRow(group));
+    if (shownGroup && key(shownGroup[0]) === key(boss)) openBoss(group);
   }
-  const percent = Math.round((s.damage.avg / s.boss_hp) * 100);
-  const moveList = items => items.map(m => `${m.name}(${m.type})`).join(", ");
-  const lines = [
-    s.clear_s
-      ? element("p", {}, element("strong", {}, `혼자 처치 ${range(s.clear_s, "초", 1)}`),
-        ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치`)
-      : element("p", {}, element("strong", {}, `예상 피해 ${range(s.damage)}`), ` · 보스 HP ${s.boss_hp.toLocaleString()}의 ${percent}%` +
-        (s.defeated_scenarios ? ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치` : "")),
-    s.boss_moves ? element("p", { class: "muted" }, "보스 기술 · " + [
-      s.boss_moves.fast.length ? `노말어택: ${moveList(s.boss_moves.fast)}` : null,
-      `스페셜어택: ${moveList(s.boss_moves.charged)}`].filter(Boolean).join(" · ")) : null,
-    s.dodge_comparison && s.dodge_comparison.chosen === "tank"
-      ? element("p", { class: "mega-note" }, boss.kind === "raid"
-        ? "다 맞으면서 하기 추천: 스페셜어택을 피하면 시간 안에 덜 깎습니다."
-        : "다 맞으면서 하기 추천: 노림 공격을 피하면 시간 안에 덜 깎습니다.") : null,
-    element("ol", { class: "party-list" }, ...s.party.map(m => element("li", {},
-      avatar({ dex: m.dex, form: m.form, temp: m.temp, shiny: m.shiny, name: m.name }, "xs"),
-      element("strong", {}, m.name), m.code ? ` ${m.code}` : "",
-      element("span", { class: "muted" }, ` · Lv ${m.level} · ${m.fast} / ${m.charged ?? "스페셜어택 안 씀"}` +
-        (m.mega ? ` · ${m.mega}${m.mega_evolved ? "" : " (아직 메가진화 안 함)"}` : "") + (m.max_move ? ` · ${m.max_move} · ${m.plan}` : "") +
-        (m.damage.max > 0 ? ` · 피해 ${Math.round(m.damage.avg).toLocaleString()}` : " · 나오기 전에 끝남"))))),
-  ];
-  // An older saved result has the earlier comparison shape; it is shown without the mega lines.
-  if (s.mega_comparison?.options) lines.push(...megaLines(s.mega_comparison));
-  if (s.shadow) {
-    const when = s.shadow.enraged_s == null ? "이 피해로는 격앙하지 않습니다" : `평균 ${s.shadow.enraged_s}초에 격앙`;
-    const other = s.shadow.comparison ? ` · 바로 진정하면 ${Math.round(s.shadow.comparison.damage).toLocaleString()}` : "";
-    lines.push(element("p", { class: "mega-note" }, `그림자 레이드 · 진정 안 함 · ${when}${other}`));
-  }
-  if (s.shortfall) lines.push(element("p", { class: "warn-text" }, s.shortfall));
-  lines.push(element("p", { class: "muted" }, (result.cached ? "저장된 결과" : "새로 계산") +
-    ` · ${s.engine} · ${s.ruleset} · 기준 데이터 ${s.reference}` + (s.search_approximate ? " · 후보를 줄인 근사 탐색" : "")));
-  box.replaceChildren(...lines.filter(Boolean));
-}
-
-function showGroups() {
-  const sections = [];
-  for (const [kind, shadow, tier, title] of GROUPS) {
-    const bosses = listing[kind].filter(b => b.status === "ok" && b.shadow === shadow && b.tier === tier);
-    if (bosses.length) sections.push(element("section", {}, element("h2", {}, title), element("div", { class: "grid" }, ...bosses.map(bossCard))));
-  }
-  const failed = listing.raids.filter(b => b.status !== "ok");
-  if (failed.length) sections.push(element("section", {}, element("h2", {}, `매핑하지 못한 레이드 보스 ${failed.length}개`),
-    element("div", { class: "grid" }, ...failed.map(bossCard))));
-  sections.push(element("section", {}, element("h2", {}, "맥스배틀"),
-    listing.max_battles.length ? element("div", { class: "grid" }, ...listing.max_battles.map(bossCard))
-      : element("p", { class: "muted" }, listing.version ? "출처의 현재 맥스배틀 목록이 비어 있습니다. 맥스배틀 추천 화면에서 보스를 직접 고를 수 있습니다." : "")));
-  groups.replaceChildren(...sections);
 }
 
 function readOptions() {
@@ -229,39 +335,37 @@ function readOptions() {
            mega: form.elements.mega.value };
 }
 
+// Calculates the bosses of the tab on screen first, then the rest.
 async function recommendAll() {
   const mine = ++run;
   const options = readOptions();
-  const bosses = [...listing.raids, ...listing.max_battles].filter(b => b.status === "ok");
+  results.clear();
+  renderList();
+  const tabTest = TABS.find(([id]) => id === activeTab)?.[2] ?? (() => false);
+  const firsts = groups().map(g => g[0]).sort((a, b) => tabTest(b) - tabTest(a));
   let done = 0;
-  for (const boss of bosses) {
+  for (const boss of firsts) {
     if (mine !== run) return;  // a newer run started
-    const box = document.querySelector(`#boss-${boss.kind}-${boss.index} .boss-result`);
-    box.replaceChildren(element("p", { class: "muted" }, "계산하고 있습니다."));
-    status.textContent = `추천 계산 중 ${done + 1}/${bosses.length}`;
+    status.textContent = `추천 계산 중 ${done + 1}/${firsts.length}`;
     try {
       const result = await jsonResponse(await fetch("/api/raids/current/recommend", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version: listing.version, kind: boss.kind, index: boss.index, ...options }),
       }));
-      if (mine === run) showRecommendation(boss, result);
+      if (mine === run) showResult(boss, result);
     } catch (error) {
-      if (mine === run) box.replaceChildren(element("p", { class: "warn-text" }, error.message));
+      if (mine === run) showResult(boss, { error: error.message });
       if (error.status === 409) { status.textContent = error.message; return; }
     }
     done += 1;
   }
-  if (mine === run) status.textContent = bosses.length ? `보스 ${bosses.length}개의 추천을 붙였습니다.` : "";
+  if (mine === run) status.textContent = "";
 }
 
 async function load(url, init) {
   listing = await jsonResponse(await fetch(url, init));
-  results.clear();
   showSource();
   showCalendarCheck();
-  showGroups();
-  renderQuick();
-  markBossSchedules([...listing.raids, ...listing.max_battles]);
   recommendAll();
 }
 
@@ -271,14 +375,18 @@ refreshButton.addEventListener("click", async () => {
   try {
     await load("/api/raids/current/refresh", { method: "POST" });
     await loadCalendar();
-    markBossSchedules([...listing.raids, ...listing.max_battles]);
-    renderQuick();
+    renderList();
     if (listing.events_error) status.textContent = listing.events_error;
   } catch (error) {
     status.textContent = error.message;
   } finally {
     refreshButton.disabled = false;
   }
+});
+let pending = null;
+form.addEventListener("change", () => {  // the settings bar applies at once
+  clearTimeout(pending);
+  pending = setTimeout(() => { if (listing) recommendAll(); }, 300);
 });
 form.addEventListener("submit", event => {
   event.preventDefault();

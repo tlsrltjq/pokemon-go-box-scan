@@ -229,8 +229,9 @@ def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tupl
     form_name = entry.get("form_name") if form != "Normal" else None
     marks = "".join(mark for key, mark in (("shiny", "*"), ("lucky", "♣"), ("background", "◆")) if entry.get(key) is True)
     name = temp_name(species, temp) + marks if temp else (
-        f"{species}{marks} ({form_name})" if form_name and form_name.endswith(("모습", "용사", "다이맥스"))
-        else (form_name or species) + marks)
+        # 블랙큐레무 already names the species; 어택폼 or 방패왕의 모습 alone would hide it (테오키스 (어택폼)).
+        form_name + marks if form_name and species in form_name else
+        f"{species}{marks} ({form_name})" if form_name else species + marks)
     attack, defense = (stats.attack + iv["attack"]) * cpm, (stats.defense + iv["defense"]) * cpm
     if shadow:  # shadow bonus from the game's battle settings: more attack, less defense
         attack *= reference.battle.get("shadowPokemonAttackBonusMultiplier", 1.2)
@@ -674,7 +675,11 @@ def _mega_comparison(reference, entries, species, tier, args, kwargs, mode, chos
                 "level": info.get("level"), "plus_move": info.get("plus_move"),
                 "plus_confirmed": info.get("plus_confirmed"), "damage": r["damage"]["avg"],
                 "clear_s": (r.get("clear_s") or {}).get("avg"), "defeated_scenarios": r["defeated_scenarios"],
-                "party": [m["name"] for m in report["party"]]}
+                "party": [m["name"] for m in report["party"]],
+                # Enough of each member to show the party itself (with and without a mega side by side).
+                "members": [{"order": m.get("order"), "name": m["name"], "code": m.get("code"), "dex": m.get("dex"),
+                             "form": m.get("form"), "shiny": m.get("shiny"), "temp": (m.get("mega") or {}).get("kind")}
+                            for m in report["party"]]}
 
     return {"mode": mode, "candidates": counts, "options": {m: brief(outcomes.get(m)) for m in MEGA_MODES}}
 
