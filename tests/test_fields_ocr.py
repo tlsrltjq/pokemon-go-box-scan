@@ -253,6 +253,15 @@ class FieldParserTests(unittest.TestCase):
     def test_unlock_button_misread_is_not_a_move(self):
         lines = MOVE_SCREEN + boxed(("해바", 77, 530, 24, 11), ("100", 290, 530, 25, 11))
         self.assertNotIn("해바", [m["name"] for m in parse_frame(lines, 332)["moves"]])
+        evolve = MOVE_SCREEN + boxed(("진화", 77, 530, 24, 11), ("50", 290, 530, 20, 11))
+        self.assertNotIn("진화", [m["name"] for m in parse_frame(evolve, 332)["moves"]])
+
+    def test_ten_man_move_keeps_its_digits(self):
+        lines = boxed(("체육관 배틀 & 레이드배틀", 63, 400, 94, 11), ("테스트펀치", 43, 435, 50, 16), ("12", 290, 434, 16, 14),
+                      ("• 10만볼트 |", 37, 463, 70, 16), ("90", 288, 464, 18, 14))
+        names = [m["name"] for m in parse_frame(lines, 332)["moves"]]
+        self.assertIn("10만볼트", names)
+        self.assertNotIn("만볼트", names)
 
     def test_a_different_code_starts_a_new_individual(self):
         frames = [frame(n, "CP1000", code) for n, code in ((1, "PK1"), (2, "PK1"), (3, "PK2"), (4, "PK2"))]

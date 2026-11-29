@@ -43,9 +43,11 @@ MAX_LEVEL = re.compile(r"레벨\s*(\d)")
 # buttons are not moves.
 POWER = re.compile(r"^(\d{1,3})(?:\s*\+\s*(\d{1,3}))?$")
 NAME_EDGES = re.compile(r"^[^가-힣]+|[^가-힣]+$")
-MOVE_NAME = re.compile(r"^[가-힣]{2,12}$")
+MOVE_NAME = re.compile(r"^(?:10)?[가-힣]{2,12}$")  # 10만볼트 and 10만마력 are the only names with digits
 COST = re.compile(r"\d{1,3}(?:,\d{3})+")
-BUTTONS = {"해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체"}
+# Button labels on a move-like row (a label, then a cost on the right). 진화 is the evolve button with
+# its candy cost ("진화 ● 50"), read as a move on 2026-11-29 recordings.
+BUTTONS = {"해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화"}
 # The 강화 button row: the next power-up's stardust on the left and candy (or XL) on the right,
 # "강화  ₩ 4,000  • 3". OCR often turns the icons into ₩ or •.
 POWER_UP_BUTTON = re.compile(r"^(?:강화|강차|감화)$")
@@ -68,6 +70,8 @@ def parse_moves(lines: list[dict], width: int | None) -> list[dict]:
     for line in lines:
         x, _, w, h = line["box"]
         name = NAME_EDGES.sub("", line["text"].strip())
+        if name.startswith("만") and re.search(r"(?<!\d)1[0O]\s*" + re.escape(name), line["text"]):
+            name = "10" + name  # "• 10만볼트": the digits are part of the name, not an icon
         if x > 0.3 * width or not MOVE_NAME.match(name) or name in BUTTONS:
             continue
         same_row = [other for other in lines if other is not line
