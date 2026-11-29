@@ -177,6 +177,21 @@ a.button.secondary:hover { background: var(--surface-2); color: var(--text); }
 .live-checks li.ok::before { content: "✓ "; }
 .live-next { margin: 0; font-weight: 700; color: var(--warn-text); }
 .live-progress.done .live-next { color: var(--accent-text); }
+.live-missed { margin: .5rem 0 0; padding: .4rem .6rem; border-radius: .5rem; font-weight: 700; color: var(--danger); background: var(--warn-soft); }
+.live-missed[hidden] { display: none; }
+.live-result { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; margin-top: .5rem; padding: .5rem .7rem;
+  border-radius: .6rem; background: var(--surface); border: 1px solid var(--border); }
+.live-result[hidden] { display: none; }
+.live-result.doubt { border-color: var(--iv); }
+.live-result-title { flex-basis: 100%; margin: 0; font-size: .85rem; color: var(--muted); }
+.live-result-title span { font-weight: 700; color: var(--text); }
+.live-result.doubt .live-result-title span { color: var(--warn-text); }
+.live-result-values { flex: 1; display: flex; flex-wrap: wrap; gap: .25rem .4rem; margin: 0; font-size: 1.05rem; font-weight: 700; }
+.live-result-values span { padding: .1rem .45rem; border-radius: .4rem; background: var(--surface-2); }
+.live-result-values span.doubt { background: color-mix(in srgb, var(--iv) 18%, var(--surface)); box-shadow: inset 0 0 0 1px var(--iv); }
+.live-result button { padding: .35rem .8rem; font-size: .9rem; }
+.cand.flash { animation: cand-flash 2s ease-out; }
+@keyframes cand-flash { from { box-shadow: 0 0 0 3px var(--iv); } to { box-shadow: 0 0 0 3px transparent; } }
 .scan-list { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .5rem; }
 .scan-list li { background: var(--surface); border: 1px solid var(--border); border-radius: .8rem; padding: .7rem .9rem; }
 .scan-list .scan-title { font-weight: 700; overflow-wrap: anywhere; }

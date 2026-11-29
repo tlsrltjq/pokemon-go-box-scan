@@ -165,6 +165,17 @@ class ProgressTests(Fixture):
         unsettled["appraisals"] = [{"iv": None}]  # bars seen but still moving
         self.assertFalse(live.progress([unsettled])["has"]["appraisal"])
 
+    def test_previous_pokemon_tells_what_was_skipped(self):
+        """The page warns when the user moved on before every screen of a Pokémon was read."""
+        self.assertIsNone(live.progress([self.individual(1234, 120)])["previous"])
+        skipped = self.individual(1234, 120, "물튀기기")  # detail and fast attack, no charged, no appraisal
+        previous = live.progress([skipped, self.individual(987)])["previous"]
+        self.assertEqual((previous["number"], previous["cp"], previous["has"], previous["complete"]),
+                         (1, 1234, {"detail": True, "moves": False, "appraisal": False}, False))
+        self.assertNotIn("previous", previous)  # only one step back
+        done = self.individual(1234, 120, "물튀기기", ("파도",), {"attack": 15, "defense": 14, "stamina": 13})
+        self.assertTrue(live.progress([done, self.individual(987)])["previous"]["complete"])
+
     def test_max_pokemon_also_need_their_max_moves(self):
         done = self.individual(1234, 120, "물튀기기", ("파도",), {"attack": 15, "defense": 14, "stamina": 13})
         dynamax = {**done, "max_state": {"value": "dynamax"}, "max_moves": []}

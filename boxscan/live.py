@@ -62,10 +62,17 @@ def list_windows(tool: Path) -> list[dict]:
 def progress(individuals: list[dict]) -> dict | None:
     """Which screens of the Pokémon on screen now (the last individual) have been read, so the page
     can tell the user when to move on: detail (CP and max HP), moves (fast and a charged attack),
-    appraisal (settled IV bars), and for Max Pokémon the 맥스기술."""
+    appraisal (settled IV bars), and for Max Pokémon the 맥스기술. `previous` is the same for the
+    Pokémon just before it, so the page can warn when the user moved on before all of its screens
+    were read."""
     if not individuals:
         return None
-    individual = individuals[-1]
+    state = _checklist(individuals[-1], len(individuals))
+    state["previous"] = _checklist(individuals[-2], len(individuals) - 1) if len(individuals) > 1 else None
+    return state
+
+
+def _checklist(individual: dict, number: int) -> dict:
     moves = individual.get("moves") or {}
     has = {
         "detail": bool((individual.get("cp") or {}).get("value") and (individual.get("max_hp") or {}).get("value")),
@@ -76,7 +83,7 @@ def progress(individuals: list[dict]) -> dict | None:
     # on 자시안·자마젠타), which a quick scroll to the moves can miss.
     if (individual.get("max_state") or {}).get("value"):
         has["max_moves"] = bool(individual.get("max_moves"))
-    return {"number": len(individuals), "species": (individual.get("species") or {}).get("value"),
+    return {"number": number, "species":(individual.get("species") or {}).get("value"),
             "nickname": (individual.get("nickname") or {}).get("value"),
             "cp": (individual.get("cp") or {}).get("value"), "start_seconds": individual.get("start_seconds"),
             "has": has, "complete": all(has.values())}

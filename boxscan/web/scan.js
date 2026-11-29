@@ -514,7 +514,10 @@ function candidateRow(individual, index) {
   formNode.elements.max_state.addEventListener("change", () => {
     maxEditor.hidden = !formNode.elements.max_state.value && !readMaxMoves(formNode).length;
   });
-  formNode.addEventListener("input", event => { if (event.target !== target) refresh(); });
+  formNode.addEventListener("input", event => {
+    row.dataset.edited = "1";  // a live capture keeps re-reading: keep this card until it is saved
+    if (event.target !== target) refresh();
+  });
   formNode.addEventListener("submit", async event => {
     event.preventDefault();
     submit.disabled = true;
@@ -534,6 +537,7 @@ function candidateRow(individual, index) {
         }));
       individual.approval = { pokemon_id: saved.id, code: saved.code, species: saved.species, deleted: false, auto: false,
         change: entry ? "updated" : "created", undoable: !saved.duplicate };
+      delete row.dataset.edited;
       row.replaceWith(savedRow(individual, index, saved.duplicate));
     } catch (error) {
       if (error.payload?.warnings) {
@@ -550,6 +554,7 @@ function candidateRow(individual, index) {
     }
   });
   const row = element("article", { class: "cand" }, formNode, panel);
+  row.dataset.start = String(individual.start_seconds);
   return row;
 }
 
@@ -561,6 +566,7 @@ function candidateHead() {
 }
 
 let renderedCards = [];  // [key, node]: unchanged cards keep their node (and any typing) between polls
+let liveIndividuals = [];  // the candidates of the last poll, for the live result line
 
 // Summary of the automatic-save rules for a finished scan, the one-press save, the setting and a filter.
 function showAutoSave(analysis, info) {
@@ -647,10 +653,14 @@ function showAnalysis(analysis, autoSave = null) {
       (analysis.unassigned ? ` 개체에 연결하지 못한 조사 화면 ${analysis.unassigned}개가 있습니다.` : "")
     : live ? "캡처하고 있습니다. 포켓몬 상세 화면을 보여 주세요."
       : "읽은 값이 없습니다. 상세 화면과 조사 화면이 선명하게 찍혔는지 확인하세요.";
+  liveIndividuals = analysis.individuals;
   const next = analysis.individuals.map((individual, index) => {
     const key = `${index}:${JSON.stringify(individual)}`;
     const kept = renderedCards[index];
-    return [key, kept && kept[0] === key ? kept[1] : candidateRow(individual, index)];
+    // A card the user is correcting stays while the capture re-reads the same Pokémon.
+    const editing = kept?.[1].dataset.edited && kept[1].dataset.start === String(individual.start_seconds)
+      && !individual.approval;
+    return [key, kept && (kept[0] === key || editing) ? kept[1] : candidateRow(individual, index)];
   });
   if (next.length !== renderedCards.length || next.some(([, node], i) => node !== renderedCards[i][1])) {
     cards.replaceChildren(candidateHead(), ...next.map(([, node]) => node));
@@ -758,18 +768,28 @@ function unlockAudio() {
   } catch { audio = null; }
 }
 
-function chime() {
+// Three sounds the user can tell apart without looking at the Mac: a short tick when one screen is
+// read, a rising chime when a Pokémon is complete, and a low falling buzz when the user moved on
+// before the previous Pokémon was complete. Each note is [frequency, delay, length, volume, wave].
+const SOUNDS = {
+  tick: [[1760, 0, 0.06, 0.12, "sine"]],
+  chime: [[880, 0, 0.25, 0.25, "sine"], [1320, 0.16, 0.25, 0.25, "sine"]],
+  missed: [[440, 0, 0.3, 0.3, "triangle"], [330, 0.32, 0.3, 0.3, "triangle"], [262, 0.64, 0.45, 0.3, "triangle"]],
+};
+
+function play(name) {
   if (!liveSound.checked || !audio || audio.state !== "running") return;
-  [[880, 0], [1320, 0.16]].forEach(([frequency, delay]) => {
+  SOUNDS[name].forEach(([frequency, delay, length, volume, wave]) => {
     const tone = audio.createOscillator();
     const gain = audio.createGain();
+    tone.type = wave;
     tone.frequency.value = frequency;
     gain.gain.setValueAtTime(0.0001, audio.currentTime + delay);
-    gain.gain.exponentialRampToValueAtTime(0.25, audio.currentTime + delay + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + delay + 0.25);
+    gain.gain.exponentialRampToValueAtTime(volume, audio.currentTime + delay + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + delay + length);
     tone.connect(gain).connect(audio.destination);
     tone.start(audio.currentTime + delay);
-    tone.stop(audio.currentTime + delay + 0.3);
+    tone.stop(audio.currentTime + delay + length + 0.05);
   });
 }
 
@@ -780,13 +800,104 @@ const NEXT_STEP = {
   max_moves: "다이맥스 포켓몬입니다. 더 아래로 내려 맥스기술이 보이게 해 주세요.",
 };
 
+const SCREEN_NAMES = { detail: "상세 화면", moves: "기술", appraisal: "조사 화면", max_moves: "맥스기술" };
+const heard = new Map();  // Pokémon → screens already ticked in this page
+const warned = [];  // Pokémon the user was warned about, to tell a return to one of them
+let firstNumber = null;  // the first Pokémon this page saw in the running capture
+
+// The detail screen shows the nickname; the species name comes from the appraisal caption.
+function pokemonName(pokemon) {
+  const label = pokemon.species ?? (pokemon.nickname ? `별명 ${pokemon.nickname}` : "이름 읽는 중");
+  return `${pokemon.number}번째 · ${label}${pokemon.cp ? ` CP ${pokemon.cp}` : ""}`;
+}
+
+function pokemonKey(pokemon) {
+  return `${pokemon.number}:${pokemon.start_seconds}`;  // not the name or CP, which fill in later
+}
+
+function samePokemon(a, b) {
+  return Boolean(a.cp) && a.cp === b.cp && (a.species ?? a.nickname) === (b.species ?? b.nickname);
+}
+
+// The Pokémon just before the one on screen, when the user moved on before all its screens were
+// read. Only once the new one's CP is read (a stray frame is not a new Pokémon), not for Pokémon
+// before this page started watching, and not when the user went back to one already warned about
+// (the one they had moved on to is then the previous one and is naturally incomplete).
+function missedPrevious(current) {
+  const previous = current.previous;
+  if (!previous || previous.complete || !current.cp || previous.number < firstNumber) return null;
+  if (warned.some(pokemon => samePokemon(pokemon, current))) return null;
+  return previous;
+}
+
+function levelPart(level) {
+  if (!level) return null;  // no reference data
+  const levels = level.levels ?? [];
+  if (levels.length === 1) return [`Lv ${levels[0]}`, false];
+  if (levels.length > 1) return [`Lv ${levels[0]}~${levels.at(-1)}`, false];
+  return ["레벨 안 맞음", true];  // species, CP, HP and IV do not fit together: one of them is misread
+}
+
+// The read values as short parts, each [text, doubtful]. A doubtful part is a value few frames agreed
+// on, one that could not be read, a move this Pokémon cannot learn, or a level nothing fits.
+function resultParts(individual) {
+  const values = candidateValues(individual);
+  const iv = values.iv;
+  const total = iv ? STATS.reduce((sum, [key]) => sum + iv[key], 0) : 0;
+  const moves = individual.moves ?? {};
+  const badMove = move => !move || move.match === "none" || move.marker_kind === "not_in_learnset";
+  const moveName = move => (move ? `${move.name ?? move.value}${move.marker ?? ""}` : "?");
+  return [
+    [values.species || "종 미확인", doubtful(individual.species)],
+    [`CP ${values.cp || "?"}`, doubtful(individual.cp)],
+    [`HP ${values.max_hp || "?"}`, doubtful(individual.max_hp)],
+    [iv ? `IV ${STATS.map(([key]) => iv[key]).join("/")} (${Math.round(total / 45 * 100)}%)` : "IV ?", !iv],
+    levelPart(individual.level),
+    [`${moveName(moves.fast)} / ${(moves.charged ?? []).map(moveName).join(", ") || "?"}`,
+      badMove(moves.fast) || !moves.charged?.length || moves.charged.some(badMove)],
+    values.max_moves.length ? [`맥스기술 ${values.max_moves.map(move => move.name).join(", ")}`, false] : null,
+  ].filter(Boolean);
+}
+
+function showResult(pokemon) {
+  const box = liveProgress.querySelector(".live-result");
+  const index = pokemon ? pokemon.number - 1 : -1;
+  const individual = liveIndividuals[index];
+  box.hidden = !individual;
+  if (!individual) return;
+  const parts = resultParts(individual);
+  const doubt = parts.some(([, flag]) => flag);
+  const signature = JSON.stringify([index, parts, Boolean(individual.approval)]);
+  if (box.dataset.signature === signature) return;  // keep the button under the pointer between polls
+  box.dataset.signature = signature;
+  box.classList.toggle("doubt", doubt);
+  const fix = element("button", { type: "button", class: "secondary" }, individual.approval ? "저장한 카드 보기" : "카드에서 고치기");
+  fix.addEventListener("click", () => openCard(index));
+  box.replaceChildren(
+    element("p", { class: "live-result-title" }, `${pokemon.number}번째 판독 결과 · `,
+      element("span", {}, individual.approval ? "저장했습니다." : doubt ? "주황색 값을 확인하세요." : "맞으면 그대로 넘기세요.")),
+    element("p", { class: "live-result-values" },
+      ...parts.map(([text, flag]) => element("span", { class: flag ? "doubt" : null }, text))),
+    fix);
+}
+
+// The candidate card for that Pokémon, scrolled into view with the first doubtful field focused.
+function openCard(index) {
+  const node = renderedCards[index]?.[1];
+  if (!node) return;
+  node.hidden = false;
+  node.scrollIntoView({ block: "center", behavior: "smooth" });
+  node.classList.remove("flash");
+  void node.offsetWidth;  // restart the highlight
+  node.classList.add("flash");
+  (node.querySelector("input.doubt") ?? node.querySelector("input[name=species]"))?.focus({ preventScroll: true });
+}
+
 function showProgress(current, running) {
   liveProgress.hidden = !current || !running;
   if (!current || !running) return;
-  // The detail screen shows the nickname; the species name comes from the appraisal caption.
-  const label = current.species ?? (current.nickname ? `별명 ${current.nickname}` : "이름 읽는 중");
-  const name = `${current.number}번째 · ${label}${current.cp ? ` CP ${current.cp}` : ""}`;
-  liveProgress.querySelector(".live-now").textContent = name;
+  firstNumber ??= current.number;
+  liveProgress.querySelector(".live-now").textContent = pokemonName(current);
   liveProgress.querySelectorAll("li").forEach(item => {
     item.hidden = !(item.dataset.key in current.has);
     item.classList.toggle("ok", current.has[item.dataset.key] === true);
@@ -795,10 +906,34 @@ function showProgress(current, running) {
   liveProgress.classList.toggle("done", current.complete);
   liveProgress.querySelector(".live-next").textContent = current.complete
     ? "다 읽었습니다. 다음 포켓몬으로 넘기세요." : NEXT_STEP[missing];
-  const key = `${current.number}:${current.start_seconds}`;  // not the name or CP, which fill in later
-  if (current.complete && !announced.has(key)) {
+
+  const missed = missedPrevious(current);
+  const notice = liveProgress.querySelector(".live-missed");
+  notice.hidden = !missed;
+  if (missed) {
+    const screens = Object.keys(SCREEN_NAMES).filter(key => key in missed.has && !missed.has[key]);
+    notice.textContent = `앞 포켓몬(${pokemonName(missed)})의 ${screens.map(key => SCREEN_NAMES[key]).join("·")}을 `
+      + "못 읽었습니다. 돌아가서 보여 주세요.";
+  }
+
+  // The values of the Pokémon just completed stay on show after the user swipes on, until the next one
+  // is complete, so a glance tells whether to go on or fix it in its card.
+  showResult(current.complete ? current : current.previous?.complete ? current.previous : null);
+
+  // One sound per update, the most important first.
+  const key = pokemonKey(current);
+  const screens = heard.get(key) ?? new Set();
+  heard.set(key, screens);
+  const fresh = Object.keys(current.has).filter(screen => current.has[screen] && !screens.has(screen));
+  fresh.forEach(screen => screens.add(screen));
+  if (missed && !warned.some(pokemon => pokemonKey(pokemon) === pokemonKey(missed))) {
+    warned.push(missed);
+    play("missed");
+  } else if (current.complete && !announced.has(key)) {
     announced.add(key);
-    chime();
+    play("chime");
+  } else if (fresh.length) {
+    play("tick");
   }
 }
 
@@ -808,6 +943,12 @@ function showLive(session) {
   liveStart.hidden = running;
   liveStop.hidden = !running;
   liveSelect.disabled = running;
+  if (running && !liveWasRunning) {  // a new capture (or this page joined one): numbering starts over
+    firstNumber = null;
+    heard.clear();
+    warned.length = 0;
+    announced.clear();
+  }
   showProgress(session?.current, running);
   if (running) {
     liveStatus.textContent = `캡처 중 · ${Math.floor(session.seconds)}초 · 프레임 ${session.frames}장 · 조사 화면 ${session.appraisals}번`;
