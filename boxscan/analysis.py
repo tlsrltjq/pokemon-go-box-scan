@@ -5,6 +5,8 @@ It does not create or change approved box entries.
 """
 import difflib
 import json
+import re
+import shutil
 import subprocess
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -12,12 +14,19 @@ from pathlib import Path
 
 from . import ivbars, level, ocr, reference, species
 from . import moves as move_dictionary
-from .fields import CODE as CODE_PK, group_frames, nickname_code, parse_frame
+from .fields import CODE as CODE_PK, fill_moves, group_frames, needs_moves, nickname_code, parse_frame
 from .store import JobStore
 from .video import MAX_VIDEO_SECONDS, SAMPLE_SECONDS
 
 RESULT = "analysis.json"
 LIVE_FILE = "live.json"  # appraisal windows read during a live capture (no video is kept)
+# Moves missing from the one-per-second frames are read again from the video, only over that
+# individual's stretch: 10 frames a second catch a moves screen that was on for about one second.
+RECOVER_FPS = 10
+RECOVER_MAX_SECONDS = 15  # a longer stretch is probably two Pokémon; it is left for the user
+RECOVER_DIR = "recover"
+
+Recover = Callable[[float, float], list[dict]]
 
 
 def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None = None) -> dict:
@@ -29,6 +38,7 @@ def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None =
     recognized = ocr.recognize(images, tool)
     frames = [frame_entry(path, recognized.get(path, {})) for path in images]
     live = folder / LIVE_FILE
+    recover = None
     if not (folder / "source").exists() and live.is_file():
         # A live capture has no video: reuse the appraisal windows it read while capturing.
         saved = json.loads(live.read_text(encoding="utf-8"))
@@ -39,9 +49,56 @@ def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None =
         for number, window in enumerate(windows, 1):
             if window["evidence_seconds"] is not None:
                 window["evidence"] = _save_evidence(ffmpeg, folder, window["evidence_seconds"], number)
-    result = assemble(scan_id, frames, windows, _reference(store.root), iv)
+        read_evidence(folder, windows, tool)
+        recover = dense_reader(ffmpeg, folder, tool)
+    result = assemble(scan_id, frames, windows, _reference(store.root), iv, recover)
     write_result(folder, result)
     return result
+
+
+def read_evidence(folder: Path, windows: list[dict], tool: Path | None) -> None:
+    """Read the CP, max HP, code and species on each IV evidence frame (the frame the bars were read
+    from), so the window can be checked against the individual it is attached to. Swiping to the next
+    Pokémon and back with the appraisal open shows the other Pokémon's bars for a moment (2026-11-29:
+    글레이시아01 got 멜메탈01's IV)."""
+    paths = {folder / w["evidence"]: w for w in windows if w.get("evidence")}
+    try:
+        recognized = ocr.recognize(list(paths), tool)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return  # without readings the windows are attached by time alone, as before
+    for path, window in paths.items():
+        item = recognized.get(path, {})
+        found = parse_frame(item.get("lines", []), item.get("width"))
+        reading = {"cp": found.get("cp"), "max_hp": (found.get("hp") or {}).get("max"),
+                   "code": found.get("code"), "species": found.get("species")}
+        window["evidence_reading"] = {key: value for key, value in reading.items() if value is not None}
+
+
+def dense_reader(ffmpeg: str, folder: Path, tool: Path | None) -> Recover:
+    """Read the video again at RECOVER_FPS between two times; the frames are deleted afterwards."""
+    def read(start: float, end: float) -> list[dict]:
+        work = folder / RECOVER_DIR
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir()
+        try:
+            subprocess.run(
+                [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
+                 "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(folder / "source"),
+                 "-map", "0:v:0", "-an", "-sn", "-dn",
+                 "-vf", f"fps={RECOVER_FPS},scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                 "-q:v", "3", str(work / "r-%03d.jpg")],
+                check=True, capture_output=True, timeout=120,
+            )
+            images = sorted(work.glob("r-*.jpg"))
+            recognized = ocr.recognize(images, tool)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return []  # recovery is a bonus: the candidate keeps what the one-second frames gave
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        return [{"frame": None, "seconds": start + index / RECOVER_FPS, "duration": 1 / RECOVER_FPS,
+                 **parse_frame((item := recognized.get(path, {})).get("lines", []), item.get("width"))}
+                for index, path in enumerate(images)]
+    return read
 
 
 def frame_entry(path: Path, item: dict) -> dict:
@@ -58,11 +115,19 @@ def frame_entry(path: Path, item: dict) -> dict:
 
 
 def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: reference.Reference | None,
-             iv_recognizer: str) -> dict:
-    """Group frames into individuals, attach appraisal windows, and resolve species and level."""
+             iv_recognizer: str, recover: Recover | None = None) -> dict:
+    """Group frames into individuals, attach appraisal windows, and resolve species and level.
+    With `recover`, moves missing from the one-per-second frames are read again from the video."""
     # Drop stretches without a Pokémon of their own: transitions, other screens, and the box list,
     # whose grid shows many CPs but no HP or species. A detail screen always shows the max HP.
     individuals = [group for group in group_frames(frames) if group["max_hp"] or group["species"]]
+    if recover is not None:
+        by_number = {frame["frame"]: frame for frame in frames}
+        for individual in individuals:
+            start, end = individual["start_seconds"], individual["end_seconds"]
+            if needs_moves(individual) and end - start <= RECOVER_MAX_SECONDS:
+                fill_moves(individual, [by_number[n] for n in individual["frames"] if n in by_number],
+                           recover(start, end))
     for window in windows:
         target = _overlapping(individuals, window)
         if target is not None:
@@ -75,6 +140,7 @@ def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: refere
         "recognizer": {
             "ocr": ocr.recognizer_version(),
             "iv": iv_recognizer,
+            "moves_recovery": f"dense/{RECOVER_FPS}fps" if recover is not None else None,
             "reference": data.version if data else None,
         },
         "status": "candidate",
@@ -100,6 +166,8 @@ def write_result(folder: Path, result: dict, name: str = RESULT) -> None:
 
 def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     """Resolve the on-screen species into base species and state, then level and move marks."""
+    if not individual.get("species"):
+        individual["species"] = species_from_nickname(individual.get("nickname"), data)
     screen_name = (individual["species"] or {}).get("value")
     resolved = species.resolve(screen_name, data)
     if individual["species"] and resolved["species"] != screen_name:
@@ -186,6 +254,21 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     individual["shadow"] = {"value": True if evidence else None, "evidence": evidence}
 
 
+def species_from_nickname(nickname: dict | None, data: reference.Reference | None) -> dict | None:
+    """The species when the appraisal caption was never read but the nickname is a species name and a
+    management number (`노보청01`). Only an exact game name followed by 2-3 digits counts; the level
+    check against CP, HP and IV still has to agree before the candidate passes the save rules."""
+    text = (nickname or {}).get("value")
+    if not text or data is None:
+        return None
+    text = re.sub(r"^[^가-힣A-Za-z0-9]*R?(?=[가-힣])", "", text.strip())
+    match = re.fullmatch(r"(.+?)\s*\d{2,3}", text)
+    if not match or match[1] not in data.korean_names:
+        return None
+    return {"value": match[1], "votes": nickname["votes"], "observations": nickname["observations"],
+            "source": "nickname"}
+
+
 def suspect_move(move: dict | None) -> bool:
     return bool(move) and (move.get("match") == "none" or move.get("marker_kind") == "not_in_learnset")
 
@@ -209,12 +292,34 @@ def make_analyzer(store: JobStore, ffmpeg: str) -> tuple[Callable[[str], dict] |
     return (lambda scan_id: analyze_scan(store, scan_id, ffmpeg, tool)), "OCR·IV 분석을 함께 실행합니다."
 
 
+EVIDENCE_NEIGHBOUR_SECONDS = 5
+
+
 def _overlapping(individuals: list[dict], window: dict) -> dict | None:
+    """The individual a window belongs to: the one it overlaps most in time, unless the frame the bars
+    were read from shows another Pokémon; then a nearby individual that matches that frame, or none."""
     def overlap(individual: dict) -> float:
         return (min(individual["end_seconds"], window["end_seconds"])
                 - max(individual["start_seconds"], window["start_seconds"]))
-    best = max(individuals, key=overlap, default=None)
-    return best if best is not None and overlap(best) > 0 else None
+    ranked = sorted((i for i in individuals if overlap(i) > 0), key=overlap, reverse=True)
+    reading = window.get("evidence_reading")
+    if not reading:
+        return ranked[0] if ranked else None
+    nearby = [i for i in individuals if i not in ranked and overlap(i) > -EVIDENCE_NEIGHBOUR_SECONDS]
+    for individual in ranked + sorted(nearby, key=overlap, reverse=True):
+        if _matches_evidence(individual, reading):
+            return individual
+    window["evidence_mismatch"] = True
+    return None
+
+
+def _matches_evidence(individual: dict, reading: dict) -> bool:
+    """False when the evidence frame shows another Pokémon. The code, species and max HP are read
+    reliably; the CP (often hidden behind the Pokémon or glitched) counts only without a max HP."""
+    def value(key):
+        return (individual.get(key) or {}).get("value")
+    keys = ["code", "species", "max_hp"] + ([] if "max_hp" in reading else ["cp"])
+    return not any(key in reading and value(key) is not None and reading[key] != value(key) for key in keys)
 
 
 def _save_evidence(ffmpeg: str, folder: Path, seconds: float, number: int) -> str:

@@ -339,9 +339,25 @@ def group_frames(frames: list[dict]) -> list[dict]:
 
 
 def _confirmed(group: list[dict], following: list[dict]) -> bool:
+    """Whether the next frame with a value also conflicts with the group.
+
+    A frame that shows only moves (the screen scrolled down) settles nothing when its normal attack
+    neither conflicts with nor matches the group's: with one Pokémon every 5 seconds the group often
+    has a single moves reading, too few to conflict. Such a frame is skipped and the next frame
+    decides (2026-11-29 recordings: the new Pokémon's first detail frame and its moves joined the
+    previous one, so their moves were missing or crossed over).
+    """
     for frame in following:
-        if any(_value(frame, key) is not None for key in ("cp", "max_hp", "species", "code", "fast")):
+        if any(_value(frame, key) is not None for key in ("cp", "max_hp", "species", "code")):
             return _conflicts(group, frame)
+        fast = _value(frame, "fast")
+        if fast is None:
+            continue
+        if _conflicts(group, frame):
+            return True
+        seen = vote([v for f in group if (v := _value(f, "fast")) is not None])
+        if seen and seen["value"] == fast:
+            return False
     return False
 
 
@@ -495,3 +511,34 @@ def _moves(group: list[dict]) -> dict:
     for item in ([fast] if fast else []) + charged + ([mega_plus] if mega_plus else []):
         item["power"], item["boost"], item["boost_kind"] = power(item["value"])
     return {"fast": fast, "charged": charged, "mega_plus": mega_plus, "source": "ocr"}
+
+
+def needs_moves(individual: dict) -> bool:
+    moves = individual.get("moves") or {}
+    return not moves.get("fast") or not moves.get("charged")
+
+
+def fill_moves(individual: dict, group: list[dict], extra: list[dict]) -> list[str]:
+    """Fill a missing normal attack or charged attacks from frames read densely from the video over
+    the individual's own stretch (the moves screen is often on for about a second, between two of the
+    one-per-second frames). Only empty slots are filled. A dense frame that shows another Pokémon
+    (a conflicting CP, max HP, management code, species or a confidently different normal attack) is
+    dropped. Returns the filled slots; the individual records what was read."""
+    kept = [frame for frame in extra if not _conflicts(group, frame)]
+    with_moves = [frame for frame in kept if frame.get("moves")]
+    filled = []
+    if with_moves:
+        found = _moves(group + with_moves)
+        moves = individual.setdefault("moves", {})
+        if not moves.get("fast") and found["fast"]:
+            moves["fast"] = {**found["fast"], "source": "dense"}
+            filled.append("fast")
+        if len(moves.get("charged") or []) < len(found["charged"]):
+            moves["charged"] = [{**move, "source": "dense"} for move in found["charged"]]
+            filled.append("charged")
+        if not moves.get("mega_plus") and found["mega_plus"]:
+            moves["mega_plus"] = {**found["mega_plus"], "source": "dense"}
+            filled.append("mega_plus")
+    individual["moves_recovery"] = {"frames": len(extra), "dropped": len(extra) - len(kept),
+                                    "with_moves": len(with_moves), "filled": filled}
+    return filled

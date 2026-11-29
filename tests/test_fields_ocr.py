@@ -133,6 +133,97 @@ class FieldParserTests(unittest.TestCase):
         self.assertEqual((first["frames"], second["frames"]), ([1, 2, 3, 4], [5, 6, 7, 8]))
         self.assertEqual((first["moves"]["fast"]["value"], second["moves"]["fast"]["value"]), ("폭포오르기", "머드샷"))
 
+    def test_moves_only_frame_does_not_hide_the_next_pokemon(self):
+        # One Pokémon every ~5 s: the next one's first detail frame (nickname garbled, CP hidden) and
+        # then its moves screen come before its CP is read twice. The moves frame cannot conflict with
+        # the previous Pokémon's single moves reading, so the frame after it decides.
+        def moves_frame(number, fast, charged):
+            return {"frame": number, "seconds": number - 1, "duration": 1, "screen": "DETAIL_MOVES",
+                    "moves": [{"name": fast, "role": "fast", "power": 10, "boost": None, "boost_kind": None},
+                              {"name": charged, "role": "charged", "power": 90, "boost": None, "boost_kind": None}]}
+        frames = [frame(1, "CP3562", "156 / 156 HP"), moves_frame(2, "드래곤테일", "와이드브레이커"),
+                  frame(3, "CP3562", "156 / 156 HP"), frame(4, "CP3562", "156 / 156 HP"),
+                  frame(5, "160 / 160 HP"), moves_frame(6, "머드샷", "지진"),
+                  frame(7, "CP3541", "160 / 160 HP"), frame(8, "CP3541", "160 / 160 HP")]
+        first, second = group_frames(frames)
+        self.assertEqual((first["frames"], second["frames"]), ([1, 2, 3, 4], [5, 6, 7, 8]))
+        self.assertEqual((first["moves"]["fast"]["value"], second["moves"]["fast"]["value"]), ("드래곤테일", "머드샷"))
+        # The same moves as the group's keep a lone odd reading inside it.
+        frames = [frame(1, "CP3562", "156 / 156 HP"), moves_frame(2, "드래곤테일", "와이드브레이커"),
+                  frame(3, "CP3562", "156 / 156 HP"), frame(4, "160 / 160 HP"),
+                  moves_frame(5, "드래곤테일", "와이드브레이커"), frame(6, "CP3562", "156 / 156 HP")]
+        (only,) = group_frames(frames)
+        self.assertEqual(only["frames"], [1, 2, 3, 4, 5, 6])
+
+    def test_dense_frames_fill_only_missing_moves(self):
+        from boxscan.analysis import assemble
+        from boxscan.fields import fill_moves
+
+        def moves_frame(seconds, *rows, **extra):
+            return {"frame": None, "seconds": seconds, "duration": 0.1, "screen": "DETAIL_MOVES", **extra,
+                    "moves": [{"name": n, "role": r, "power": 10, "boost": None, "boost_kind": None} for r, n in rows]}
+        group = [frame(1, "CP3818", "188 / 188 HP"), {**frame(2, "CP3818", "188 / 188 HP"), "screen": "DETAIL_MOVES",
+                 "moves": [{"name": "세차게휘두르기", "role": "charged", "power": 65, "boost": None, "boost_kind": None}]},
+                 frame(3, "CP3818", "188 / 188 HP")]
+        (individual,) = group_frames(group)
+        dense = [moves_frame(1.4, ("fast", "물기"), ("charged", "세차게휘두르기")) for _ in range(5)]
+        neighbour = [{**moves_frame(2.9, ("fast", "드래곤테일"), ("charged", "역린")), "cp": 3743}] * 3  # another CP
+        self.assertEqual(fill_moves(individual, group, dense + neighbour), ["fast"])
+        self.assertEqual(individual["moves"]["fast"]["value"], "물기")
+        self.assertEqual(individual["moves"]["fast"]["source"], "dense")
+        self.assertEqual([m["value"] for m in individual["moves"]["charged"]], ["세차게휘두르기"])
+        self.assertEqual(individual["moves_recovery"], {"frames": 8, "dropped": 3, "with_moves": 5, "filled": ["fast"]})
+        # Nothing to add: the slots stay as read.
+        (full,) = group_frames([moves_frame(0, ("fast", "물기"), ("charged", "깨물어부수기"))])
+        self.assertEqual(fill_moves(full, [], dense), [])
+        self.assertEqual(full["moves"]["fast"]["value"], "물기")
+
+        # assemble asks only for individuals with a missing move, over their own stretch.
+        asked = []
+        def recover(start, end):
+            asked.append((start, end))
+            return dense
+        result = assemble("s", group + [frame(5, "CP2000", "150 / 150 HP"), {**frame(6, "CP2000", "150 / 150 HP"),
+                          "moves": [{"name": "물대포", "role": "fast", "power": 5, "boost": None, "boost_kind": None},
+                                    {"name": "하이드로펌프", "role": "charged", "power": 130, "boost": None,
+                                     "boost_kind": None}]}], [], None, "x", recover)
+        self.assertEqual(asked, [(0, 3)])
+        self.assertEqual(result["individuals"][0]["moves"]["fast"]["value"], "물기")
+        self.assertEqual(result["recognizer"]["moves_recovery"], "dense/10fps")
+        self.assertNotIn("moves_recovery", result["individuals"][1])
+
+    def test_iv_window_goes_to_the_pokemon_on_its_evidence_frame(self):
+        from boxscan.analysis import assemble
+        frames = [frame(n, "CP3119", "140 / 140 HP", "R글레이시아01") for n in range(1, 6)] + \
+                 [frame(n, "CP3080", "204 / 204 HP", "R멜메탈01") for n in range(6, 10)]
+        iv = lambda a, d, s: {"attack": a, "defense": d, "stamina": s}
+        # Swiped to the next Pokémon for a moment with the appraisal open: its bars were read.
+        swiped = {"start_seconds": 1.0, "end_seconds": 4.0, "evidence_seconds": 2.5, "iv": iv(13, 15, 14),
+                  "evidence_reading": {"cp": 3080, "max_hp": 204, "code": "01"}}
+        own = {"start_seconds": 6.2, "end_seconds": 7.5, "evidence_seconds": 7.0, "iv": iv(13, 15, 14),
+               "evidence_reading": {"cp": 3080, "max_hp": 204}}
+        glaceon, melmetal = assemble("s", frames, [swiped, own], None, "x")["individuals"]
+        self.assertEqual(glaceon.get("appraisals", []), [])
+        self.assertEqual(len(melmetal["appraisals"]), 2)
+        # A glitched CP alone does not move a window when the max HP agrees; no reading keeps the old rule.
+        glitch = {"start_seconds": 1.0, "end_seconds": 4.0, "evidence_seconds": 2.5, "iv": iv(15, 14, 15),
+                  "evidence_reading": {"cp": 349, "max_hp": 140}}
+        plain = {"start_seconds": 1.0, "end_seconds": 4.0, "evidence_seconds": 2.5, "iv": iv(15, 14, 15)}
+        for window in (glitch, plain):
+            first, _ = assemble("s", frames, [window], None, "x")["individuals"]
+            self.assertEqual([a["iv"] for a in first["appraisals"]], [iv(15, 14, 15)])
+        nobody = {"start_seconds": 1.0, "end_seconds": 4.0, "evidence_seconds": 2.5, "iv": iv(1, 2, 3),
+                  "evidence_reading": {"max_hp": 99}}
+        result = assemble("s", frames, [nobody], None, "x")
+        self.assertEqual(result["unassigned_appraisals"][0]["evidence_mismatch"], True)
+
+    def test_dense_reader_failure_keeps_the_candidate_and_leaves_no_files(self):
+        from boxscan.analysis import RECOVER_DIR, dense_reader
+        with TemporaryDirectory() as folder:
+            read = dense_reader(str(Path(folder) / "no-ffmpeg"), Path(folder), None)
+            self.assertEqual(read(3.0, 8.0), [])
+            self.assertFalse((Path(folder) / RECOVER_DIR).exists())
+
     def test_crowned_zacian_and_eternatus_max_moves_are_read(self):
         from boxscan.fields import parse_max_moves
         lines = boxed(("맥스기술", 20, 400, 60, 12), ("레벨 1", 30, 425, 30, 10), ("거수참", 20, 440, 60, 12),

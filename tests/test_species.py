@@ -81,6 +81,22 @@ class SpeciesNameTests(unittest.TestCase):
         self.assertEqual((unknown["mega_plus"]["name"], unknown["mega_plus"]["match"]), ("새기술+", "none"))
         self.assertIn("아직 없는", unknown["mega_plus"]["reason"])
 
+    def test_species_from_nickname_when_the_caption_was_not_read(self):
+        from boxscan.analysis import apply_reference, species_from_nickname
+        data = named_reference()
+        individual = {"species": None, "nickname": {"value": "R그란돈01", "votes": 2, "observations": 3},
+                      "cp": None, "max_hp": None, "appraisals": [], "moves": {"fast": None, "charged": []}}
+        apply_reference(individual, data)
+        self.assertEqual(individual["species"], {"value": "그란돈", "votes": 2, "observations": 3, "source": "nickname"})
+        self.assertEqual(individual["code"]["value"], "01")
+        for name in ("그란돈", "그란돈1", "그란돈짱01", "그란든01", "01"):  # no number, one digit, not a name, OCR slip
+            self.assertIsNone(species_from_nickname({"value": name, "votes": 1, "observations": 1}, data), name)
+        self.assertIsNone(species_from_nickname({"value": "그란돈01", "votes": 1, "observations": 1}, None))
+        read = {"species": {"value": "큐레무", "votes": 1, "observations": 1}, "nickname": {"value": "그란돈01", "votes": 1,
+                "observations": 1}, "cp": None, "max_hp": None, "appraisals": [], "moves": {"fast": None, "charged": []}}
+        apply_reference(read, data)
+        self.assertEqual(read["species"]["value"], "큐레무")  # the caption wins when it was read
+
     def test_shadow_only_move_marks_a_shadow_candidate(self):
         from boxscan.analysis import apply_reference
         data = synthetic_reference()
