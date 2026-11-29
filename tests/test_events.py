@@ -134,3 +134,40 @@ class FeaturedTests(unittest.TestCase):
         self.assertEqual(names("Ho-Oh Raid Hour"), ["칠색조"])
         self.assertEqual(names("Twilight Wishes"), [])
         self.assertEqual(names("GO Pass: December"), [])
+
+
+class PageTierTests(unittest.TestCase):
+    def test_tier_is_read_from_a_max_battle_event_page(self):
+        page = b"<p>The following Pok\xc3\xa9mon will appear in <strong>six-star</strong> Max Battles!</p>"
+        self.assertEqual(events.page_tier(page), "gmax")
+        self.assertEqual(events.page_tier(b"<li>Dynamax Deino will appear in one-star Max Battles</li>"), "1")
+        self.assertIsNone(events.page_tier(b"Max Monday: catch Dynamax Cryogonal"))  # no tier on the page
+        both = b"appear in one-star Max Battles ... appear in three-star Max Battles"
+        self.assertIsNone(events.page_tier(both))  # several tiers: left to the guess
+
+    def test_update_reads_pages_of_near_max_battle_events_only(self):
+        from datetime import datetime, timezone
+        feed = json.dumps([
+            {"eventID": "a", "name": "Gigantamax X Max Battle Day", "eventType": "max-battles",
+             "link": "https://leekduck.com/events/a/", "start": "2026-12-05T14:00:00.000", "end": "2026-12-05T17:00:00.000"},
+            {"eventID": "b", "name": "Dynamax Y during Max Monday", "eventType": "max-mondays",
+             "link": "https://leekduck.com/events/b/", "start": "2027-01-04T06:00:00.000", "end": "2027-01-04T21:00:00.000"},
+            {"eventID": "c", "name": "Raid Hour", "eventType": "raid-hour",
+             "link": "https://leekduck.com/events/c/", "start": "2026-12-02T18:00:00.000", "end": "2026-12-02T19:00:00.000"},
+        ]).encode()
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            if url == events.SOURCE_URL:
+                return feed
+            return b"will appear in six-star Max Battles!"
+
+        with TemporaryDirectory() as folder:
+            manifest = events.update(Path(folder), fetch, now=datetime(2026, 11, 29, 11, 0, tzinfo=timezone.utc))
+            self.assertEqual(asked, [events.SOURCE_URL, "https://leekduck.com/events/a/"])  # not b (5 weeks), not c
+            self.assertEqual(manifest["page_tiers"], 1)
+            listing = events.current(Path(folder))
+            self.assertEqual(listing["page_tiers"], {"a": "gmax"})
+            shown = events.view(listing, None, now=datetime(2026, 11, 29, 20, 0))
+            self.assertEqual({e["id"]: e["page_tier"] for e in shown["events"]}, {"a": "gmax", "b": None, "c": None})

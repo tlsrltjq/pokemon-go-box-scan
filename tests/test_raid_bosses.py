@@ -284,6 +284,21 @@ class RecommendCacheTests(unittest.TestCase):
         self.assertFalse(changed["cached"])
         self.assertEqual(len(changed["summary"]["party"]), 2)
 
+    def test_unrelated_edits_keep_saved_results(self):
+        boss = self.boss("lvl5")
+        entries = self.box.list()
+        raid_bosses.recommend(self.data_dir, self.data, entries, boss, {})
+        touched = [{**e, "revision": e["revision"] + 1, "updated_at": "2026-11-30T00:00:00", "background": True}
+                   for e in entries]
+        self.assertTrue(raid_bosses.recommend(self.data_dir, self.data, touched, boss, {})["cached"])
+        stronger = [{**e, "cp": (e.get("cp") or 0) + 1} for e in entries]
+        self.assertNotEqual(raid_bosses.box_fingerprint(stronger), raid_bosses.box_fingerprint(entries))
+        # A Max Battle only looks at Dynamax and Gigantamax entries.
+        plain = {"species": "풀몬", "cp": 500}
+        dynamax = {"species": "물몬", "cp": 900, "max_state": "dynamax"}
+        self.assertEqual(raid_bosses.box_fingerprint([dynamax], "max"), raid_bosses.box_fingerprint([dynamax, plain], "max"))
+        self.assertNotEqual(raid_bosses.box_fingerprint([dynamax], "raid"), raid_bosses.box_fingerprint([dynamax, plain], "raid"))
+
     def test_shadow_mega_and_max_bosses(self):
         shadow = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("shadow_lvl3"), {})
         self.assertEqual(shadow["summary"]["shadow"]["enrage_at"], 0.6)
@@ -452,3 +467,38 @@ class CalendarMaxTests(unittest.TestCase):
         listed = [{"status": "ok", "species": "물몬", "form": None}]  # the source already lists it
         self.assertEqual([b["species"] for b in raid_bosses.calendar_max(data, calendar, listed, now)], ["풀몬"])
         self.assertEqual(raid_bosses.calendar_max(data, None, [], now), [])
+
+    def test_tier_from_the_event_page(self):
+        from test_raid import reference as raid_reference
+        data = raid_reference()
+        now = datetime(2026, 11, 29, 20, 0)
+        event = {"type": "max-mondays", "status": "upcoming", "start": "2026-11-30T06:00", "end": "2026-11-30T21:00",
+                 "name": "맥스 먼데이", "type_name": "맥스 먼데이", "link": None, "page_tier": "1", "bosses": [],
+                 "featured": [{"dex": 2, "species": "물몬", "max": "다이맥스", "form": None}]}
+        boss = raid_bosses.calendar_max(data, {"events": [event]}, [], now)[0]
+        self.assertEqual((boss["tier"], boss["tier_source"], boss["tier_name"]), ("1", "page", "1성"))
+        self.assertIn("이벤트 페이지", boss["notes"][0])
+        chosen = raid_bosses.calendar_max(data, {"events": [event]}, [], now, chosen={"물몬|": "4"})[0]
+        self.assertEqual((chosen["tier"], chosen["tier_source"]), ("4", "chosen"))  # what the user saw wins
+
+    def test_tier_chosen_in_the_game_replaces_the_guess(self):
+        from test_raid import reference as raid_reference
+        data = raid_reference()
+        now = datetime(2026, 11, 29, 20, 0)
+        calendar = {"events": [{"type": "max-mondays", "status": "live", "start": "2026-11-29T18:00",
+                                "end": "2026-11-29T21:00", "name": "맥스 먼데이", "type_name": "맥스배틀", "link": None,
+                                "featured": [{"dex": 2, "species": "물몬", "max": "다이맥스", "form": None}], "bosses": []}]}
+        with TemporaryDirectory() as folder:
+            data_dir = Path(folder)
+            self.assertEqual(raid_bosses.chosen_tiers(data_dir), {})
+            raid_bosses.choose_tier(data_dir, "물몬", None, "1")
+            chosen = raid_bosses.chosen_tiers(data_dir)
+            self.assertEqual(chosen, {"물몬|": "1"})
+            boss = raid_bosses.calendar_max(data, calendar, [], now, chosen=chosen)[0]
+            self.assertEqual((boss["tier"], boss["tier_source"], boss["tier_name"]), ("1", "chosen", "1성 (직접 고름)"))
+            self.assertIn("직접 고른", boss["notes"][0])
+            with self.assertRaises(ValueError):
+                raid_bosses.choose_tier(data_dir, "물몬", None, "7")
+            raid_bosses.choose_tier(data_dir, "물몬", None, None)  # back to the guess
+            boss = raid_bosses.calendar_max(data, calendar, [], now, chosen=raid_bosses.chosen_tiers(data_dir))[0]
+            self.assertEqual((boss["tier"], boss["tier_source"]), ("3", "guess"))

@@ -47,6 +47,43 @@ RAID_TYPES = {"raid-hour", "raid-day", "raid-battles", "raid-weekend", "max-batt
 REGIONAL = {"Alolan": "알로라", "Galarian": "가라르", "Hisuian": "히스이", "Paldean": "팔데아"}
 
 
+# A Max Battle event's own page (LeekDuck) often says the tier: "will appear in six-star Max Battles".
+# Only the pages of Max Battle events that are on or start within PAGE_DAYS are read, on refresh, and
+# only when the whole page names one tier (a page with several tiers is left to the guess).
+MAX_TYPES = {"max-battles", "max-mondays"}
+PAGE_DAYS = 7
+PAGE_LIMIT = 10
+PAGE_HOST = "https://leekduck.com/"
+PAGE_TIER_FILE = "max-tiers.json"
+TIER_WORDS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "gmax",
+              "1": "1", "2": "2", "3": "3", "4": "4", "5": "5", "6": "gmax"}
+PAGE_TIER = re.compile(r"\b(one|two|three|four|five|six|[1-6])[\s-]*(?:star|★)\s+Max\s+Battles?", re.IGNORECASE)
+
+
+def page_tier(page: bytes) -> str | None:
+    """The Max Battle tier an event page states ("1"–"5", "gmax" for six-star), or None."""
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.decode("utf-8", "ignore")))
+    tiers = {TIER_WORDS[word.lower()] for word in PAGE_TIER.findall(text)}
+    return tiers.pop() if len(tiers) == 1 else None
+
+
+def _page_tiers(events: list[dict], fetch, now: datetime, previous: dict[str, str]) -> dict[str, str]:
+    """Tiers read from the pages of upcoming and live Max Battle events; a page that cannot be read
+    keeps what the previous download found for that event."""
+    found = {}
+    wanted = [e for e in events if e["type"] in MAX_TYPES and isinstance(e.get("link"), str)
+              and e["link"].startswith(PAGE_HOST) and (e["end"] is None or e["end"] > now)
+              and (e["start"] is None or e["start"] - now < timedelta(days=PAGE_DAYS))]
+    for event in wanted[:PAGE_LIMIT]:
+        try:
+            tier = page_tier(fetch(event["link"]))
+        except (OSError, ValueError):
+            tier = previous.get(event["id"])
+        if tier:
+            found[event["id"]] = tier
+    return found
+
+
 class EventListError(ValueError):
     """The downloaded calendar cannot be used. The message is shown to the user."""
 
@@ -66,10 +103,16 @@ def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
     folder = root(data_dir) / version
     folder.mkdir(parents=True, exist_ok=True)
     (folder / FILE).write_bytes(data)
+    try:
+        previous = (current(data_dir) or {}).get("page_tiers") or {}
+    except (OSError, ValueError, KeyError):
+        previous = {}
+    tiers = _page_tiers(events, fetch, now.astimezone().replace(tzinfo=None), previous)
+    (folder / PAGE_TIER_FILE).write_text(json.dumps(tiers, ensure_ascii=False, indent=1), encoding="utf-8")
     manifest = {"version": version, "source": SOURCE_NAME, "source_home": SOURCE_HOME, "credit": CREDIT,
                 "fetched_at": now.isoformat(timespec="seconds"),
                 "file": {"url": SOURCE_URL, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)},
-                "count": len(events)}
+                "count": len(events), "page_tiers": len(tiers)}
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     partial = root(data_dir) / "current.partial"
     partial.write_text(version, encoding="utf-8")
@@ -129,7 +172,12 @@ def current(data_dir: Path) -> dict | None:
         return None
     folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    return {"manifest": manifest, "events": parse((folder / FILE).read_bytes())}
+    try:
+        tiers = json.loads((folder / PAGE_TIER_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        tiers = {}  # downloaded before tiers were read from the event pages
+    return {"manifest": manifest, "events": parse((folder / FILE).read_bytes()),
+            "page_tiers": tiers if isinstance(tiers, dict) else {}}
 
 
 def _names(reference: Reference | None) -> dict[str, int]:
@@ -260,6 +308,7 @@ def view(listing: dict | None, reference: Reference | None, now: datetime | None
                        for s in community.get("spawns") or [] if isinstance(s, dict) and s.get("name")],
             "bonuses": [str(b.get("text")) for b in community.get("bonuses") or [] if isinstance(b, dict) and b.get("text")],
         }
+        item["page_tier"] = (listing.get("page_tiers") or {}).get(event["id"])
         item["featured"] = (featured(event["name"], reference, english)
                             if not item["bosses"] and not item["spotlight"] and not item["spawns"] else [])
         shown.append(item)

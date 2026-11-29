@@ -231,7 +231,8 @@ def create_app(
             calendar = events.view(events.current(store.root), data)
         except (OSError, ValueError, KeyError):
             calendar = None
-        result["max_battles"] += raid_bosses.calendar_max(data, calendar, result["max_battles"])
+        result["max_battles"] += raid_bosses.calendar_max(data, calendar, result["max_battles"],
+                                                          chosen=raid_bosses.chosen_tiers(store.root))
         return result
 
     def with_calendar_check(listing: dict, data) -> dict:
@@ -256,12 +257,13 @@ def create_app(
             raid_bosses.update(store.root, fetch=raid_fetch)
         except (OSError, ValueError) as error:
             raise HTTPException(502, f"보스 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}") from None
-        listing = raid_listing(data)
         try:  # the event calendar is refreshed with the list; a failure keeps the previous calendar
             events.update(store.root, fetch=raid_fetch)
-            listing["events_error"] = None
+            events_error = None
         except (OSError, ValueError) as error:
-            listing["events_error"] = f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {error}"
+            events_error = f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {error}"
+        listing = raid_listing(data)  # after the calendar, whose Max Battles join the list
+        listing["events_error"] = events_error
         return with_calendar_check(listing, data)
 
     def sprite_targets() -> tuple[list[str], object]:
@@ -313,6 +315,23 @@ def create_app(
         except (OSError, ValueError, KeyError) as error:
             raise HTTPException(500, f"저장된 이벤트 달력을 읽지 못했습니다: {error}") from None
         return events.view(listing, data)
+
+    @app.post("/api/raids/current/max-tier")
+    async def raids_max_tier(request: Request):
+        """The tier the user saw in the game for a max battle boss taken from the event calendar
+        (tier null goes back to the guess). Returns the list with it applied."""
+        payload = await _json_body(request)
+        data = load_reference()
+        listing = raid_listing(data)
+        boss = next((b for b in listing["max_battles"] if b.get("tier_source")
+                     and b["species"] == payload.get("species") and b["form"] == payload.get("form")), None)
+        if boss is None:
+            raise HTTPException(404, "달력에서 가져온 맥스배틀 보스 중에 그 포켓몬이 없습니다.")
+        try:
+            raid_bosses.choose_tier(store.root, boss["species"], boss["form"], payload.get("tier"))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        return with_calendar_check(raid_listing(data), data)
 
     @app.post("/api/raids/current/recommend")
     async def raids_recommend(request: Request):

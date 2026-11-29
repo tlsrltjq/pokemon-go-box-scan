@@ -1,7 +1,9 @@
-// 레이드 추천 page: the current raid and max battle bosses, by tier, each with its party in order.
-// A boss opens in a panel with the details; another boss is calculated in a second panel (raid.js).
-// Scoped so its names do not clash with raid.js, which runs on the same page.
+// The current bosses with their party in order: raid bosses by tier on 레이드 추천 (/raid), Max Battle
+// bosses on 맥스배틀 추천 (/max, <body data-bosses="max">). A boss opens in a panel with the details;
+// another boss is calculated in a second panel (raid.js or max.js). Scoped so its names do not clash
+// with those scripts, which run on the same page.
 (() => {
+const KIND = document.body.dataset.bosses === "max" ? "max" : "raid";
 const form = document.querySelector("#raids-form");
 const status = document.querySelector("#raids-status");
 const list = document.querySelector("#boss-list");
@@ -16,12 +18,11 @@ const results = new Map();  // "raid-3" -> recommendation result
 
 const TIER_ORDER = ["mega_legendary", "5", "mega", "3", "1"];
 // The tabs, most played first; a tab without bosses is not shown.
-const TABS = [
+const TABS = KIND === "max" ? [["max", "맥스배틀", b => b.kind === "max"]] : [
   ["top", "5성·메가", b => b.kind === "raid" && !b.shadow && ["mega_legendary", "5", "mega"].includes(b.tier)],
   ["3", "3성", b => b.kind === "raid" && !b.shadow && b.tier === "3"],
   ["1", "1성", b => b.kind === "raid" && !b.shadow && b.tier === "1"],
   ["shadow", "그림자", b => b.kind === "raid" && b.shadow],
-  ["max", "맥스배틀", b => b.kind === "max"],
 ];
 
 function range(summary, unit = "") {
@@ -40,7 +41,7 @@ const key = boss => `${boss.kind}-${boss.index}`;
 
 // Bosses that differ only in a costume (피카츄 두 가지 의상) fight the same: one card for them.
 function groups() {
-  const ok = [...listing.raids, ...listing.max_battles].filter(b => b.status === "ok");
+  const ok = (KIND === "max" ? listing.max_battles : listing.raids).filter(b => b.status === "ok");
   const found = new Map();
   for (const boss of ok) {
     const id = [boss.kind, boss.species, boss.form ?? "", boss.temp ?? "", boss.shadow, boss.tier].join("|");
@@ -82,7 +83,7 @@ function detailParams(boss) {
   const options = readOptions();
   if (options.weather) params.set("weather", options.weather);
   if (options.trainers && options.trainers !== "1") params.set("trainers", options.trainers);
-  if (options.mega !== "off") params.set("mega", options.mega);
+  if (KIND === "raid" && options.mega !== "off") params.set("mega", options.mega);
   return params;
 }
 
@@ -90,10 +91,12 @@ function detailParams(boss) {
 function openInForm(link, href) {
   link.addEventListener("click", event => {
     const url = new URL(href(), location.href);
-    if (typeof openRaidBoss !== "function" || url.pathname !== location.pathname) return;
+    const opener = KIND === "max" ? (typeof openMaxBoss === "function" ? openMaxBoss : null)
+      : (typeof openRaidBoss === "function" ? openRaidBoss : null);
+    if (!opener || url.pathname !== location.pathname) return;
     event.preventDefault();
     if (dialog.open) dialog.close();
-    openRaidBoss(url.searchParams);
+    opener(url.searchParams);
   });
   return link;
 }
@@ -209,6 +212,7 @@ function renderList() {
   }
   const available = tabCounts();
   if (!available.some(([id]) => id === activeTab)) activeTab = available[0]?.[0] ?? null;
+  tabs.hidden = available.length <= 1;  // the Max Battle page has a single list
   tabs.replaceChildren(...available.map(([id, label, found]) => {
     const tab = element("button", { type: "button", role: "tab", class: "tier-tab", "aria-selected": String(id === activeTab) },
       label, element("span", { class: "tab-count" }, String(found.length)));
@@ -217,7 +221,9 @@ function renderList() {
   }));
   const shown = available.find(([id]) => id === activeTab)?.[2] ?? [];
   list.replaceChildren(...(shown.length ? shown.map(bossRow)
-    : [element("p", { class: "muted" }, listing.max_battles.length || listing.raids.length ? "" : "출처의 현재 보스 목록이 비어 있습니다.")]));
+    : [element("p", { class: "muted" }, KIND === "max"
+      ? "지금 맥스배틀 보스가 없습니다. 출처의 현재 목록과 이벤트 달력(진행 중이거나 7일 안에 시작)을 봅니다. 평소 파워스폿 보스는 '다른 보스 계산'으로 계산하세요."
+      : "출처의 현재 레이드 보스 목록이 비어 있습니다.")]));
   renderNext();
 }
 
@@ -237,14 +243,12 @@ function openBoss(group) {
       group.length > 1 ? `출처 모습 ${group.map(b => b.variant ?? "기본").join(", ")} (같은 능력치)` : boss.variant ? `출처 모습 ${boss.variant}` : null]
       .filter(Boolean).join(" · ")),
     ...boss.notes.map(note => element("p", { class: "muted" }, note)),
+    ...(boss.tier_source ? [tierPicker(boss)] : []),
     element("div", { class: "boss-result" }, ...detailLines(boss, results.get(key(boss)))));
-  if (boss.kind === "raid") {
-    const params = detailParams(boss);
-    body.append(element("p", {}, openInForm(element("a", { class: "button secondary", href: `/raid?${params}` },
-      "이 보스 직접 계산 (날씨·회피·재입장 등)"), () => `/raid?${detailParams(boss)}`)));
-  } else {
-    body.append(element("p", {}, element("a", { class: "button secondary", href: "/max" }, "맥스배틀 추천에서 자세히")));
-  }
+  const page = boss.kind === "max" ? "/max" : "/raid";
+  body.append(element("p", {}, openInForm(element("a", { class: "button secondary", href: `${page}?${detailParams(boss)}` },
+    boss.kind === "max" ? "이 보스 직접 계산 (회피·구슬·제한 시간 등)" : "이 보스 직접 계산 (날씨·회피·재입장 등)"),
+  () => `${page}?${detailParams(boss)}`)));
   dialog.replaceChildren(element("div", { class: "sheet-head" },
     avatar({ dex: boss.pokemon_id, form: boss.form, temp: boss.temp, types: boss.types, name: boss.species ?? boss.label }, "md"),
     element("strong", {}, boss.label), element("span", { class: "badges" }, ...badges, typeChips(boss.types)), close), body);
@@ -302,6 +306,7 @@ function detailLines(boss, result) {
 // Bosses of raid events that start later, with a link that opens them in the 직접 계산 panel.
 function renderNext() {
   const holder = document.querySelector("#quick-next");
+  if (!holder) return;
   if (typeof calendar === "undefined" || !calendar?.events) { holder.replaceChildren(); return; }
   const upcoming = calendar.events.filter(e => e.status === "upcoming" && e.raid && e.bosses.some(b => b.mapped));
   if (!upcoming.length) { holder.replaceChildren(); return; }
@@ -321,6 +326,51 @@ function renderNext() {
     })));
 }
 
+const MAX_TIERS = [["1", "1성"], ["2", "2성"], ["3", "3성"], ["4", "4성"], ["5", "5성 (전설)"], ["gmax", "거다이맥스 (6성)"]];
+
+// A max battle boss from the event calendar has no published tier: the user picks the one the
+// Power Spot shows in the game, it is saved, and that boss is calculated again.
+function tierPicker(boss) {
+  const select = element("select", { "aria-label": "게임에서 본 등급" },
+    element("option", { value: "" }, { calendar: "달력대로 (거다이맥스)", page: "이벤트 페이지대로" }[boss.tier_source] ?? "모름 (3성으로 짐작)"),
+    ...MAX_TIERS.map(([id, name]) => element("option", { value: id }, name)));
+  select.value = boss.tier_source === "chosen" ? boss.tier : "";
+  const note = element("span", { class: "muted" });
+  select.addEventListener("change", async () => {
+    select.disabled = true;
+    note.textContent = "저장하고 다시 계산하는 중";
+    try {
+      listing = await jsonResponse(await fetch("/api/raids/current/max-tier", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ species: boss.species, form: boss.form, tier: select.value || null }),
+      }));
+      const updated = listing.max_battles.find(b => key(b) === key(boss));
+      results.delete(key(boss));
+      renderList();
+      if (updated) {
+        shownGroup = groups().find(g => key(g[0]) === key(updated)) ?? [updated];
+        openBoss(shownGroup);
+        await recommendOne(updated);
+      }
+    } catch (error) {
+      note.textContent = error.message;
+      select.disabled = false;
+    }
+  });
+  return element("label", { class: "tier-picker" }, element("span", {}, "게임에서 본 등급"), select, note);
+}
+
+async function recommendOne(boss) {
+  try {
+    showResult(boss, await jsonResponse(await fetch("/api/raids/current/recommend", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: listing.version, kind: boss.kind, index: boss.index, ...readOptions() }),
+    })));
+  } catch (error) {
+    showResult(boss, { error: error.message });
+  }
+}
+
 function showResult(boss, result) {
   results.set(key(boss), result);
   const group = groups().find(g => g.some(b => key(b) === key(boss)));
@@ -332,7 +382,7 @@ function showResult(boss, result) {
 
 function readOptions() {
   return { weather: form.elements.weather.value, trainers: form.elements.trainers.value.trim() || "1",
-           mega: form.elements.mega.value };
+           mega: form.elements.mega?.value ?? "off" };
 }
 
 // Calculates the bosses of the tab on screen first, then the rest.

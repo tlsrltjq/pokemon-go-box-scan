@@ -329,13 +329,53 @@ CALENDAR_MAX_DAYS = 7
 MAX_EVENT_TYPES = {"max-battles", "max-mondays"}
 
 
-def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict], now: datetime | None = None) -> list[dict]:
+MAX_TIER_FILE = "max-tiers.json"
+
+
+def _tier_key(species: str, form: str | None) -> str:
+    return f"{species}|{form or ''}"
+
+
+def chosen_tiers(data_dir: Path) -> dict[str, str]:
+    """Tiers the user read in the game for calendar max battle bosses ({"species|form": tier})."""
+    try:
+        data = json.loads((root(data_dir) / MAX_TIER_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    tiers = max_battle.RULESET["tiers"]
+    return {k: v for k, v in data.items() if isinstance(k, str) and v in tiers} if isinstance(data, dict) else {}
+
+
+def choose_tier(data_dir: Path, species: str, form: str | None, tier: str | None) -> dict[str, str]:
+    """Save (or with tier None, forget) the tier seen in the game for a calendar max battle boss."""
+    if not isinstance(species, str) or not species.strip():
+        raise ValueError("보스 이름이 없습니다.")
+    if tier is not None and tier not in max_battle.RULESET["tiers"]:
+        raise ValueError(f"모르는 맥스배틀 등급입니다: {tier}")
+    tiers = chosen_tiers(data_dir)
+    key = _tier_key(species.strip(), form)
+    if tier is None:
+        tiers.pop(key, None)
+    else:
+        tiers[key] = tier
+    path = root(data_dir) / MAX_TIER_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(tiers, ensure_ascii=False, indent=1), encoding="utf-8")
+    partial.replace(path)
+    return tiers
+
+
+def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict], now: datetime | None = None,
+                 chosen: dict[str, str] | None = None) -> list[dict]:
     """Max battle bosses from the event calendar, for when the source's current list has none (it was
     empty on 2026-11-29): Pokémon named in a Max Battle Day or Max Monday that is on now or starts
     within a week. Gigantamax is the 거다이맥스 tier; a Dynamax boss's tier is not published, so it is
-    calculated as 3성 and said to be a guess. Bosses the source already lists are skipped."""
+    calculated as 3성 and said to be a guess, unless the event's page states the tier (page_tier from
+    the calendar view) or the user chose the tier seen in the game (chosen, from chosen_tiers, first). Bosses the source already lists are skipped."""
     if not calendar or reference is None:
         return []
+    chosen = chosen or {}
     now = now or datetime.now()
     taken = {(b.get("species"), b.get("form")) for b in listed if b.get("status") == "ok"}
     found = []
@@ -354,18 +394,27 @@ def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict]
                 continue
             taken.add((pokemon["species"], form))
             gmax = pokemon.get("max") == "거다이맥스"
-            tier = "gmax" if gmax else "3"
+            picked = chosen.get(_tier_key(pokemon["species"], form))
+            page = event.get("page_tier") if event.get("page_tier") in max_battle.RULESET["tiers"] else None
+            tier = picked or page or ("gmax" if gmax else "3")
+            tier_source = "chosen" if picked else "page" if page else "calendar" if gmax else "guess"
+            page_name = max_battle.RULESET["tiers"][page]["name"] if page else ""
+            tier_note = {"chosen": " 등급은 게임에서 보고 직접 고른 값입니다.",
+                         "page": f" 등급은 이벤트 페이지(LeekDuck)에 적힌 {page_name}입니다.", "calendar": "",
+                         "guess": " 등급은 달력에 없어 3성으로 짐작해 계산합니다. 게임의 파워스폿에서 별 개수를 보고 고를 수 있습니다."}
             form_name = display_name(pokemon_id, form)
             found.append({
                 "kind": "max", "status": "ok", "reason": None, "index": CALENDAR_INDEX + len(found),
                 "source": {"level": "calendar", "id": pokemon["species"], "form": form, "cp_range": None,
                            "name_en": event["name"]},
                 "notes": [f"이벤트 달력의 '{event['name']}' 일정에서 가져온 보스입니다(출처의 현재 맥스배틀 목록에는 없음)." +
-                          ("" if gmax else " 등급은 달력에 없어 3성으로 짐작해 계산합니다.")],
+                          tier_note[tier_source]],
                 "label": pokemon["species"] + (f" ({form_name})" if form_name else ""),
                 "species": pokemon["species"], "pokemon_id": pokemon_id, "form": form, "form_name": form_name,
                 "temp": None, "temp_name": None, "variant": None, "tier": tier,
-                "tier_name": max_battle.RULESET["tiers"][tier]["name"] + ("" if gmax else " (짐작)"), "shadow": False,
+                "tier_name": max_battle.RULESET["tiers"][tier]["name"] + {"chosen": " (직접 고름)", "page": "",
+                                                                           "calendar": "", "guess": " (짐작)"}[tier_source],
+                "tier_source": tier_source, "shadow": False,
                 "types": [raid.TYPE_NAMES.get(t, t) for t in raid._types(reference, pokemon_id, form)],
                 "calendar_event": {k: event.get(k) for k in ("name", "type_name", "start", "end", "status", "link")},
             })
@@ -469,9 +518,17 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
 
 # ---------------------------------------------------------------- recommendations with a cache
 
-def box_fingerprint(entries: list[dict]) -> str:
-    """Changes whenever an entry is added, edited, renumbered or removed."""
-    return hashlib.sha256(json.dumps(entries, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+# Fields that never change a recommendation: editing only these keeps the saved results.
+UNUSED_FIELDS = ("revision", "created_at", "updated_at", "cp_source", "background", "lucky", "candy_family")
+
+
+def box_fingerprint(entries: list[dict], kind: str = "raid") -> str:
+    """Changes when the box changes in a way that can change a recommendation: an entry added,
+    removed, renumbered or edited in a field the calculation or the party shown uses. A Max Battle
+    uses only Dynamax and Gigantamax entries, so other entries do not count for it."""
+    used = [{k: v for k, v in entry.items() if k not in UNUSED_FIELDS} for entry in entries
+            if kind != "max" or entry.get("max_state")]
+    return hashlib.sha256(json.dumps(used, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
 def _options(kind: str, raw: dict) -> dict:
@@ -505,7 +562,7 @@ def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: d
     key_data = {
         "engine": raid.ENGINE_VERSION if kind == "raid" else max_battle.ENGINE_VERSION,
         "ruleset": raid.RULESET["version"] if kind == "raid" else max_battle.RULESET["version"],
-        "reference": reference.version, "box": box_fingerprint(entries), "options": options,
+        "reference": reference.version, "box": box_fingerprint(entries, kind), "options": options,
         "summary": SUMMARY_VERSION,
         "boss": {k: boss[k] for k in ("kind", "species", "form", "temp", "tier", "shadow")},
     }
