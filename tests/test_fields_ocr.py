@@ -238,11 +238,55 @@ class FieldParserTests(unittest.TestCase):
 
     def test_crowned_zacian_and_eternatus_max_moves_are_read(self):
         from boxscan.fields import parse_max_moves
-        lines = boxed(("맥스기술", 20, 400, 60, 12), ("레벨 1", 30, 425, 30, 10), ("거수참", 20, 440, 60, 12),
-                      ("레벨 1", 130, 425, 30, 10), ("다이월", 125, 440, 40, 12), ("LOCKED", 230, 425, 40, 10), ("다이리커버리", 215, 440, 70, 12))
-        self.assertEqual([m["name"] for m in parse_max_moves(lines)], ["거수참", "다이월", "다이리커버리"])
-        shield = boxed(("맥스기술", 20, 400, 60, 12), ("레벨 1", 30, 425, 30, 10), ("거수탄", 20, 440, 60, 12))
-        self.assertEqual(parse_max_moves(shield), [{"name": "거수탄", "level": 1, "locked": False}])
+        # 332 px frame: the header is centred over the middle column, names under the statuses.
+        lines = boxed(("맥스기술", 139, 357, 49, 16), ("레벨 1", 65, 445, 26, 9), ("거수참", 59, 473, 35, 18),
+                      ("레벨 1", 151, 445, 27, 10), ("다이월", 145, 473, 36, 16), ("LOCKED", 233, 445, 40, 10),
+                      ("다이리커버리", 217, 473, 70, 16))
+        self.assertEqual([m["name"] for m in parse_max_moves(lines, 332)], ["거수참", "다이월", "다이리커버리"])
+        shield = boxed(("맥스기술", 139, 421, 50, 16), ("레벨 1", 65, 509, 26, 9), ("거수탄", 59, 539, 36, 16))
+        self.assertEqual(parse_max_moves(shield, 332), [{"slot": 1, "name": "거수탄", "level": 1, "locked": False}])
+
+    def test_max_moves_are_read_by_column(self):
+        from boxscan.fields import parse_max_moves
+        # 2026-11-26 recordings: garbled names in the fixed columns (가디안 "다이웍", "다이리케버").
+        fairy = boxed(("맥스기술", 139, 529, 48, 16), ("LOCKED", 145, 617, 40, 10), ("LOCKED", 233, 617, 37, 10),
+                      ("다이페어리", 49, 647, 56, 12), ("다이웍", 147, 647, 34, 9), ("다이리케버", 219, 647, 47, 12))
+        self.assertEqual([(m["name"], m["level"], m["locked"]) for m in parse_max_moves(fairy, 332)],
+                         [("다이페어리", None, False), ("다이월", None, True), ("다이리커버리", None, True)])
+        # Zacian: only LOCKED was read in columns 2 and 3, not their names.
+        sword = boxed(("맥스기술", 139, 227, 49, 16), ("LOCKED", 145, 315, 39, 9), ("LOCKED", 231, 315, 42, 9),
+                      ("거수참", 59, 345, 36, 16))
+        self.assertEqual([(m["name"], m["locked"]) for m in parse_max_moves(sword, 332)],
+                         [("거수참", False), ("다이월", True), ("다이리커버리", True)])
+        # Eternatus: its move text says "맥스기술" mid-sentence above the real header; 720 px frame.
+        eternatus = boxed(("포켓몬과 무한다이노가 가진 맥스기술 위력이", 72, 375, 498, 32), ("맥스기술", 312, 586, 97, 29),
+                          ("LOCKED", 502, 772, 88, 31), ("레벨 1", 142, 774, 56, 27), ("LOCKED", 316, 774, 86, 27),
+                          ("다이맥스포", 108, 838, 122, 32), ("맥스배틀에서 잡았다", 126, 1067, 199, 27))
+        self.assertEqual([(m["slot"], m["name"], m["level"], m["locked"]) for m in parse_max_moves(eternatus, 720)],
+                         [(1, "다이맥스포", 1, False), (2, "다이월", None, True), (3, "다이리커버리", None, True)])
+
+    def test_max_moves_merge_by_column_and_keep_locked(self):
+        from boxscan.fields import _max_moves
+        # 윈디: the second frame missed LOCKED over 다이월; 다태우지네: "다이윌" in column 3's place.
+        frames = [{"max_moves": [{"slot": 1, "name": "다이아크", "level": 1, "locked": False},
+                                 {"slot": 2, "name": "다이월", "level": None, "locked": True},
+                                 {"slot": 3, "name": "다이리커버리", "level": None, "locked": True}]},
+                  {"max_moves": [{"slot": 1, "name": "다이아크", "level": 1, "locked": False},
+                                 {"slot": 2, "name": "다이월", "level": None, "locked": False}]}]
+        self.assertEqual([(m["name"], m["level"], m["locked"]) for m in _max_moves(frames)],
+                         [("다이아크", 1, False), ("다이월", None, True), ("다이리커버리", None, True)])
+        cut = [{"max_moves": [{"slot": 1, "name": "다이맥스포", "level": 1, "locked": False}]},
+               {"max_moves": [{"slot": 1, "name": "다이액스포", "level": 1, "locked": False}]},
+               {"max_moves": [{"slot": 1, "name": "다이맥스포", "level": 1, "locked": False}]}]
+        self.assertEqual([m["name"] for m in _max_moves(cut)], ["다이맥스포"])  # one column, the most read name
+
+    def test_garbled_max_attack_names_take_the_closest_game_name(self):
+        from types import SimpleNamespace
+        from boxscan.analysis import known_max_moves
+        data = SimpleNamespace(max_moves={"A": {"name": "다이맥스포"}, "B": {"name": "다이월"}, "C": {"name": None}})
+        fixed = known_max_moves([{"name": "다이액스포", "level": 1, "locked": False},
+                                 {"name": "거다이회심격", "level": None, "locked": False}], data)
+        self.assertEqual([(m["name"], m.get("read_as")) for m in fixed], [("다이맥스포", "다이액스포"), ("거다이회심격", None)])
 
     def test_candy_xl_energy_and_stardust_are_read_from_numbers_above_labels(self):
         lines = boxed(("1,573,429", 96, 124, 117, 28), ("별의모래", 140, 160, 60, 18),
@@ -377,9 +421,9 @@ class SpecialStateParserTests(unittest.TestCase):
         found = parse_frame(lines, 332)
         self.assertEqual((found["max_state"], found["background"], found["mega_timer"]), ("gigantamax", True, True))
         self.assertEqual(found["max_moves"], [
-            {"name": "거다이감쇠", "level": 1, "locked": False},
-            {"name": "다이월", "level": None, "locked": True},
-            {"name": "다이리커버리", "level": None, "locked": True}])
+            {"slot": 1, "name": "거다이감쇠", "level": 1, "locked": False},
+            {"slot": 2, "name": "다이월", "level": None, "locked": True},
+            {"slot": 3, "name": "다이리커버리", "level": None, "locked": True}])
         dynamax = parse_frame(boxed(("CP1000", 120, 10, 60, 20), ("다이맥스", 150, 225, 50, 12)), 332)
         self.assertEqual(dynamax["max_state"], "dynamax")
 

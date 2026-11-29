@@ -168,6 +168,23 @@ def write_result(folder: Path, result: dict, name: str = RESULT) -> None:
     partial.replace(output)
 
 
+def known_max_moves(moves: list[dict], data: reference.Reference | None) -> list[dict]:
+    """Garbled 맥스기술 names ("다이액스포") replaced by the closest name in the game master. Names the
+    game master has no Korean name for (G-Max moves such as 거다이회심격) are kept as read."""
+    names = sorted({m["name"] for m in ((data.max_moves or {}).values() if data else []) if m.get("name")})
+    if not names:
+        return moves
+    fixed = []
+    for move in moves:
+        name = move.get("name")
+        if name and name not in names and not name.startswith("거다이"):
+            match = difflib.get_close_matches(name, names, n=1, cutoff=0.6)
+            if match:
+                move = {**move, "name": match[0], "read_as": name}
+        fixed.append(move)
+    return fixed
+
+
 def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     """Resolve the on-screen species into base species and state, then level and move marks."""
     if not individual.get("species"):
@@ -239,6 +256,7 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
                                                  resolved["form"])
     move_dictionary.annotate(individual["moves"], data, resolved["species"],
                              resolved["form"] or individual["level"].get("form"))
+    individual["max_moves"] = known_max_moves(individual.get("max_moves") or [], data)
     # A charged move the species cannot learn, or a name not in the dictionary ("히푸이"), is usually
     # a misread or a neighbouring Pokémon's move; drop it when a valid one was read at least as often.
     # A mega evolution requirement (레쿠쟈의 화룡점정) is shown locked on the moves screen whether or not

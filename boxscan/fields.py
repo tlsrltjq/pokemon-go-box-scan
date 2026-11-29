@@ -31,8 +31,13 @@ MEGA_TIMER = re.compile(r"남은\s*시간")
 # Only an exact reading counts; OCR guesses ("망나뇽O1") are not repaired.
 CODE = re.compile(r"(?<![A-Za-z0-9])[Pp][Kk]\s?(\d{1,4})(?!\d)")
 NICKNAME_CODE = re.compile(r"(?<![0-9])(\d{2,3})$")
-# 맥스기술: names start with 다이 or 거다이; the row above shows "레벨 N" or LOCKED per move.
-MAX_HEADER = re.compile(r"맥스기술")
+# 맥스기술: names start with 다이 or 거다이; the row above shows "레벨 N" or LOCKED per move. The header
+# alone on its line (OCR also gave "맥스기숙", "닉스기술"); Eternatus's move text has "맥스기술" mid-sentence.
+MAX_HEADER = re.compile(r"^[^가-힣]{0,2}[맥닉]스기[술숙][^가-힣]{0,2}$")
+# The section always has three columns in the same order: the attack (its name differs by Pokémon),
+# then 다이월 (Max Guard) and 다이리커버리 (Max Spirit). The header is centred over the middle one.
+MAX_FIXED = {2: "다이월", 3: "다이리커버리"}
+MAX_SPACING = 0.265  # column distance as a share of the screen width (332 and 720 px recordings)
 # Crowned Zacian and Zamazenta use their own Max Attack, 거수참 and 거수탄 in the Korean client (game
 # master max_behemoth_blade / max_behemoth_bash), whose names do not start with 다이. Eternatus's
 # 다이맥스포 (max_dynamax_cannon) does.
@@ -137,30 +142,46 @@ def parse_power_up(lines: list[dict]) -> dict | None:
     return None
 
 
-def parse_max_moves(lines: list[dict]) -> list[dict]:
-    """맥스기술 names paired with the 레벨 N / LOCKED status shown above each, by x position."""
-    header = next((line for line in lines if MAX_HEADER.search(line["text"])), None)
+def parse_max_moves(lines: list[dict], width: int | None = None) -> list[dict]:
+    """맥스기술 by column (slot 1 attack, 2 다이월, 3 다이리커버리) with the 레벨 N / LOCKED status shown
+    above each. The column comes from the position, so a garbled or unread name in columns 2 and 3
+    still counts when its status was read, and a garbled name there is replaced by the fixed one."""
+    header = next((line for line in lines if MAX_HEADER.match(line["text"].strip())), None)
     if header is None:
         return []
-    top = header["box"][1]
+    hx, top, hw, _ = header["box"]
+    centre = hx + hw / 2
+    spacing = width * MAX_SPACING if width else hw * 1.85
 
-    def x_centre(line):
-        return line["box"][0] + line["box"][2] / 2
+    def slot(line):
+        if line["box"][1] <= top or line["box"][1] - top > spacing * 1.6:
+            return None
+        offset = (line["box"][0] + line["box"][2] / 2 - centre) / spacing
+        column = round(offset) + 2
+        return column if column in (1, 2, 3) and abs(offset - (column - 2)) < 0.45 else None
 
-    below = [line for line in lines if line["box"][1] > top]
-    names = [line for line in below if MAX_MOVE.match(NAME_EDGES.sub("", line["text"].strip()))
-             and not GIGANTAMAX.match(line["text"].strip()) and line["text"].strip() != "다이맥스"]
-    statuses = [line for line in below if MAX_LEVEL.search(line["text"]) or "LOCK" in line["text"].upper()]
-    moves = []
-    for line in sorted(names, key=x_centre):
-        near = min(statuses, key=lambda s: abs(x_centre(s) - x_centre(line)), default=None)
-        if near is not None and abs(x_centre(near) - x_centre(line)) > line["box"][2]:
-            near = None
-        level = MAX_LEVEL.search(near["text"]) if near else None
-        moves.append({"name": NAME_EDGES.sub("", line["text"].strip()),
-                      "level": int(level[1]) if level else None,
-                      "locked": bool(near) and "LOCK" in near["text"].upper()})
-    return moves
+    found: dict[int, dict] = {}
+    for line in lines:
+        text = line["text"].strip()
+        column = slot(line)
+        if column is None:
+            continue
+        name = NAME_EDGES.sub("", text)
+        if MAX_LEVEL.search(text) or "LOCK" in text.upper():
+            level = MAX_LEVEL.search(text)
+            move = found.setdefault(column, {"slot": column, "name": None, "level": None, "locked": False})
+            move["level"] = move["level"] or (int(level[1]) if level else None)
+            move["locked"] = move["locked"] or (not level and "LOCK" in text.upper())
+        elif (MAX_MOVE.match(name) and not GIGANTAMAX.match(text) and name != "다이맥스") or \
+                (column in MAX_FIXED and name.startswith("다이") and len(name) >= 3):
+            move = found.setdefault(column, {"slot": column, "name": None, "level": None, "locked": False})
+            move["name"] = MAX_FIXED.get(column, name)
+    for move in found.values():
+        if move["level"] is not None:
+            move["locked"] = False
+        if move["name"] is None:
+            move["name"] = MAX_FIXED.get(move["slot"])
+    return [found[column] for column in sorted(found) if found[column]["name"]]
 
 
 def parse_nickname(lines: list[dict]) -> str | None:
@@ -306,7 +327,7 @@ def parse_frame(lines: list[dict], width: int | None = None) -> dict:
     found: dict = {"screen": "UNKNOWN"}
     if moves := parse_moves(lines, width):
         found["moves"] = moves
-    if max_moves := parse_max_moves(lines):
+    if max_moves := parse_max_moves(lines, width):
         found["max_moves"] = max_moves
     nickname = parse_nickname(lines)
     if nickname:
@@ -491,23 +512,41 @@ def _max_state(group: list[dict]) -> dict:
     return {"value": value, "votes": len(states)}
 
 
+def _max_slot(move: dict) -> int:
+    """The column of a move read before columns were kept: 다이월 and 다이리커버리 by their (garbled) name."""
+    if move.get("slot") in (1, 2, 3):
+        return move["slot"]
+    name = move.get("name") or ""
+    if name.startswith("다이리") or name.startswith("다이커"):
+        return 3
+    if len(name) == 3 and name.startswith("다이") and name[2] in "월윌웍웜왈월" and name != "다이웜":
+        return 2
+    return 1
+
+
 def _max_moves(group: list[dict]) -> list[dict]:
-    """Merge 맥스기술 across frames, keeping a read level over an unread one."""
-    merged: dict[str, dict] = {}
+    """Merge 맥스기술 across frames by column. Columns 2 and 3 have fixed names; the attack's name is
+    the one read most often (a longer reading wins a tie, as names are often cut short). A level read
+    in any frame wins; otherwise LOCKED read in any frame counts, since a frame that missed the small
+    LOCKED label says nothing."""
+    columns: dict[int, dict] = {}
     for frame in group:
         for move in frame.get("max_moves", []):
-            known = merged.setdefault(move["name"], dict(move))
-            if known["level"] is None and move["level"] is not None:
-                known["level"], known["locked"] = move["level"], False
-            known["locked"] = known["locked"] and move["locked"] if known["level"] is None else False
-    # A name cut short in some frames ("다이리커버", "다이리크" for 다이리커버리) is the same move:
-    # drop names that another read name starts with, and those sharing its first three letters.
-    names = list(merged)
-    kept = [name for name in names if not any(
-        other != name and len(other) > len(name) and (other.startswith(name) or other[:3] == name[:3] == "다이리")
-        for other in names)]
-    moves = [merged[name] for name in kept]
-    return moves[:3]  # the game shows at most three
+            column = _max_slot(move)
+            entry = columns.setdefault(column, {"names": Counter(), "levels": Counter(), "locked": False})
+            entry["names"][MAX_FIXED.get(column, move.get("name"))] += 1
+            if move.get("level") is not None:
+                entry["levels"][move["level"]] += 1
+            entry["locked"] = entry["locked"] or bool(move.get("locked"))
+    moves = []
+    for column in sorted(columns):
+        entry = columns[column]
+        names = [(count, len(name or ""), name) for name, count in entry["names"].items() if name]
+        if not names:
+            continue
+        level = entry["levels"].most_common(1)[0][0] if entry["levels"] else None
+        moves.append({"name": max(names)[2], "level": level, "locked": level is None and entry["locked"]})
+    return moves
 
 
 def _lucky(group: list[dict]) -> dict:
