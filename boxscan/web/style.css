@@ -319,6 +319,7 @@ main.wide { max-width: 96rem; }
 .box-table tr.detail td { white-space: normal; background: var(--surface-2); padding: .8rem 1rem 1rem; }
 .box-table tr.detail .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .3rem 1.5rem; }
 .box-table tr.detail p { margin: .2rem 0; }
+.box-table tr.detail .mega-form { grid-column: 1 / -1; }
 .row-actions { display: flex; gap: .3rem; }
 .row-actions button { min-height: 2rem; padding: .2rem .6rem; font-size: .82rem; }
 .cand-main > .cand-diff, .cand-main > .save-message { grid-column: 1 / -1; }

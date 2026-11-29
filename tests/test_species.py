@@ -63,6 +63,29 @@ class SpeciesNameTests(unittest.TestCase):
                                         "mega_move": {"move_id": "VM_MOVE_TEMP_EVOLUTION_MEGA_V0005_POKEMON_MON5"}})
         self.assertEqual((seen["evolved"], seen["level"], seen["plus_confirmed"], seen["plus_off"]), (True, 3, True, True))
 
+    def test_x_and_y_are_recorded_separately(self):
+        from boxscan import review
+        both = ["MEGA_X", "MEGA_Y"]
+        evolved = species.evolved_kinds
+        self.assertEqual(evolved({"mega_evolved_kinds": ["MEGA_Y"], "mega_evolved": True}, both), ["MEGA_Y"])
+        self.assertEqual(evolved({"mega_evolved_kinds": []}, both), [])
+        # A scan while mega evolved shows which one; it adds to the user's choice.
+        seen_x = {"temp_observation": {"temp_evolution": "MEGA_X"}}
+        self.assertEqual(evolved(seen_x, both), ["MEGA_X"])
+        self.assertEqual(evolved({**seen_x, "mega_evolved_kinds": ["MEGA_Y"]}, both), both)
+        # An older "mega evolved" without a form counts for both until the user narrows it.
+        self.assertEqual(evolved({"mega_evolved": True}, both), both)
+        self.assertEqual(evolved({"mega_evolved": False, **seen_x}, both), [])
+        self.assertEqual(evolved({"mega_level": 1}, ["MEGA"]), ["MEGA"])  # one form: as before
+        data = named_reference()
+        info = species.mega_info(data, {"species": "리자몽", "mega_evolved_kinds": ["MEGA_X"]})
+        self.assertEqual((info["kind_ids"], info["evolved_kinds"], info["evolved"]), (both, ["MEGA_X"], True))
+        saved = review.normalize({"species": "리자몽", "cp": 1000, "mega_evolved_kinds": ["MEGA_Y", "MEGA_Y"]}, data)
+        self.assertEqual(saved["mega_evolved_kinds"], ["MEGA_Y"])
+        self.assertIsNone(review.normalize({"species": "리자몽", "cp": 1000}, data)["mega_evolved_kinds"])
+        with self.assertRaises(ValueError):
+            review.normalize({"species": "리자몽", "cp": 1000, "mega_evolved_kinds": ["MEGA_Z"]}, data)
+
     def test_mega_plus_move_matches_species_data_or_stays_as_read(self):
         data = synthetic_reference()
         moves = {"fast": None, "charged": [], "mega_plus": {"value": "기술12번", "votes": 1, "observations": 1, "power": 140}}

@@ -75,6 +75,24 @@ def mega_evolved(entry: dict) -> bool:
                 or (isinstance(level, int) and level >= 1))
 
 
+def evolved_kinds(entry: dict, kinds: list[str]) -> list[str]:
+    """Which of the species' mega forms this individual has evolved into. With one form, mega_evolved()
+    decides. With two (메가리자몽 X·Y, 메가뮤츠 X·Y, 메가라이츄 X·Y) the user may have done only one: the
+    per-form choice (`mega_evolved_kinds`) wins, and a scan while mega evolved adds the form it showed.
+    An older record that only says "mega evolved" without a form counts for both until the user narrows it."""
+    if len(kinds) < 2:
+        return list(kinds) if mega_evolved(entry) else []
+    seen = (entry.get("temp_observation") or {}).get("temp_evolution")
+    chosen = entry.get("mega_evolved_kinds")
+    if isinstance(chosen, list):
+        return [kind for kind in kinds if kind in chosen or kind == seen]
+    if entry.get("mega_evolved") is False:
+        return []
+    if seen in kinds and entry.get("mega_evolved") is not True:
+        return [seen]
+    return list(kinds) if mega_evolved(entry) else []
+
+
 def mega_info(reference: Reference | None, entry: dict) -> dict | None:
     """What the box page shows about mega evolution, or None when the species cannot mega evolve."""
     kinds = mega_kinds(reference, entry.get("species"))
@@ -83,7 +101,8 @@ def mega_info(reference: Reference | None, entry: dict) -> dict | None:
     pokemon_id = reference.korean_names.get(entry["species"].strip())
     plus = [move.get("name") or move["move_id"] for kind in kinds
             if (move := ((reference.mega_moves or {}).get(pokemon_id) or {}).get(kind))]
-    return {"kinds": [TEMP_NAMES.get(kind, kind) for kind in kinds], "evolved": mega_evolved(entry),
-            "level": entry.get("mega_level"), "plus_moves": plus,
+    done = evolved_kinds(entry, kinds)
+    return {"kinds": [TEMP_NAMES.get(kind, kind) for kind in kinds], "kind_ids": kinds, "evolved_kinds": done,
+            "evolved": bool(done), "level": entry.get("mega_level"), "plus_moves": plus,
             "plus_confirmed": bool((entry.get("mega_move") or {}).get("move_id")),
             "plus_off": entry.get("mega_move_off") is True}

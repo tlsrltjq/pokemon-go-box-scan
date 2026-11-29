@@ -628,6 +628,9 @@ def create_app(
         for entry in entries:
             entry["candy_family"] = data.candy_name(entry.get("species")) if data else None
             entry["mega"] = species_names.mega_info(data, entry)
+            if entry["mega"] is not None:  # CP, types and moves once mega evolved, at this level and IV
+                entry["mega"]["forms"] = [{**form, "evolved": form["kind"] in entry["mega"]["evolved_kinds"]}
+                                          for form in raid.mega_preview(data, entry)]
             entry["types"] = raid._types(data, entry["dex"], entry.get("form")) if data and entry.get("dex") else []
             entry["form_options"] = form_options(data, entry.get("species"))
         return entries
@@ -740,7 +743,7 @@ def create_app(
             raise HTTPException(422, str(error)) from None
         if "max_moves" not in sent:
             values["max_moves"] = existing.get("max_moves") or []  # an older client did not send them
-        for key in ("mega_evolved", "mega_move_off"):
+        for key in ("mega_evolved", "mega_evolved_kinds", "mega_move_off"):
             if key not in sent:
                 values[key] = existing.get(key)
         # A CP the user typed is a manual value; an unchanged CP keeps where it came from.

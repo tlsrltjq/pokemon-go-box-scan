@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from . import level as level_rules
 from .forms import display_name
 from .reference import Reference
-from .species import TEMP_NAMES, mega_evolved
+from .species import TEMP_NAMES, evolved_kinds, mega_evolved
 
 ENGINE_VERSION = "raid-sim/4"
 PARTY_SIZE = 6
@@ -157,6 +157,43 @@ def temp_name(species: str, temp: str) -> str:
     return f"메가{species}" + temp.removeprefix("MEGA").removeprefix("_")
 
 
+def mega_preview(reference: Reference | None, entry: dict) -> list[dict]:
+    """What this box entry becomes when it mega evolves (or reverts): for each mega / primal form, its CP
+    and max HP at the entry's level and IV, its types, and the moves it fights with (its own moves plus
+    the mega-only "+" move), with each move's type and whether the mega's types boost it (자속).
+    Empty when the species has no mega, the entry is shadow, or its level or IV is not known."""
+    species, iv = entry.get("species"), entry.get("iv")
+    lvl = (entry.get("level") or {}).get("value")
+    if reference is None or not species or not iv or lvl is None or entry.get("shadow") is True:
+        return []
+    pokemon_id = reference.korean_names.get(species.strip())
+    kinds = (reference.temp_stats or {}).get(pokemon_id) or {}
+    cpm = reference.cpm.get(float(lvl))
+    if not kinds or cpm is None:
+        return []
+    moves = entry.get("moves") or {}
+    own = [("노말어택", moves.get("fast"))] + [("스페셜어택", m) for m in moves.get("charged") or []]
+    forms = []
+    for kind, stats in kinds.items():
+        types = _types(reference, pokemon_id, None, kind)
+        listed = []
+        for role, item in own:
+            move = _move(reference, (item or {}).get("move_id"))
+            if move:
+                listed.append({"role": role, "name": item.get("name") or move.name, "type": TYPE_NAMES.get(move.type, move.type),
+                               "power": move.power, "stab": move.type in types})
+        plus = ((reference.mega_moves or {}).get(pokemon_id) or {}).get(kind)
+        if plus and entry.get("mega_move_off") is not True:
+            move = _move(reference, plus["move_id"])
+            listed.append({"role": "메가진화 추가", "name": plus.get("name") or plus["move_id"],
+                           "type": TYPE_NAMES.get(move.type, move.type) if move else None,
+                           "power": plus.get("power"), "stab": bool(move and move.type in types)})
+        forms.append({"kind": kind, "name": temp_name(species, kind), "cp": level_rules.cp(stats, iv, cpm),
+                      "max_hp": level_rules.hp(stats, iv, cpm), "types": [TYPE_NAMES.get(t, t) for t in types],
+                      "moves": listed})
+    return forms
+
+
 def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tuple[Fighter | None, str | None]:
     """A box entry as a fighter, or the reason it cannot be used. With temp, the same Pokémon mega
     evolved (or in primal reversion)."""
@@ -212,7 +249,8 @@ def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tupl
         info["mega"] = {"kind": temp, "name": TEMP_NAMES.get(temp, temp), "boost_types": boosted,
                         "same_type": boosts.get("same_type", 1.0), "different_type": boosts.get("different_type", 1.0),
                         "plus_move": plus.name if plus else None, "plus_confirmed": confirmed,
-                        "evolved": mega_evolved(entry), "level": entry.get("mega_level")}
+                        "evolved": temp in evolved_kinds(entry, list((reference.temp_stats or {}).get(stats.pokemon_id, {}))),
+                        "level": entry.get("mega_level")}
     return Fighter(entry["id"], name, attack, defense, int(hp), types, fast, charged, info), None
 
 
@@ -488,9 +526,11 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
             excluded.append({"code": entry.get("code"), "name": entry.get("species") or "종 미확인", "reason": reason})
             continue
         candidates.append(candidate(fighter))
-        if mega == "all" or (mega == "evolved" and mega_evolved(entry)):
+        if mega in ("all", "evolved"):
             pokemon_id = reference.korean_names.get(entry["species"].strip())
-            for kind in (reference.temp_stats or {}).get(pokemon_id, {}):
+            kinds = list((reference.temp_stats or {}).get(pokemon_id, {}))
+            # With "evolved", only the forms this one has evolved into (메가뮤츠X but not Y, say).
+            for kind in kinds if mega == "all" else evolved_kinds(entry, kinds):
                 form_fighter, _ = attacker(reference, entry, kind)
                 if form_fighter is not None:
                     megas.append(candidate(form_fighter))
@@ -602,7 +642,9 @@ def _mega_comparison(reference, entries, species, tier, args, kwargs, mode, chos
     reused: when the best party with any mega uses one that has mega evolved before (or none), it is
     also the best with mega-evolved individuals only, and with no mega member it is the plain party."""
     pool = _mega_pool(reference, entries)
-    counts = {"all": len(pool), "evolved": sum(1 for entry in pool if mega_evolved(entry))}
+    def kinds(entry):
+        return list((reference.temp_stats or {}).get(reference.korean_names.get((entry.get("species") or "").strip()), {}))
+    counts = {"all": len(pool), "evolved": sum(1 for entry in pool if evolved_kinds(entry, kinds(entry)))}
     outcomes = {mode: chosen}
 
     def run(mega):

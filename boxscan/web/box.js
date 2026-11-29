@@ -66,7 +66,11 @@ function editForm(entry, onDone) {
       element("select", { name: "mega_level" }, ...[["", "모름"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]].map(([value, label]) =>
         element("option", { value, selected: String(entry?.mega_level ?? "") === value ? "" : null }, label)))),
     entry?.mega ? element("div", { class: "checks" },
-      checkbox("메가진화해 본 개체 (언제든 다시 할 수 있다고 보고 레이드에 넣음)", "mega_evolved", entry.mega.evolved),
+      // X and Y are separate: this one may have done only one of them.
+      ...(entry.mega.kind_ids.length > 1
+        ? entry.mega.kind_ids.map((kind, i) => checkbox(`${megaName(entry, kind, entry.mega.kinds[i])} 해 봄`,
+          `mega_kind_${kind}`, entry.mega.evolved_kinds.includes(kind)))
+        : [checkbox("메가진화해 본 개체 (언제든 다시 할 수 있다고 보고 레이드에 넣음)", "mega_evolved", entry.mega.evolved)]),
       entry.mega.plus_moves.length ? checkbox(`메가진화 추가 기술 ${entry.mega.plus_moves.join("·")} 안 씀`, "mega_move_off", entry.mega.plus_off)
         : null) : null,
     element("div", { class: "field wide" }, maxMovesEditor(entry?.max_moves ?? [])),
@@ -105,6 +109,8 @@ function editForm(entry, onDone) {
             mega_level: form.elements.mega_level.value || null,
             ...(form.elements.form ? { form: form.elements.form.value || null } : {}),
             ...(form.elements.mega_evolved ? { mega_evolved: form.elements.mega_evolved.checked } : {}),
+            ...(entry?.mega?.kind_ids.length > 1 ? (kinds => ({ mega_evolved_kinds: kinds, mega_evolved: kinds.length > 0 }))(
+              entry.mega.kind_ids.filter(kind => form.elements[`mega_kind_${kind}`]?.checked)) : {}),
             ...(form.elements.mega_move_off ? { mega_move_off: form.elements.mega_move_off.checked } : {}),
             nickname: get("nickname") || null,
           },
@@ -140,16 +146,36 @@ function stateChips(entry) {
   const chips = [];
   if (entry.max_state) chips.push([formatMaxState(entry.max_state), "max"]);
   if (entry.shadow) chips.push(["그림자", "shadow"]);
-  if (entry.mega) chips.push([megaChip(entry.mega), entry.mega.evolved ? "mega" : "plain"]);
+  if (entry.mega) chips.push([megaChip(entry.mega), entry.mega.evolved ? "mega" : "plain",
+    (entry.mega.forms ?? []).map(f => `${f.name} CP ${f.cp}`).join(" · ")]);
   if (entry.fusion?.length) chips.push([entry.fusion.some(f => f.type === "FUSE") ? "합체" : "모습 변화", "plain"]);
-  return chips.length ? element("span", { class: "badges" }, ...chips.map(([text, kind]) => element("span", { class: `badge state ${kind}` }, text)))
+  return chips.length ? element("span", { class: "badges" }, ...chips.map(([text, kind, title]) =>
+    element("span", { class: `badge state ${kind}`, title: title || null }, text)))
     : element("span", { class: "muted" }, "");
 }
 
-// 메가 Lv.2 / 메가진화해 봄 / 메가 가능 (the species can, this one has not yet)
+// 메가리자몽X  CP 2673 · 최대 HP 130 · 불꽃/드래곤 — the moves it fights with once mega evolved; 자속 when
+// the mega's types boost the move (a move can gain or lose it: 드래곤클로 on 메가리자몽X but not Y).
+function megaForm(form) {
+  return element("div", { class: "mega-form" },
+    element("p", {}, element("strong", {}, form.name), ` CP ${form.cp.toLocaleString()} · 최대 HP ${form.max_hp} · ${form.types.join("/")} `,
+      element("span", { class: `badge state ${form.evolved ? "mega" : "plain"}` }, form.evolved ? "해 봄" : "안 해 봄")),
+    form.moves.length ? element("p", { class: "muted" }, form.moves.map(m =>
+      `${m.role === "메가진화 추가" ? "＋" : ""}${m.name}(${m.type ?? "?"}${m.power != null ? ` ${m.power}` : ""}${m.stab ? " · 자속" : ""})`).join("  ")) : null);
+}
+
+// 메가리자몽X from the preview when there is one, else the kind's generic name (메가진화 X).
+function megaName(entry, kind, fallback) {
+  return (entry.mega.forms ?? []).find(f => f.kind === kind)?.name ?? fallback;
+}
+
+// 메가 Lv.2 / 메가진화해 봄 / 메가 X 해 봄 / 메가 가능 (the species can, this one has not yet)
 function megaChip(mega) {
   if (!mega.evolved) return "메가 가능";
-  return mega.level ? `메가 Lv.${mega.level}` : "메가진화해 봄";
+  if (mega.level) return `메가 Lv.${mega.level}`;
+  if (mega.kind_ids?.length > 1 && mega.evolved_kinds.length < mega.kind_ids.length)
+    return `메가 ${mega.evolved_kinds.map(k => k.replace("MEGA_", "")).join("·")} 해 봄`;
+  return "메가진화해 봄";
 }
 
 function moveName(move) {
@@ -210,6 +236,7 @@ function detailRow(entry) {
       entry.mega.plus_moves.length ? element("span", { class: "muted" }, ` · 추가 기술 ${entry.mega.plus_moves.join("·")} ` +
         (entry.mega.plus_off ? "(안 씀)" : entry.mega.plus_confirmed ? "(화면에서 확인)" : "(쓸 수 있다고 가정)")) : null)
       : entry.mega_move ? element("p", {}, element("span", { class: "muted" }, "메가진화 추가 "), entry.mega_move.name) : null,
+    ...(entry.mega?.forms ?? []).map(megaForm),
     entry.max_moves?.length ? element("p", {}, element("span", { class: "muted" }, "맥스기술 "),
       entry.max_moves.map(m => `${m.name} ${m.level ? `레벨 ${m.level}` : m.locked ? "잠김" : ""}`.trim()).join(", ")) : null,
     entry.cp_source === "calculated" ? element("p", { class: "muted" }, "CP·최대 HP는 메가진화 중 기록과 레벨로 계산한 기본 모습 값입니다.") : null,

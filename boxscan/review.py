@@ -96,6 +96,11 @@ def normalize(raw: dict, reference: Reference | None) -> dict:
     mega_level = _integer(raw.get("mega_level"), "메가 레벨", 0, 4)
     chosen_form = _text(raw.get("form"), "모습")
     mega_evolved = _flag(raw.get("mega_evolved"), "메가진화 경험")
+    # X and Y (메가리자몽·메가뮤츠·메가라이츄): which of the two the user has done, as game data kinds.
+    evolved_kinds = raw.get("mega_evolved_kinds")
+    if evolved_kinds is not None and (not isinstance(evolved_kinds, list) or len(evolved_kinds) > 4
+                                      or any(kind not in species_names.TEMP_NAMES for kind in evolved_kinds)):
+        raise ValueError("메가진화 경험 값이 올바르지 않습니다.")
     mega_move_off = _flag(raw.get("mega_move_off"), "메가진화 추가 스페셜어택 끄기")
     temp = raw.get("temp_evolution") or None
     if temp is not None and temp not in species_names.TEMP_NAMES:
@@ -152,6 +157,7 @@ def normalize(raw: dict, reference: Reference | None) -> dict:
         "nickname": nickname,
         "mega_level": mega_level,
         "mega_evolved": mega_evolved,
+        "mega_evolved_kinds": list(dict.fromkeys(evolved_kinds)) if evolved_kinds is not None else None,
         "mega_move_off": mega_move_off,
         "cp_source": cp_source,
         "temp_observation": temp_observation,

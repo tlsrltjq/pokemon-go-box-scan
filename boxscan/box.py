@@ -91,11 +91,12 @@ def code_number(value: str | None) -> int | None:
 
 # Fields the box page edits directly. They are replaced as a whole, so the user can clear a wrong
 # value; other fields (mega record, max moves, approval history) stay as they are.
-EDITABLE = ("species", "dex", "form", "form_name", "nickname", "mega_level", "mega_evolved", "mega_move_off", "shiny", "lucky", "background", "shadow", "max_state", "max_moves",
+EDITABLE = ("species", "dex", "form", "form_name", "nickname", "mega_level", "mega_evolved", "mega_evolved_kinds",
+            "mega_move_off", "shiny", "lucky", "background", "shadow", "max_state", "max_moves",
             "cp", "max_hp", "cp_source", "iv", "level", "moves", "fusion")
 
 
-SENT_ONLY = ("max_moves", "mega_evolved", "mega_move_off")
+SENT_ONLY = ("max_moves", "mega_evolved", "mega_evolved_kinds", "mega_move_off")
 
 
 class Conflict(Exception):

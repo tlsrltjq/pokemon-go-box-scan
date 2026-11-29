@@ -54,6 +54,31 @@ def entry(number, species, iv=(15, 15, 15), level=40.0, fast="SPLASH_FAST", char
             "moves": {"fast": {"move_id": fast}, "charged": [{"move_id": c} for c in charged]}, **extra}
 
 
+class MegaPreviewTests(unittest.TestCase):
+    def test_mega_cp_hp_types_and_moves_at_the_entrys_level(self):
+        normal = BaseStats(6, "Charizard", "Normal", 223, 173, 186)
+        temp = {6: {"MEGA_X": BaseStats(6, "Charizard", "Mega_X", 273, 213, 186),
+                    "MEGA_Y": BaseStats(6, "Charizard", "Mega_Y", 319, 212, 186)}}
+        moves = {"FIRE_SPIN_FAST": {"type": "FIRE", "power": 14, "energy": 10, "duration_ms": 1100, "damage_start_ms": 500},
+                 "DRAGON_CLAW": {"type": "DRAGON", "power": 50, "energy": -35, "duration_ms": 1700, "damage_start_ms": 1500}}
+        data = Reference("t", "", {6: [normal]}, {25.0: 0.667934}, {"리자몽": 6}, temp_stats=temp,
+                         move_names={"FIRE_SPIN_FAST": "회오리불꽃", "DRAGON_CLAW": "드래곤클로"}, move_stats=moves,
+                         types={"6|Normal": ["FIRE", "FLYING"], "6|MEGA_X": ["FIRE", "DRAGON"], "6|MEGA_Y": ["FIRE", "FLYING"]})
+        entry = {"species": "리자몽", "iv": {"attack": 15, "defense": 15, "stamina": 15}, "level": {"value": 25.0},
+                 "moves": {"fast": {"name": "회오리불꽃", "move_id": "FIRE_SPIN_FAST"},
+                           "charged": [{"name": "드래곤클로", "move_id": "DRAGON_CLAW"}]}}
+        x, y = raid.mega_preview(data, entry)
+        cpm = 0.667934
+        self.assertEqual((x["name"], y["name"]), ("메가리자몽X", "메가리자몽Y"))
+        self.assertEqual(x["cp"], math.floor(288 * math.sqrt(228) * math.sqrt(201) * cpm ** 2 / 10))
+        self.assertEqual(x["max_hp"], math.floor(201 * cpm))
+        self.assertEqual(x["types"], ["불꽃", "드래곤"])
+        self.assertEqual([m["stab"] for m in x["moves"]], [True, True])
+        self.assertEqual([m["stab"] for m in y["moves"]], [True, False])  # 드래곤클로 loses 자속 on Y
+        self.assertEqual(raid.mega_preview(data, {**entry, "shadow": True}), [])
+        self.assertEqual(raid.mega_preview(data, {**entry, "level": {"value": None}}), [])
+
+
 class DamageTests(unittest.TestCase):
     def test_damage_formula_matches_a_hand_calculation(self):
         data = reference()
