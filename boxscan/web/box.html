@@ -13,35 +13,38 @@
     <nav aria-label="주요 화면"><a href="/">스캔</a><a href="/box" aria-current="page">내 박스</a><a href="/raid">레이드 추천</a><a href="/max">맥스배틀 추천</a><a href="/events">이벤트</a></nav>
   </div></div>
   <main class="wide">
-    <header class="page-head">
+    <header class="page-head box-head">
       <h1>내 박스</h1>
-      <p>승인해 저장한 개체입니다. 갱신할 때마다 이전 값이 이력에 남습니다.</p>
+      <button type="button" id="add-button" class="secondary">+ 직접 추가</button>
     </header>
-    <p class="info">게임 별명을 <strong>종 이름 + 번호</strong>로 바꿔 두면(예: 망나뇽 01번 → 별명 <strong>망나뇽01</strong>) 다음 스캔 때 그 개체를 자동으로 고릅니다. 번호는 종마다 따로 셉니다.</p>
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <label class="field search" for="search"><span>종·관리번호·별명으로 찾기</span>
-          <input id="search" type="search" autocomplete="off" placeholder="예: 마기라스 02 · ㅁㄱㄹㅅ"></label>
-        <label class="field sort" for="sort"><span>정렬</span>
-          <select id="sort">
-            <option value="recent">최근 갱신순</option>
-            <option value="cp">CP 높은순</option>
-            <option value="iv">IV 높은순</option>
-            <option value="level">레벨 높은순</option>
-            <option value="hp">최대 HP 높은순</option>
-            <option value="species">종 이름순</option>
-          </select></label>
-      </div>
-      <div class="actions toolbar-right">
-        <button type="button" id="add-button" class="secondary">+ 직접 추가</button>
-        <a class="button" href="/api/exports/box.xlsx" download>Excel로 내보내기</a>
+    <!-- The list comes first: search, sort and filters right above it. Exports, images, candy and
+         backups are folded into 도구 below. -->
+    <div class="toolbar box-toolbar">
+      <label class="field search" for="search"><span>찾기</span>
+        <input id="search" type="search" autocomplete="off" placeholder="종·번호·별명 (예: 마기라스 02 · ㅁㄱㄹㅅ)"></label>
+      <label class="field sort" for="sort"><span>정렬</span>
+        <select id="sort">
+          <option value="recent">최근 갱신순</option>
+          <option value="cp">CP 높은순</option>
+          <option value="iv">IV 높은순</option>
+          <option value="level">레벨 높은순</option>
+          <option value="hp">최대 HP 높은순</option>
+          <option value="species">종 이름순</option>
+        </select></label>
+    </div>
+    <div class="filters" id="filters" role="group" aria-label="상태로 거르기"></div>
+    <p id="status" role="status">불러오는 중입니다.</p>
+    <div id="pokemon" class="table-wrap"></div>
+    <dialog id="entry-dialog" class="sheet" aria-label="포켓몬 상세"></dialog>
+    <details class="tools" id="tools">
+      <summary>도구 <span class="summary-meta">내보내기 · 포켓몬 이미지 · 사탕과 별의모래 · 백업과 복원</span></summary>
+      <div class="actions tools-exports">
+        <a class="button secondary" href="/api/exports/box.xlsx" download>Excel로 내보내기</a>
         <a class="button secondary" href="/api/exports/box-ai.md" download
           title="내 Claude·ChatGPT에 올려서 물어볼 수 있게, 박스와 현재 레이드 추천을 md 파일 하나로 받습니다. 앱이 AI에 보내지는 않습니다.">AI용 md 내보내기</a>
       </div>
-    </div>
-    <div class="filters" id="filters" role="group" aria-label="상태로 거르기"></div>
-    <div class="sprite-tools" id="sprite-tools"></div>
-    <div id="add-area" class="add-area"></div>
+      <div class="sprite-tools" id="sprite-tools"></div>
+      <p class="info">게임 별명을 <strong>종 이름 + 번호</strong>로 바꿔 두면(예: 망나뇽 01번 → 별명 <strong>망나뇽01</strong>) 다음 스캔 때 그 개체를 자동으로 고릅니다. 번호는 종마다 따로 셉니다.</p>
     <details class="backup" id="candy-panel">
       <summary>사탕과 별의모래 <span class="summary-meta"></span></summary>
       <p class="muted">스캔에서 저장할 때 상세 화면의 사탕·사탕XL·메가/원시 에너지와 별의모래를 기록합니다. 사탕은 진화 계열마다 하나입니다(마기라스 → 애버라스의 사탕). 잘못 읽힌 값은 여기서 고칩니다.</p>
@@ -65,8 +68,7 @@
         <input id="restore-file" type="file" accept=".zip,application/zip"></label>
       <div id="restore-preview" role="status"></div>
     </details>
-    <p id="status" role="status">불러오는 중입니다.</p>
-    <div id="pokemon" class="table-wrap"></div>
+    </details>
   </main>
 </body>
 </html>

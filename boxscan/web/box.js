@@ -41,7 +41,16 @@ function editForm(entry, onDone) {
   const message = element("div", { class: "save-message", role: "status" });
   const submit = element("button", { type: "submit" }, entry ? "수정 저장" : "박스에 추가");
   const cancel = element("button", { type: "button", class: "secondary" }, "취소");
+  // The same save and cancel at the top: the form is long, and the row's own buttons are hidden while
+  // it is open (the old top "수정" button closed the form and dropped the changes).
+  const topSubmit = element("button", { type: "submit" }, entry ? "저장" : "추가");
+  const topCancel = element("button", { type: "button", class: "secondary" }, "취소");
+  const submits = [submit, topSubmit];
+  let dirty = false;
   const form = element("form", { class: "save-form edit-form" },
+    element("div", { class: "edit-bar" },
+      element("strong", {}, entry ? `${displayName(entry)} ${entry.code ?? ""} 수정 중`.replace(/\s+/g, " ") : ""),
+      element("div", { class: "actions" }, topSubmit, topCancel)),
     element("div", { class: "fields" },
       field("종", "species", entry?.species, { maxlength: "30" }),
       field("CP", "cp", entry?.cp, numeric),
@@ -62,7 +71,9 @@ function editForm(entry, onDone) {
     entry?.form_options?.length ? element("label", { class: "field wide" }, element("span", {}, "모습 (지방·폼이 다르면 능력치와 타입이 다름)"),
       element("select", { name: "form" }, ...entry.form_options.map(option =>
         element("option", { value: option.id, selected: (entry.form ?? "Normal") === option.id ? "" : null }, option.name)))) : null,
-    element("label", { class: "field wide" }, element("span", {}, "메가 레벨 (메가진화 화면에서 확인)"),
+    // Mega and Max fields only for Pokémon that have them: 메가 레벨 when the species can mega evolve,
+    // 맥스기술 when it is Dynamax or Gigantamax (shown as soon as 다이맥스 is chosen above).
+    element("label", { class: "field wide", hidden: entry?.mega ? null : "" }, element("span", {}, "메가 레벨 (메가진화 화면에서 확인)"),
       element("select", { name: "mega_level" }, ...[["", "모름"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]].map(([value, label]) =>
         element("option", { value, selected: String(entry?.mega_level ?? "") === value ? "" : null }, label)))),
     entry?.mega ? element("div", { class: "checks" },
@@ -73,18 +84,30 @@ function editForm(entry, onDone) {
         : [checkbox("메가진화해 본 개체 (언제든 다시 할 수 있다고 보고 레이드에 넣음)", "mega_evolved", entry.mega.evolved)]),
       entry.mega.plus_moves.length ? checkbox(`메가진화 추가 기술 ${entry.mega.plus_moves.join("·")} 안 씀`, "mega_move_off", entry.mega.plus_off)
         : null) : null,
-    element("div", { class: "field wide" }, maxMovesEditor(entry?.max_moves ?? [])),
+    element("div", { class: "field wide max-moves-field", hidden: entry?.max_state || entry?.max_moves?.length ? null : "" },
+      maxMovesEditor(entry?.max_moves ?? [])),
     field(entry ? "수정 메모 (선택)" : "메모 (선택)", "note", "", { maxlength: "200" }),
     element("p", { class: "muted" }, entry ? "비운 칸은 값을 지웁니다. 레벨과 기술 * 표시는 저장할 때 다시 계산합니다. 이전 값은 이력에 남습니다."
       : "종은 꼭 입력하세요. 레벨과 기술 * 표시는 저장할 때 종·CP·최대 HP·IV로 계산합니다. 관리 번호는 그 종의 다음 번호가 붙습니다."),
     message,
     element("div", { class: "actions" }, submit, cancel));
-  cancel.addEventListener("click", () => onDone(false));
+  form.addEventListener("input", () => { dirty = true; });
+  form.addEventListener("change", () => { dirty = true; });
+  form.isDirty = () => dirty;  // the panel asks before closing over unsaved changes
+  form.elements.max_state?.addEventListener("change", () => {
+    form.querySelector(".max-moves-field").hidden = !form.elements.max_state.value;
+  });
+  const leave = () => {
+    if (dirty && !confirm("저장하지 않은 수정 내용이 있습니다. 버리고 닫을까요?")) return;
+    onDone(false);
+  };
+  cancel.addEventListener("click", leave);
+  topCancel.addEventListener("click", leave);
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const get = name => form.elements[name].value.trim();
     const ivValues = ["attack", "defense", "stamina"].map(key => get(`iv_${key}`));
-    submit.disabled = true;
+    submits.forEach(button => { button.disabled = true; });
     message.replaceChildren();
     try {
       const added = await jsonResponse(await fetch(entry ? `/api/pokemon/${entry.id}` : "/api/pokemon", {
@@ -119,9 +142,10 @@ function editForm(entry, onDone) {
       onDone(true, added);
     } catch (error) {
       message.textContent = error.status === 409 ? `${error.message} 목록을 새로 불러옵니다.` : error.message;
+      message.scrollIntoView({ block: "center", behavior: "smooth" });  // saved from the top bar: show why
       if (error.status === 409) setTimeout(() => load(), 1500);
     } finally {
-      submit.disabled = false;
+      submits.forEach(button => { button.disabled = false; });
     }
   });
   return form;
@@ -133,7 +157,6 @@ const COLUMNS = [
   ["species", "종·번호"], ["cp", "CP"], ["iv", "IV"], ["level", "레벨"], ["hp", "최대 HP"],
   ["fast", "노말어택"], ["charged", "스페셜어택"], ["candy", "사탕 / XL"], ["state", "상태"], ["nickname", "별명"], ["recent", "갱신"], [null, ""],
 ];
-const opened = new Set();
 
 function ivPill(iv) {
   if (!iv) return element("span", { class: "muted" }, "-");
@@ -183,24 +206,85 @@ function moveName(move) {
     : element("span", { class: "muted" }, "-");
 }
 
-function detailRow(entry) {
+// One Pokémon opens in a panel over the list (a sheet from the bottom on a phone) instead of a row
+// squeezed between table rows. The panel shows everything the narrow phone list leaves out.
+const dialog = document.querySelector("#entry-dialog");
+let shownId = null;
+
+function panelHead(title, sub) {
+  const close = element("button", { type: "button", class: "secondary icon-button", "aria-label": "닫기" }, "✕");
+  close.addEventListener("click", () => closePanel());
+  return element("div", { class: "sheet-head" }, title, sub, close);
+}
+
+function openEntry(entry) {
+  shownId = entry.id;
+  dialog.replaceChildren(panelHead(
+    element("span", { class: "name-cell" },
+      avatar({ dex: entry.dex, form: entry.form, shiny: entry.shiny === true, types: entry.types, name: entry.species }, "md"),
+      element("strong", {}, displayName(entry)), element("span", { class: "code-chip" }, entry.code ?? "-")),
+    stateChips(entry)), entryPanel(entry));
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  history.replaceState(null, "", `#${entry.id}`);
+  document.querySelectorAll("tr.entry.highlight").forEach(row => row.classList.remove("highlight"));
+  document.getElementById(entry.id)?.classList.add("highlight");
+}
+
+function openAdd() {
+  shownId = null;
+  dialog.replaceChildren(panelHead(element("strong", {}, "포켓몬 직접 추가"), null), editForm(null, async (saved, added) => {
+    closePanel(true);
+    if (saved && added) {
+      status.textContent = `${added.species} ${added.code}번으로 추가했습니다.`;
+      await load();
+      const fresh = entries.find(entry => entry.id === added.id);
+      if (fresh) openEntry(fresh);
+    }
+  }));
+  if (!dialog.open) dialog.showModal();
+  dialog.querySelector("input[name=species]")?.focus();
+}
+
+// Closing asks first when an edit has unsaved changes (Esc, ✕, a click outside the panel).
+function closePanel(force = false) {
+  const form = dialog.querySelector(".edit-form");
+  if (!force && form?.isDirty?.() && !confirm("저장하지 않은 수정 내용이 있습니다. 버리고 닫을까요?")) return false;
+  dialog.close();
+  return true;
+}
+dialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  closePanel();
+});
+dialog.addEventListener("click", event => { if (event.target === dialog) closePanel(); });
+dialog.addEventListener("close", () => {
+  shownId = null;
+  dialog.replaceChildren();
+  history.replaceState(null, "", location.pathname + location.search);
+});
+
+function fact(label, value) {
+  return element("div", { class: "fact" }, element("span", {}, label), element("strong", {}, value));
+}
+
+function entryPanel(entry) {
   const history = element("ol", { class: "history", hidden: "" });
   const toggle = element("button", { type: "button", class: "secondary" }, "이력 보기");
   const remove = element("button", { type: "button", class: "danger" }, "박스에서 제거");
   const editButton = element("button", { type: "button" }, "수정");
   const editArea = element("div", {});
+  const view = element("div", { class: "detail-view" });
+  // While editing, the details and these buttons are hidden: the form shows the same values with its own
+  // save and cancel (a second "수정" button above the form read like a save button but closed it).
   editButton.addEventListener("click", () => {
-    if (editArea.childElementCount) {
-      editArea.replaceChildren();
-      return;
-    }
+    view.hidden = true;
     editArea.replaceChildren(editForm(entry, async saved => {
       editArea.replaceChildren();
-      if (saved) {
-        location.hash = entry.id;
-        await load();
-      }
+      view.hidden = false;
+      if (saved) await load();  // load() shows the saved values in this panel
     }));
+    dialog.scrollTop = 0;
   });
   toggle.addEventListener("click", async () => {
     if (!history.hidden) {
@@ -218,6 +302,7 @@ function detailRow(entry) {
     if (!confirm(`${name}을(를) 박스에서 제거할까요? 이력과 관리 번호는 남고, 번호는 다시 쓰지 않습니다.`)) return;
     try {
       await jsonResponse(await fetch(`/api/pokemon/${entry.id}?revision=${entry.revision}`, { method: "DELETE" }));
+      closePanel(true);
       await load();
     } catch (error) {
       status.textContent = error.message;
@@ -226,6 +311,10 @@ function detailRow(entry) {
   const moves = entry.moves ?? {};
   const temp = entry.temp_observation;
   const codeForm = codeChanger(entry);
+  const facts = element("div", { class: "facts" },
+    fact("CP", String(entry.cp ?? "-")), fact("IV", entry.iv ? `${entry.iv.attack}/${entry.iv.defense}/${entry.iv.stamina} · ${ivPercent(entry.iv)}%` : "-"),
+    fact("레벨", formatLevel(entry.level)), fact("최대 HP", String(entry.max_hp ?? "-")),
+    fact("사탕 / XL", candyCell(entry)), fact("별명", entry.nickname || "-"));
   const notes = [
     hasCode(entry) || !entry.code ? null : element("p", {}, element("span", { class: "hint-chip" },
       `추천 별명 ${entry.species ?? ""}${entry.code}`), " 게임 별명을 이렇게 바꾸면 다음 스캔 때 자동으로 고릅니다."),
@@ -243,10 +332,9 @@ function detailRow(entry) {
     temp ? element("p", { class: "muted" }, `${temp.temp_name} 중 기록: CP ${temp.cp ?? "-"}, 최대 HP ${temp.max_hp ?? "-"}`) : null,
     element("p", { class: "muted" }, `처음 저장 ${new Date(entry.created_at).toLocaleString("ko-KR")} · 마지막 갱신 ${new Date(entry.updated_at).toLocaleString("ko-KR")}`),
   ];
-  return element("tr", { class: "detail" }, element("td", { colspan: String(COLUMNS.length) },
-    element("div", { class: "detail-grid" }, ...notes.filter(Boolean)),
-    element("div", { class: "actions" }, editButton, toggle, remove),
-    codeForm, editArea, history));
+  view.append(element("div", { class: "actions sheet-actions" }, editButton, toggle, remove), facts,
+    element("div", { class: "detail-grid" }, ...notes.filter(Boolean)), codeForm, history);
+  return element("div", { class: "entry-panel" }, view, editArea);
 }
 
 // Change the management number within the species; a number in use can be swapped after a confirm.
@@ -300,33 +388,28 @@ function codeChanger(entry) {
 
 function entryRows(entry) {
   const moves = entry.moves ?? {};
-  const isOpen = opened.has(entry.id);
-  const row = element("tr", { class: `entry${isOpen ? " open" : ""}`, id: entry.id, tabindex: "0", "aria-expanded": String(isOpen) },
-    element("td", { class: "sticky-col" }, element("span", { class: "name-cell" },
+  const row = element("tr", { class: `entry${entry.id === shownId ? " highlight" : ""}`, id: entry.id, tabindex: "0",
+    "aria-haspopup": "dialog" },
+    element("td", { class: "sticky-col c-name" }, element("span", { class: "name-cell" },
       avatar({ dex: entry.dex, form: entry.form, shiny: entry.shiny === true, types: entry.types, name: entry.species }, "sm"),
       element("span", { class: "name" }, displayName(entry)),
       element("span", { class: "code-chip" }, entry.code ? `${entry.code}` : "-"))),
-    element("td", { class: "num" }, String(entry.cp ?? "-")),
-    element("td", { class: "num" }, ivPill(entry.iv)),
-    element("td", { class: "num" }, formatLevel(entry.level)),
-    element("td", { class: "num" }, String(entry.max_hp ?? "-")),
-    element("td", {}, moveName(moves.fast)),
-    element("td", {}, ...(moves.charged?.length ? moves.charged.flatMap((move, i) => [i ? ", " : null, moveName(move)]).filter(Boolean)
+    element("td", { class: "num c-cp" }, String(entry.cp ?? "-")),
+    element("td", { class: "num c-iv" }, ivPill(entry.iv)),
+    element("td", { class: "num c-level" }, formatLevel(entry.level)),
+    element("td", { class: "num c-hp" }, String(entry.max_hp ?? "-")),
+    element("td", { class: "c-fast" }, moveName(moves.fast)),
+    element("td", { class: "c-charged" }, ...(moves.charged?.length ? moves.charged.flatMap((move, i) => [i ? ", " : null, moveName(move)]).filter(Boolean)
       : [element("span", { class: "muted" }, "-")])),
-    element("td", { class: "num", title: entry.candy_family ? `${entry.candy_family}의 사탕` : "" }, candyCell(entry)),
-    element("td", {}, stateChips(entry)),
-    element("td", {}, entry.nickname ?? "", hasCode(entry) || !entry.code ? null
+    element("td", { class: "num c-candy", title: entry.candy_family ? `${entry.candy_family}의 사탕` : "" }, candyCell(entry)),
+    element("td", { class: "c-state" }, stateChips(entry)),
+    element("td", { class: "c-nick" }, entry.nickname ?? "", hasCode(entry) || !entry.code ? null
       : element("span", { class: "muted", title: "추천 별명" }, ` → ${entry.species ?? ""}${entry.code}`)),
-    element("td", { class: "muted" }, new Date(entry.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })),
-    element("td", {}, element("span", { class: "muted" }, isOpen ? "▲" : "▼")));
-  const toggle = () => {
-    if (opened.has(entry.id)) opened.delete(entry.id);
-    else opened.add(entry.id);
-    render();
-  };
-  row.addEventListener("click", toggle);
-  row.addEventListener("keydown", event => { if (event.key === "Enter") toggle(); });
-  return isOpen ? [row, detailRow(entry)] : [row];
+    element("td", { class: "muted c-recent" }, new Date(entry.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })),
+    element("td", { class: "c-open" }, element("span", { class: "muted" }, "›")));
+  row.addEventListener("click", () => openEntry(entry));
+  row.addEventListener("keydown", event => { if (event.key === "Enter") openEntry(entry); });
+  return [row];
 }
 
 function candyCell(entry) {
@@ -440,13 +523,15 @@ async function load() {
   candies = resources.candies;
   showCandies(resources);
   render();
-  const id = location.hash.slice(1);
-  if (id && entries.some(entry => entry.id === id)) {
-    opened.add(id);
-    render();
-    const target = document.getElementById(id);
-    target.classList.add("highlight");
-    target.scrollIntoView({ block: "center" });
+  // The open panel shows the fresh values (after a save or a number change), or closes when removed.
+  // A link with #id (from other pages) opens that Pokémon.
+  const id = shownId ?? (dialog.open ? null : location.hash.slice(1));
+  const fresh = id ? entries.find(entry => entry.id === id) : null;
+  if (fresh && !dialog.querySelector(".edit-form")) {
+    openEntry(fresh);
+    document.getElementById(id)?.scrollIntoView({ block: "center" });
+  } else if (shownId && !fresh) {
+    closePanel(true);
   }
 }
 
@@ -487,24 +572,8 @@ function showCandies(resources) {
   }));
 }
 
-// Add a Pokémon by hand (without a scan).
-const addButton = document.querySelector("#add-button");
-const addArea = document.querySelector("#add-area");
-addButton.addEventListener("click", () => {
-  if (addArea.childElementCount) {
-    addArea.replaceChildren();
-    return;
-  }
-  addArea.replaceChildren(element("h3", {}, "포켓몬 직접 추가"), editForm(null, async (saved, added) => {
-    addArea.replaceChildren();
-    if (saved && added) {
-      status.textContent = `${added.species} ${added.code}번으로 추가했습니다.`;
-      location.hash = added.id;
-      await load();
-    }
-  }));
-  addArea.querySelector("input[name=species]")?.focus();
-});
+// Add a Pokémon by hand (without a scan), in the same panel.
+document.querySelector("#add-button").addEventListener("click", openAdd);
 
 // Backups
 const backupList = document.querySelector("#backup-list");
