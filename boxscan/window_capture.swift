@@ -1,16 +1,18 @@
-// Live capture of one on-screen window (iPhone Mirroring or AirPlay) with ScreenCaptureKit.
+// Live capture of one on-screen window (iPhone Mirroring, AirPlay, or QuickTime showing an iPhone on a
+// cable) with ScreenCaptureKit.
 // It only reads pixels on this Mac: no network, no input events.
 //
 //   window_capture list
 //       One JSON line: {"windows": [{"id", "app", "bundle", "title", "width", "height"}]}
 //       or {"error": "permission"} with exit code 2 when Screen Recording is not allowed.
-//   window_capture stream <window id> <folder> <fps> <max seconds> <bar width>
+//   window_capture stream <window id> <folder> <fps> <max seconds> <bar width> [plain]
 //       Every 1/fps seconds the latest window image, with dark or transparent borders trimmed,
 //       is written to stdout as a binary PPM scaled to <bar width> pixels wide (for the IV bars).
 //       Once per second it is also saved as <folder>/frame-NNN.jpg, 720 px wide (for OCR), unless the
 //       screen has not changed since the last saved second (that number is then skipped).
-//       Stops after <max seconds>, when stdout closes, or on SIGTERM.
-//   window_capture crop <image>
+//       Stops after <max seconds>, when stdout closes, or on SIGTERM. `plain` is for a window with no
+//       frame of its own (QuickTime): only black and transparent edges are trimmed.
+//   window_capture crop <image> [plain]
 //       One JSON line with the phone-screen rectangle found in a saved image (for checking the crop).
 import CoreImage
 import Foundation
@@ -42,7 +44,9 @@ func shareable() async -> SCShareableContent {
 /// and toolbar, AirPlay's black bars, transparent corners) and black padding around a window that
 /// changed size. The border colour is read at the left edge; scan lines at 35/50/65 % of the other
 /// axis move inward until a pixel is neither that colour, nor near black, nor transparent.
-func contentRect(_ image: CGImage) -> CGRect {
+/// With `plain` the window has no frame (QuickTime shows the phone screen edge to edge), so the left
+/// edge is the game's own colour and must not be trimmed: only black and transparent edges are.
+func contentRect(_ image: CGImage, plain: Bool = false) -> CGRect {
     let width = image.width, height = image.height
     let full = CGRect(x: 0, y: 0, width: width, height: height)
     guard width > 8, height > 8,
@@ -60,7 +64,7 @@ func contentRect(_ image: CGImage) -> CGRect {
         let p = pixel(x, y)
         if p.3 < 200 { return false }  // transparent counts as frame
         if max(p.0, p.1, p.2) < 28 { return false }  // black padding or letterbox
-        if border.3 < 200 { return true }
+        if plain || border.3 < 200 { return true }
         return abs(p.0 - border.0) + abs(p.1 - border.1) + abs(p.2 - border.2) > 36
     }
     func inward(_ lines: [Int], _ limit: Int, _ at: (Int, Int) -> (Int, Int)) -> Int {
@@ -171,7 +175,7 @@ final class Receiver: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
-func streamWindow(id: UInt32, folder: URL, fps: Int, maxSeconds: Int, barWidth: Int) async {
+func streamWindow(id: UInt32, folder: URL, fps: Int, maxSeconds: Int, barWidth: Int, plain: Bool) async {
     let content = await shareable()
     guard let window = content.windows.first(where: { $0.windowID == id }) else {
         fail("창을 찾지 못했습니다. 창 목록을 새로고침하세요.", code: 3)
@@ -216,7 +220,7 @@ func streamWindow(id: UInt32, folder: URL, fps: Int, maxSeconds: Int, barWidth: 
             continue
         }
         if tick % fps == 0 || crop == nil {
-            crop = contentRect(image)
+            crop = contentRect(image, plain: plain)
         }
         let frame = image.cropping(to: crop!) ?? image
         if tick % fps == 0 {
@@ -250,20 +254,20 @@ case "list":
                 "title": window.title ?? "", "width": Int(window.frame.width), "height": Int(window.frame.height)]
     }
     emit(["windows": windows])
-case "crop" where arguments.count == 3:
+case "crop" where arguments.count == 3 || arguments.count == 4 && arguments[3] == "plain":
     guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: arguments[2]) as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { fail("이미지를 읽지 못했습니다.") }
-    let rect = contentRect(image)
+    let rect = contentRect(image, plain: arguments.count == 4)
     emit(["x": Int(rect.minX), "y": Int(rect.minY), "width": Int(rect.width), "height": Int(rect.height),
           "image_width": image.width, "image_height": image.height])
-case "stream" where arguments.count == 7:
+case "stream" where arguments.count == 7 || arguments.count == 8 && arguments[7] == "plain":
     guard let id = UInt32(arguments[2]), let fps = Int(arguments[4]), let seconds = Int(arguments[5]),
           let barWidth = Int(arguments[6]), (1...30).contains(fps), (1...3600).contains(seconds) else {
         fail("인자가 올바르지 않습니다.")
     }
     signal(SIGTERM) { _ in exit(0) }
     await streamWindow(id: id, folder: URL(fileURLWithPath: arguments[3]), fps: fps, maxSeconds: seconds,
-                       barWidth: barWidth)
+                       barWidth: barWidth, plain: arguments.count == 8)
 default:
-    fail("usage: window_capture list | stream <window id> <folder> <fps> <max seconds> <bar width> | crop <image>")
+    fail("usage: window_capture list | stream <window id> <folder> <fps> <max seconds> <bar width> [plain] | crop <image> [plain]")
 }

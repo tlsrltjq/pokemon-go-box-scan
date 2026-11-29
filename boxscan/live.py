@@ -1,4 +1,4 @@
-"""Live capture: read a mirrored iPhone screen (iPhone Mirroring or AirPlay) while the user browses.
+"""Live capture: read a mirrored iPhone screen (iPhone Mirroring, AirPlay or QuickTime with a cable) while the user browses.
 
 The Swift helper (window_capture.swift) captures one window on this Mac. It streams small frames
 at FPS for the IV bars and saves one 720 px JPEG per second for OCR, the same sampling as an
@@ -26,7 +26,10 @@ MAX_FRAMES = MAX_SECONDS  # one JPEG per second
 UPDATE_SECONDS = 0.5
 SOURCE = Path(__file__).with_name("window_capture.swift")
 SUGGESTED_BUNDLES = ("com.apple.ScreenContinuity",)  # iPhone Mirroring
-SUGGESTED_WORDS = ("iPhone", "AirPlay")
+FRAMELESS_BUNDLES = ("com.apple.QuickTimePlayerX",)  # the phone screen fills the window: no frame to trim
+# AirPlay to Mac is full screen only (macOS 27.2), which hides this page, so an iPhone on a cable shown
+# in QuickTime's movie recording window is suggested too. Other QuickTime windows (a file) are not.
+SUGGESTED_WORDS = ("iPhone", "AirPlay", "동영상 녹화", "Movie Recording")
 PERMISSION = ("Mac의 화면 기록 권한이 필요합니다. 시스템 설정 > 개인정보 보호 및 보안 > 화면 및 시스템 오디오 기록에서 "
               "서버를 실행한 앱(예: 터미널)을 켠 뒤 그 앱과 서버를 다시 시작하세요.")
 
@@ -211,8 +214,8 @@ class Manager:
                  recognize: Callable[[], Recognize] | None = None,
                  command: Callable[[Path, int, Path], list[str]] | None = None):
         self.store, self._tool, self._recognize = store, tool, recognize or self._vision
-        self._command = command or (lambda tool, window, folder: [
-            str(tool), "stream", str(window), str(folder), str(FPS), str(MAX_SECONDS), str(ivbars.REFERENCE_WIDTH)])
+        self._command = command or self._stream_command
+        self._listed: dict[int, dict] = {}  # the windows last shown to the user, by id
         self.session: Session | None = None
         self._lock = threading.Lock()
         # A capture cut off by a server restart keeps what it had read.
@@ -229,7 +232,15 @@ class Manager:
         return lambda images: ocr.recognize(images, tool)
 
     def windows(self) -> list[dict]:
-        return list_windows(self._tool())
+        windows = list_windows(self._tool())
+        self._listed = {window["id"]: window for window in windows}
+        return windows
+
+    def _stream_command(self, tool: Path, window: int, folder: Path) -> list[str]:
+        command = [str(tool), "stream", str(window), str(folder), str(FPS), str(MAX_SECONDS), str(ivbars.REFERENCE_WIDTH)]
+        if self._listed.get(window, {}).get("bundle") in FRAMELESS_BUNDLES:
+            command.append("plain")  # QuickTime: its edge is the game's, not a window frame
+        return command
 
     def start(self, window_id: int, label: str | None = None, all_shiny: bool = False) -> str:
         with self._lock:

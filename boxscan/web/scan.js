@@ -967,8 +967,8 @@ async function loadWindows() {
     liveSelect.replaceChildren(...windows.map(w => element("option", { value: w.id },
       `${w.suggested ? "★ " : ""}${w.app}${w.title && w.title !== w.app ? ` · ${w.title}` : ""} (${w.width}×${w.height})`)));
     liveStatus.textContent = windows.length
-      ? (windows[0].suggested ? "★ 표시가 iPhone 화면으로 보이는 창입니다." : "iPhone 미러링이나 AirPlay 창을 열고 새로고침하세요.")
-      : "캡처할 수 있는 창이 없습니다. iPhone 미러링이나 AirPlay 창을 열고 새로고침하세요.";
+      ? (windows[0].suggested ? "★ 표시가 iPhone 화면으로 보이는 창입니다." : "iPhone을 케이블로 연결해 QuickTime의 새로운 동영상 녹화(카메라: iPhone) 창을 열거나 iPhone 미러링 창을 열고 새로고침하세요.")
+      : "캡처할 수 있는 창이 없습니다. iPhone을 케이블로 연결해 QuickTime의 새로운 동영상 녹화(카메라: iPhone) 창을 열거나 iPhone 미러링 창을 열고 새로고침하세요.";
   } catch (error) {
     liveSelect.replaceChildren();
     liveStatus.textContent = error.message;

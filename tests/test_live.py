@@ -313,6 +313,32 @@ class WindowListTests(Fixture):
         listed = live.list_windows(tool)
         self.assertEqual([(w["id"], w["suggested"]) for w in listed], [(2, True), (1, False)])
 
+    def test_quicktime_iphone_preview_is_suggested(self):
+        """An iPhone on a cable shown in QuickTime's movie recording window (AirPlay to Mac is full screen only)."""
+        windows = [{"id": 1, "app": "QuickTime Player", "bundle": "com.apple.QuickTimePlayerX", "title": "영상.mov",
+                    "width": 800, "height": 600},
+                   {"id": 2, "app": "QuickTime Player", "bundle": "com.apple.QuickTimePlayerX", "title": "동영상 녹화",
+                    "width": 330, "height": 700},
+                   {"id": 3, "app": "QuickTime Player", "bundle": "com.apple.QuickTimePlayerX", "title": "Movie Recording",
+                    "width": 330, "height": 700}]
+        tool = self.tool(f"echo '{json.dumps({'windows': windows}, ensure_ascii=False)}'")
+        listed = live.list_windows(tool)
+        self.assertEqual({w["id"]: w["suggested"] for w in listed}, {1: False, 2: True, 3: True})
+        self.assertEqual(listed[-1]["id"], 1)
+
+    def test_quicktime_capture_keeps_the_screen_edge(self):
+        """QuickTime has no window frame: the game's coloured edge must not be trimmed as one ("plain")."""
+        windows = [{"id": 2, "app": "QuickTime Player", "bundle": "com.apple.QuickTimePlayerX", "title": "동영상 녹화",
+                    "width": 350, "height": 756},
+                   {"id": 5, "app": "iPhone 미러링", "bundle": "com.apple.ScreenContinuity", "title": "", "width": 330,
+                    "height": 700}]
+        tool = self.tool(f"echo '{json.dumps({'windows': windows}, ensure_ascii=False)}'")
+        manager = live.Manager(self.store, tool=lambda: tool)
+        manager.windows()
+        self.assertEqual(manager._stream_command(tool, 2, self.root)[-1], "plain")
+        self.assertEqual(manager._stream_command(tool, 5, self.root)[-1], str(ivbars.REFERENCE_WIDTH))
+        self.assertEqual(manager._stream_command(tool, 9, self.root)[-1], str(ivbars.REFERENCE_WIDTH))  # not listed
+
     def test_missing_permission_explains_the_setting(self):
         with self.assertRaises(live.LiveError) as raised:
             live.list_windows(self.tool('echo \'{"error": "permission"}\'; exit 2'))
