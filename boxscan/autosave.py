@@ -68,6 +68,8 @@ def raw_values(individual: dict) -> dict:
         "mega_level": plus.get("mega_level") if plus else None,
         "nickname": value("nickname"),
         "form": individual.get("form_from_types"),  # the form the type label picked (캐스퐁 태양의 모습)
+        # Shiny only from a recording the user marked as all shiny; otherwise None keeps the saved value.
+        "shiny": True if value("shiny") is True else None,
     }
 
 

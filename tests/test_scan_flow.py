@@ -191,6 +191,28 @@ class ScanFlowTests(unittest.TestCase):
         self.assertIsNone(store.get("old")["analysis_status"])
         store.set_analysis("old", "done")
         self.assertEqual(store.get("old")["analysis_status"], "done")
+        self.assertEqual(store.get("old")["options"], {})  # the options column is added to an old database
+
+    def test_upload_marked_all_shiny_keeps_the_option(self):
+        plain = self.upload("plain.mp4", b"x").json()["id"]
+        response = self.client.post("/api/scans", params={"filename": "shiny.mp4", "all_shiny": "true"}, content=b"x",
+                                    headers={"Content-Type": "application/octet-stream"})
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(self.store.get(response.json()["id"])["options"], {"all_shiny": True})
+        self.assertEqual(self.store.get(plain)["options"], {})
+        self.assertEqual(self.client.get(f"/api/scans/{response.json()['id']}").json()["options"], {"all_shiny": True})
+        # The scan page gets the candidate's shiny mark and the form its type label picked.
+        done = "11111111-2222-3333-4444-555555555555"
+        self.store.create(done, "x.mp4", status="ready", options={"all_shiny": True})
+        (self.store.root / done).mkdir()
+        individual = {"frames": [1], "start_seconds": 0, "end_seconds": 1, "cp": None, "max_hp": None, "species": None,
+                      "shiny": {"value": True, "source": "all_shiny"}, "types": {"value": "FIRE", "votes": 1},
+                      "form_from_types": "Sunny"}
+        (self.store.root / done / "analysis.json").write_text(json.dumps({
+            "individuals": [individual], "unassigned_appraisals": [], "frames": []}), encoding="utf-8")
+        self.store.set_analysis(done, "done")
+        (shown,) = self.client.get(f"/api/scans/{done}").json()["analysis"]["individuals"]
+        self.assertEqual((shown["shiny"]["value"], shown["form_from_types"]), (True, "Sunny"))
 
     @unittest.skipUnless(FFMPEG, "FFmpeg not installed")
     def test_invalid_video_marks_job_failed(self):

@@ -149,6 +149,7 @@ function candidateValues(individual) {
     mega_level: individual.moves?.mega_plus?.mega_level ?? null,
     nickname: individual.nickname?.value ?? "",
     form: individual.form_from_types ?? null,  // the form the type label picked (autosave.raw_values)
+    shiny: individual.shiny?.value === true,  // a recording marked "이 영상은 모두 이로치"
   };
 }
 
@@ -423,7 +424,7 @@ function candidateRow(individual, index) {
     cell("c2", "스페셜어택 2", moveInput("charged_2", moves.charged?.[1], "스페셜어택 2")),
     element("div", { class: "cell c-save" }, target, submit),
     element("div", { class: "cand-sub" },
-      checkbox("이로치 *", "shiny", false),
+      checkbox("이로치 *", "shiny", values.shiny),
       checkbox("반짝 ♣", "lucky", values.lucky),
       checkbox("배경 ◆", "background", values.background),
       checkbox("그림자", "shadow", values.shadow),
@@ -464,7 +465,7 @@ function candidateRow(individual, index) {
   const syncFlags = () => {
     // Updating keeps the saved shiny/lucky/background unless the user changes them.
     const entry = existing.get(target.value);
-    formNode.elements.shiny.checked = entry?.shiny === true;
+    formNode.elements.shiny.checked = entry?.shiny === true || values.shiny;
     formNode.elements.background.checked = entry?.background === true || values.background;
     formNode.elements.shadow.checked = entry?.shadow === true || values.shadow;
     formNode.elements.lucky.checked = entry?.lucky === true || values.lucky;
@@ -667,7 +668,7 @@ async function monitor(id) {
     }
     if (scan.status === "ready") {
       currentScan = scan.id;
-      status.textContent = scan.filename;
+      status.textContent = scan.filename + (scan.options?.all_shiny ? " · 모두 이로치로 읽음" : "");
       framesSection.hidden = false;
       const shown = scan.live ? scan.frames.slice(-LIVE_RECENT) : scan.frames;
       framesStatus.textContent = scan.live
@@ -716,6 +717,7 @@ form.addEventListener("submit", event => {
     analysisSection.hidden = true;
     status.textContent = "영상을 Mac에 저장하고 있습니다.";
     const params = new URLSearchParams({ filename: file.name });
+    if (document.querySelector("#upload-shiny")?.checked) params.set("all_shiny", "true");
     const scan = await jsonResponse(await fetch(`/api/scans?${params}`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
@@ -843,7 +845,8 @@ liveForm.addEventListener("submit", event => {
       const scan = await jsonResponse(await fetch("/api/live/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ window_id: Number(liveSelect.value), label }),
+        body: JSON.stringify({ window_id: Number(liveSelect.value), label,
+          all_shiny: document.querySelector("#live-shiny")?.checked === true }),
       }));
       gallery.replaceChildren();
       cards.replaceChildren();

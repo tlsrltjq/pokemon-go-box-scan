@@ -217,6 +217,18 @@ class FieldParserTests(unittest.TestCase):
         result = assemble("s", frames, [nobody], None, "x")
         self.assertEqual(result["unassigned_appraisals"][0]["evidence_mismatch"], True)
 
+    def test_recording_marked_all_shiny_makes_every_candidate_shiny(self):
+        from boxscan.analysis import assemble
+        from boxscan.autosave import raw_values
+        frames = [frame(1, "CP1000", "100 / 100 HP"), frame(2, "CP1000", "100 / 100 HP"),
+                  frame(3, "CP2000", "150 / 150 HP"), frame(4, "CP2000", "150 / 150 HP")]
+        marked = assemble("s", frames, [], None, "x", all_shiny=True)["individuals"]
+        self.assertEqual([i["shiny"] for i in marked], [{"value": True, "source": "all_shiny"}] * 2)
+        self.assertIs(raw_values(marked[0])["shiny"], True)
+        (plain, _) = assemble("s", frames, [], None, "x")["individuals"]
+        self.assertNotIn("shiny", plain)
+        self.assertIsNone(raw_values(plain)["shiny"])  # not sent: an update keeps the saved value
+
     def test_dense_reader_failure_keeps_the_candidate_and_leaves_no_files(self):
         from boxscan.analysis import RECOVER_DIR, dense_reader
         with TemporaryDirectory() as folder:

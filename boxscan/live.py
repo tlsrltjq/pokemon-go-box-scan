@@ -175,8 +175,9 @@ class Session:
         analysis.write_result(self.folder, {"recognizer": recognizer, "fps": self.fps, "windows": windows},
                               analysis.LIVE_FILE)
         if self.frames:
+            job = self.store.get(self.scan_id) or {"options": {}}
             result = analysis.assemble(self.scan_id, copy.deepcopy(self.frames), copy.deepcopy(windows),
-                                       self._data, recognizer)
+                                       self._data, recognizer, all_shiny=job["options"].get("all_shiny") is True)
             analysis.write_result(self.folder, result)
             self.current = progress(result["individuals"])
 
@@ -223,7 +224,7 @@ class Manager:
     def windows(self) -> list[dict]:
         return list_windows(self._tool())
 
-    def start(self, window_id: int, label: str | None = None) -> str:
+    def start(self, window_id: int, label: str | None = None, all_shiny: bool = False) -> str:
         with self._lock:
             if self.session and not self.session.finished.is_set():
                 raise LiveError("이미 실시간 캡처 중입니다. 먼저 중지하세요.")
@@ -233,7 +234,7 @@ class Manager:
             folder = self.store.root / scan_id
             folder.mkdir()
             name = f"실시간 캡처 {datetime.now().strftime('%Y-%m-%d %H:%M')}" + (f" · {label}" if label else "")
-            self.store.create(scan_id, name, status="ready")
+            self.store.create(scan_id, name, status="ready", options={"all_shiny": True} if all_shiny else None)
             self.store.set_analysis(scan_id, "live")
             self.session = Session(self.store, scan_id, self._command(tool, window_id, folder), recognize)
             self.session.start()

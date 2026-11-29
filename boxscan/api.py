@@ -391,7 +391,8 @@ def create_app(
         return {"status": "ok"}
 
     @app.post("/api/scans", status_code=202)
-    async def upload(request: Request, filename: str):
+    async def upload(request: Request, filename: str, all_shiny: bool = False):
+        # all_shiny: the recording was made with the box searched for 이로치, so every Pokémon in it is shiny.
         if (
             not filename or len(filename) > 255
             or any(ord(char) < 32 for char in filename)
@@ -415,7 +416,7 @@ def create_app(
                     output.write(chunk)
             if not size:
                 raise HTTPException(422, "빈 파일입니다.")
-            store.create(scan_id, filename)
+            store.create(scan_id, filename, options={"all_shiny": True} if all_shiny else None)
         except BaseException:
             source.unlink(missing_ok=True)
             folder.rmdir()
@@ -442,7 +443,7 @@ def create_app(
         label = payload.get("label")
         label = label.strip()[:40] or None if isinstance(label, str) else None
         try:
-            return {"id": capture.start(window, label)}
+            return {"id": capture.start(window, label, payload.get("all_shiny") is True)}
         except live.LiveError as error:
             raise HTTPException(409, str(error)) from None
 
@@ -911,6 +912,9 @@ def _analysis(folder: Path, scan_id: str, status: str | None, error: str | None)
             "code": individual.get("code"),
             "nickname": individual.get("nickname"),
             "resources": individual.get("resources"),
+            "shiny": individual.get("shiny"),  # set when the recording was marked all shiny
+            "types": individual.get("types"),
+            "form_from_types": individual.get("form_from_types"),
         })
     summary["unassigned"] = len(result.get("unassigned_appraisals", []))
     summary["recognizer"] = result.get("recognizer")

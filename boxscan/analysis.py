@@ -51,7 +51,8 @@ def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None =
                 window["evidence"] = _save_evidence(ffmpeg, folder, window["evidence_seconds"], number)
         read_evidence(folder, windows, tool)
         recover = dense_reader(ffmpeg, folder, tool)
-    result = assemble(scan_id, frames, windows, _reference(store.root), iv, recover)
+    result = assemble(scan_id, frames, windows, _reference(store.root), iv, recover,
+                      all_shiny=job["options"].get("all_shiny") is True)
     write_result(folder, result)
     return result
 
@@ -115,9 +116,10 @@ def frame_entry(path: Path, item: dict) -> dict:
 
 
 def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: reference.Reference | None,
-             iv_recognizer: str, recover: Recover | None = None) -> dict:
+             iv_recognizer: str, recover: Recover | None = None, all_shiny: bool = False) -> dict:
     """Group frames into individuals, attach appraisal windows, and resolve species and level.
-    With `recover`, moves missing from the one-per-second frames are read again from the video."""
+    With `recover`, moves missing from the one-per-second frames are read again from the video.
+    With `all_shiny` (the user filmed the box searched for 이로치), every candidate is shiny."""
     # Drop stretches without a Pokémon of their own: transitions, other screens, and the box list,
     # whose grid shows many CPs but no HP or species. A detail screen always shows the max HP.
     individuals = [group for group in group_frames(frames) if group["max_hp"] or group["species"]]
@@ -134,6 +136,8 @@ def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: refere
             target.setdefault("appraisals", []).append(window)
     for individual in individuals:
         apply_reference(individual, data)
+        if all_shiny:
+            individual["shiny"] = {"value": True, "source": "all_shiny"}
     return {
         "scan_id": scan_id,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),

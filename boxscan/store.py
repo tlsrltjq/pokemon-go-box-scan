@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -37,18 +38,19 @@ class JobStore:
         """)
         # Added after the first release; existing local databases gain the columns here.
         columns = {row[1] for row in db.execute("PRAGMA table_info(scans)")}
-        for column in ("analysis_status", "analysis_error"):
+        for column in ("analysis_status", "analysis_error", "options"):
             if column not in columns:
                 db.execute(f"ALTER TABLE scans ADD COLUMN {column} TEXT")
 
-    def create(self, scan_id: str, filename: str, status: str = "queued") -> None:
-        """A live capture starts as ready: it has no video for the worker to extract."""
+    def create(self, scan_id: str, filename: str, status: str = "queued", options: dict | None = None) -> None:
+        """A live capture starts as ready: it has no video for the worker to extract. Options are what
+        the user said about the whole recording ({"all_shiny": true}: filmed with the 이로치 search)."""
         if status not in ("queued", "ready"):
             raise ValueError(status)
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute(
-                "INSERT INTO scans (id, filename, status) VALUES (?, ?, ?)",
-                (scan_id, filename, status),
+                "INSERT INTO scans (id, filename, status, options) VALUES (?, ?, ?, ?)",
+                (scan_id, filename, status, json.dumps(options) if options else None),
             )
 
     def with_analysis(self, status: str) -> list[str]:
@@ -60,7 +62,7 @@ class JobStore:
         with closing(sqlite3.connect(self.database)) as db:
             db.row_factory = sqlite3.Row
             row = db.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
-            return dict(row) if row else None
+            return _with_options(dict(row)) if row else None
 
     def claim(self) -> str | None:
         # The selection and the status change must happen in one write transaction.
@@ -95,7 +97,7 @@ class JobStore:
     def all(self) -> list[dict]:
         with closing(sqlite3.connect(self.database)) as db:
             db.row_factory = sqlite3.Row
-            return [dict(row) for row in db.execute("SELECT * FROM scans ORDER BY rowid")]
+            return [_with_options(dict(row)) for row in db.execute("SELECT * FROM scans ORDER BY rowid")]
 
     def delete(self, scan_id: str) -> None:
         with closing(sqlite3.connect(self.database)) as db, db:
@@ -103,3 +105,12 @@ class JobStore:
 
     def frames(self, scan_id: str) -> list[Path]:
         return sorted((self.root / scan_id).glob("frame-*.jpg"))
+
+
+def _with_options(job: dict) -> dict:
+    try:
+        options = json.loads(job.get("options") or "{}")
+    except ValueError:
+        options = {}
+    job["options"] = options if isinstance(options, dict) else {}
+    return job
