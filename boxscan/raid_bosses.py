@@ -1,7 +1,7 @@
 """Current raid and max battle bosses, mapped to the reference data, with cached recommendations.
 
 The list is downloaded only when the user asks for it (`python -m boxscan raids update` or the
-refresh button on the 현재 레이드 page). Nothing about the user or the box is sent: the request is
+refresh button on the 레이드 추천 and 이벤트 pages). Nothing about the user or the box is sent: the request is
 a plain GET of a public JSON file. Each download is kept under `data/raid-bosses/` in a folder
 named after its UTC time and source, with the raw files, their URL, SHA-256 and fetch time. The
 previous list stays current if a download or validation fails.
@@ -21,9 +21,10 @@ import json
 import re
 import shutil
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 
+from . import events
 from . import level as level_rules
 from . import max_battle, raid
 from .forms import display_name
@@ -323,6 +324,101 @@ def mapped(reference: Reference, listing: dict) -> dict:
     }
 
 
+# ---------------------------------------------------------------- the list against the event calendar
+
+def _group(tier: str | None, temp: str | None, shadow: bool) -> str | None:
+    """The kind of raid a calendar rotation announces: 5-star, mega or shadow 5-star. The calendar
+    does not list 1- and 3-star bosses, so those are never compared."""
+    if shadow:
+        return "shadow" if tier in (None, "5") else None
+    if temp or tier in ("mega", "mega_legendary"):
+        return "mega"
+    return "5" if tier in (None, "5") else None
+
+
+def _key(boss: dict) -> tuple:
+    return boss["species"], boss.get("temp"), bool(boss.get("shadow"))
+
+
+def _local(value: str, tz: tzinfo | None) -> datetime:
+    """A naive local time from a stored ISO time, like the calendar's own times."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(tz).replace(tzinfo=None)
+
+
+def _minutes(value: datetime | None) -> str | None:
+    return value.isoformat(timespec="minutes") if value else None
+
+
+def calendar_check(listing: dict, calendar: dict | None, reference: Reference | None,
+                   now: datetime | None = None, tz: tzinfo | None = None) -> dict | None:
+    """Compare the saved boss list (mapped()) with the saved event calendar (events.current()), in
+    this computer's local time. Nothing is downloaded: both are the copies the user last fetched.
+
+    - started_after_fetch: raid rotations on now that started after the list was fetched.
+    - missing: bosses of raid rotations on now that the list does not have.
+    - not_in_calendar: 5-star, mega and shadow 5-star bosses of the list that no rotation on now
+      names, while the calendar has a rotation of that kind on now; with the ended rotation that
+      named them when there is one.
+    - unmapped: calendar bosses whose name could not be mapped, so they were not compared.
+    Bosses are matched by Korean species, mega state and shadow; forms are not compared."""
+    if not listing.get("version") or calendar is None:
+        return None
+    now = now or datetime.now(tz).replace(tzinfo=None)
+    fetched = _local(listing["fetched_at"], tz)
+    english = events._names(reference)
+    rotations = [e for e in calendar["events"] if e["type"] == "raid-battles"]
+
+    def live(event):
+        return (event["start"] is None or event["start"] <= now) and (event["end"] is None or event["end"] > now)
+
+    listed = {_key(b) for b in listing["raids"] if b["status"] == "ok"}
+    started, missing, unmapped = [], [], []
+    live_keys, live_groups = set(), set()
+    for event in sorted((e for e in rotations if live(e)), key=lambda e: (e["start"] or now, e["name"])):
+        bosses = events.raid_bosses(event, reference, english)
+        names = []
+        for boss in bosses:
+            if not boss["mapped"]:
+                if boss["name"] not in unmapped:
+                    unmapped.append(boss["name"])
+                continue
+            key = _key(boss)
+            live_keys.add(key)
+            live_groups.add(_group(None, boss["temp"], boss["shadow"]))
+            if boss["name"] not in names:
+                names.append(boss["name"])
+            if key not in listed and all(m["name"] != boss["name"] for m in missing):
+                missing.append({"name": boss["name"], "dex": boss["dex"], "temp": boss["temp"], "event": event["name"],
+                                "start": _minutes(event["start"]), "end": _minutes(event["end"])})
+        if event["start"] is not None and event["start"] > fetched:
+            started.append({"name": event["name"], "bosses": names or [b["name"] for b in bosses],
+                            "start": _minutes(event["start"]), "end": _minutes(event["end"])})
+
+    ended = sorted((e for e in rotations if e["end"] is not None and e["end"] <= now), key=lambda e: e["end"],
+                   reverse=True)
+    ended_keys = [(e, {_key(b) for b in events.raid_bosses(e, reference, english) if b["mapped"]}) for e in ended]
+    extra = []
+    for boss in listing["raids"]:
+        if boss["status"] != "ok" or _group(boss["tier"], boss["temp"], boss["shadow"]) not in live_groups:
+            continue
+        if _key(boss) in live_keys or any(item["label"] == boss["label"] for item in extra):
+            continue
+        last = next((e for e, keys in ended_keys if _key(boss) in keys), None)
+        extra.append({"label": boss["label"], "index": boss["index"],
+                      "ended": {"name": last["name"], "end": _minutes(last["end"])} if last else None})
+
+    manifest = calendar["manifest"]
+    return {
+        "now": _minutes(now), "list_fetched_at": _minutes(fetched),
+        "calendar_version": manifest.get("version"), "calendar_fetched_at": _minutes(_local(manifest["fetched_at"], tz)),
+        "live_rotations": sum(1 for e in rotations if live(e)),
+        "started_after_fetch": started, "missing": missing, "not_in_calendar": extra, "unmapped": unmapped,
+    }
+
+
 # ---------------------------------------------------------------- recommendations with a cache
 
 def box_fingerprint(entries: list[dict]) -> str:
@@ -397,7 +493,7 @@ def _prune_cache(cache: Path) -> None:
 
 
 def summary(kind: str, report: dict) -> dict:
-    """What the 현재 레이드 page shows: the party, the expected damage and the versions."""
+    """What the current bosses on the 레이드 추천 page show: the party, the expected damage and the versions."""
     members = []
     for member in report["party"]:
         item = {k: member.get(k) for k in ("order", "name", "code", "level", "iv", "shadow", "fast", "charged",

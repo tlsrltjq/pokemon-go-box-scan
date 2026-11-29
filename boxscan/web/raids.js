@@ -1,5 +1,8 @@
+// 레이드 추천 page, top part: the current raid and max battle bosses with a party for each.
+// Scoped so its names do not clash with raid.js, which runs on the same page.
+(() => {
 const form = document.querySelector("#raids-form");
-const status = document.querySelector("#status");
+const status = document.querySelector("#raids-status");
 const groups = document.querySelector("#groups");
 const refreshButton = document.querySelector("#refresh");
 let listing = null;
@@ -35,10 +38,10 @@ function showSource() {
     source.textContent = "저장된 보스 목록이 없습니다. 아래 갱신 버튼으로 오늘 목록을 받으세요.";
     return;
   }
-  const when = new Date(listing.fetched_at).toLocaleString("ko-KR");
+  const fetched = new Date(listing.fetched_at).toLocaleString("ko-KR");
   source.replaceChildren(
     "출처 ", element("a", { href: listing.source_home, target: "_blank", rel: "noopener" }, listing.source),
-    ` (레이드: LeekDuck 정리, 맥스배틀: Snacknap 정리) · 받은 시각 ${when} (${ago(listing.fetched_at)})` +
+    ` (레이드: LeekDuck 정리, 맥스배틀: Snacknap 정리) · 받은 시각 ${fetched} (이 기기 시각, ${ago(listing.fetched_at)})` +
     ` · 레이드 ${listing.raids.length}개 · 맥스배틀 ${listing.max_battles.length}개` +
     (listing.failed ? ` · 매핑 실패 ${listing.failed}개` : ""));
   for (const [name, error] of Object.entries(listing.errors || {})) {
@@ -47,6 +50,10 @@ function showSource() {
   if ((Date.now() - new Date(listing.fetched_at).getTime()) / 3_600_000 >= 24) {
     source.append(element("br"), element("span", { class: "warn-text" }, "하루 넘게 지난 목록입니다. 레이드가 바뀌었을 수 있으니 갱신하세요."));
   }
+}
+
+function showCalendarCheck() {
+  renderListCheck(document.querySelector("#list-check"), listing?.calendar_check);
 }
 
 function detailHref(boss) {
@@ -61,11 +68,22 @@ function detailHref(boss) {
   return `/raid?${params}`;
 }
 
+// On the 레이드 추천 page the boss opens in the form below without reloading the page.
+function openInForm(link, href) {
+  link.addEventListener("click", event => {
+    const url = new URL(href(), location.href);
+    if (typeof openRaidBoss !== "function" || url.pathname !== location.pathname) return;
+    event.preventDefault();
+    openRaidBoss(url.searchParams);
+  });
+  return link;
+}
+
 function detailLink(boss) {
   if (boss.kind !== "raid") return element("a", { href: "/max" }, "맥스배틀 추천에서 자세히");
-  const link = element("a", { href: detailHref(boss) }, "레이드 추천에서 자세히");
+  const link = element("a", { href: detailHref(boss) }, "아래 직접 계산에서 자세히");
   link.addEventListener("click", () => { link.href = detailHref(boss); });  // the options may have changed
-  return link;
+  return openInForm(link, () => detailHref(boss));
 }
 
 function bossCard(boss) {
@@ -124,7 +142,7 @@ function renderQuick() {
   renderNext();
 }
 
-// Bosses of raid events that start later, with a link that prefills the raid planner.
+// Bosses of raid events that start later, with a link that fills the raid form below.
 function renderNext() {
   const holder = document.querySelector("#quick-next");
   if (typeof calendar === "undefined" || !calendar?.events) { holder.replaceChildren(); return; }
@@ -139,9 +157,10 @@ function renderNext() {
       if (boss.temp) params.set("temp", boss.temp);
       if (boss.shadow) params.set("shadow", "1");
       const start = parseLocal(event.start);
-      return element("a", { class: "next-card", href: `/raid?${params}` },
+      return openInForm(element("a", { class: "next-card", href: `/raid?${params}` },
         avatar({ ...boss, name: boss.species }, "md"),
-        element("span", {}, element("strong", {}, boss.name), element("span", {}, `${shortDate(start)} ${clock(start)}부터`)));
+        element("span", {}, element("strong", {}, boss.name), element("span", {}, `${shortDate(start)} ${clock(start)}부터`))),
+        () => `/raid?${params}`);
     })));
 }
 
@@ -239,6 +258,7 @@ async function load(url, init) {
   listing = await jsonResponse(await fetch(url, init));
   results.clear();
   showSource();
+  showCalendarCheck();
   showGroups();
   renderQuick();
   markBossSchedules([...listing.raids, ...listing.max_battles]);
@@ -276,4 +296,5 @@ spriteDownloader(document.querySelector("#sprite-tools"));
   } catch (error) {
     status.textContent = error.message;
   }
+})();
 })();

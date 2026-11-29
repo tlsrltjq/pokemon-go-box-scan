@@ -205,6 +205,6 @@ def markdown(entries: list[dict], reference: Reference | None, candies: dict | N
     if raids:
         lines += [*_battles(raids), ""]
     elif raids is not None:
-        lines += ["## 현재 레이드·맥스배틀 추천", "", "저장된 현재 보스 목록이 없습니다. 앱의 `현재 레이드`에서 목록을 갱신하면 함께 들어갑니다.", ""]
+        lines += ["## 현재 레이드·맥스배틀 추천", "", "저장된 현재 보스 목록이 없습니다. 앱의 `레이드 추천`에서 보스 목록을 갱신하면 함께 들어갑니다.", ""]
     lines += ["## 계산 기준", "", *(f"- {text}" for text in ASSUMPTIONS), "", QUESTIONS, ""]
     return "\n".join(lines)

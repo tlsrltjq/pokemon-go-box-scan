@@ -81,6 +81,15 @@ class EventTests(unittest.TestCase):
         self.assertEqual(events.pokemon("Mega Wave Y", reference())["name"], "메가물몬Y")
         self.assertEqual(events.pokemon("Primal Leaf", reference())["name"], "원시풀몬")
 
+    def test_shadow_raid_rotation_marks_its_bosses_shadow(self):
+        rotation = {"eventID": "s", "name": "Shadow Wave in Shadow Raids", "eventType": "raid-battles",
+                    "start": "2026-11-16T06:00:00.000", "end": "2026-12-01T22:00:00.000",
+                    "extraData": {"raidbattles": {"bosses": [{"name": "Wave (Incarnate)"}, {"name": "Unknownmon"}]}}}
+        listing = {"manifest": {"version": "v", "source": "ScrapedDuck", "source_home": "h", "fetched_at": "t"},
+                   "events": events.parse(json.dumps([rotation]).encode())}
+        bosses = events.view(listing, reference(), now=NOW)["events"][0]["bosses"]
+        self.assertEqual([(b["name"], b["shadow"]) for b in bosses], [("그림자 물몬", True), ("Unknownmon", True)])
+
     def test_update_keeps_the_previous_calendar_when_a_download_fails(self):
         with TemporaryDirectory() as temporary:
             data_dir = Path(temporary)

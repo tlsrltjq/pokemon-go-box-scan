@@ -496,9 +496,12 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 .auto-save { border-left-color: var(--ink); }
 .live-progress.done { border-color: var(--done-text); }
 
-/* ---------------------------------------------------------------- quick party list (top of 레이드·이벤트) */
+/* ---------------------------------------------------------------- quick party list (top of 레이드 추천) */
 .quick { margin-top: .4rem; }
 .quick .row-head h2 { margin: 0; font-size: 1.2rem; }
+.section-title { margin: 1.6rem 0 .6rem; }
+.list-check { margin: .5rem 0 .7rem; padding: .6rem .8rem; border-radius: .6rem; background: var(--warn-soft); font-size: .9rem; }
+.list-check p { margin: .2rem 0; }
 .quick-list { display: grid; gap: .45rem; }
 .quick-row { display: grid; grid-template-columns: auto minmax(9rem, 14rem) 10rem 1fr; align-items: center; gap: .8rem; padding: .55rem .8rem;
   background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--t); border-radius: 12px; color: var(--text); text-decoration: none; }
@@ -587,7 +590,7 @@ dd strong { font-size: 1.35rem; letter-spacing: -.01em; }
 #scenarios { background: transparent; }
 .compare th, .compare td, #scenarios th, #scenarios td { border-bottom: 1px solid var(--line); }
 
-/* 레이드·이벤트: bosses as an open list. */
+/* 레이드 추천, current bosses: bosses as an open list. */
 .boss-card { padding-top: 1rem; border-top: 1px solid var(--line); overflow: visible; }
 .boss-head { background: none; border: 0; margin: 0 0 .5rem; padding: 0; }
 .boss-card > header.boss-head { padding: 0; }

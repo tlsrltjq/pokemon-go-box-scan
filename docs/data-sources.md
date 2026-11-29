@@ -7,9 +7,9 @@
 | 자료 | 받는 곳 | 받는 때 | 저장 위치 | Git에 넣는가 |
 | --- | --- | --- | --- | --- |
 | 기준 데이터(종족값·CP 배율·기술·한국어 이름) | alexelgt/game_masters, PoGo API, PokeAPI | `reference update` 명령 | `data/reference/<버전>/` | 아니요 |
-| 현재 레이드·맥스배틀 보스 | pokemon-go-api | `레이드·이벤트`의 `보스 목록·이벤트 갱신`, 또는 `raids update` | `data/raid-bosses/<UTC 시각>-pokemon-go-api/` | 아니요 |
+| 현재 레이드·맥스배틀 보스 | pokemon-go-api | `레이드 추천`의 `보스 목록·이벤트 갱신`(또는 `이벤트`의 `이벤트·보스 목록 갱신`), 또는 `raids update` | `data/raid-bosses/<UTC 시각>-pokemon-go-api/` | 아니요 |
 | 이벤트 달력 | ScrapedDuck(LeekDuck 정리) | 위와 같은 버튼·명령(보스 목록과 함께) | `data/events/<UTC 시각>/` | 아니요 |
-| 포켓몬 이미지 | Pokémon Showdown 픽셀 스프라이트 | `내 박스`나 `레이드·이벤트`의 `포켓몬 이미지 받기` | `data/sprites/` | 아니요(개인 사용만) |
+| 포켓몬 이미지 | Pokémon Showdown 픽셀 스프라이트 | `내 박스`·`레이드 추천`·`이벤트`의 `포켓몬 이미지 받기` | `data/sprites/` | 아니요(개인 사용만) |
 
 인터넷 접속은 위 네 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/reference.py`, `boxscan/raid_bosses.py`, `boxscan/events.py`, `boxscan/sprites.py`의 `urlopen` 호출 네 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
 
@@ -25,7 +25,7 @@ uv run --locked python -m boxscan raids update       # 보스 목록과 이벤�
 uv run --locked python -m boxscan serve
 ```
 
-포켓몬 이미지는 명령이 없고 화면에서 받습니다. 박스를 저장하고 보스 목록을 받은 뒤 `내 박스`나 `레이드·이벤트`에서 `포켓몬 이미지 받기`를 누릅니다. 박스에 있는 포켓몬과 보스 목록·이벤트 달력의 보스만 받으므로, 박스가 늘면 다시 누르면 됩니다(이미 받은 파일은 다시 받지 않습니다).
+포켓몬 이미지는 명령이 없고 화면에서 받습니다. 박스를 저장하고 보스 목록을 받은 뒤 `내 박스`·`레이드 추천`·`이벤트`에서 `포켓몬 이미지 받기`를 누릅니다. 박스에 있는 포켓몬과 보스 목록·이벤트 달력의 보스만 받으므로, 박스가 늘면 다시 누르면 됩니다(이미 받은 파일은 다시 받지 않습니다).
 
 설치 단계의 `brew install`, `git clone`, `uv sync`는 Homebrew·GitHub·PyPI에서 도구와 패키지를 받습니다. 앱이 실행 중에 접속하는 곳은 아닙니다.
 
@@ -54,7 +54,7 @@ uv run --locked python -m boxscan serve
 | `maxbattles.json` | https://pokemon-go-api.github.io/pokemon-go-api/api/maxbattles.json |
 
 - 출처: [pokemon-go-api](https://github.com/pokemon-go-api/pokemon-go-api). LeekDuck 레이드 보스 페이지와 Snacknap 맥스배틀 목록을 다시 정리한 자료이며, 하루 약 8번 갱신됩니다.
-- 최근 20개 버전을 남기고, 실패하면 이전 목록을 씁니다. 다른 공급원과의 비교는 README의 `레이드·이벤트`에 있습니다.
+- 최근 20개 버전을 남기고, 실패하면 이전 목록을 씁니다. 다른 공급원과의 비교는 README의 `지금 열린 레이드`에 있습니다.
 - 재배포·상업 이용 조건은 확인하지 않았습니다.
 
 ### 이벤트 달력
@@ -65,6 +65,7 @@ uv run --locked python -m boxscan serve
 
 - 출처: [ScrapedDuck](https://github.com/bigfoott/ScrapedDuck). LeekDuck 이벤트 목록을 LeekDuck의 허락을 받아 정리한 자료입니다.
 - 이용 조건: ScrapedDuck·LeekDuck 출처 표시, 유료화·광고 수익 금지. 화면 아래에 출처를 표시합니다. 개인 사용에는 문제가 없지만 유료 앱에는 쓸 수 없습니다.
+- `레이드 추천`과 `이벤트` 화면은 저장된 달력과 저장된 보스 목록을 현지 시각으로 맞춰 보고 어긋나면 알립니다. 이때도 내려받지 않습니다(README `목록과 달력 맞춰 보기`).
 - 최근 10개 버전을 남기고, 실패하면 이전 달력을 씁니다. 달력 항목을 누르면 LeekDuck 안내 페이지가 브라우저 새 탭으로 열립니다(사용자가 누를 때만).
 
 ### 포켓몬 이미지

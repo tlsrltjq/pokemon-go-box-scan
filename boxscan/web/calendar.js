@@ -1,5 +1,6 @@
-// Event calendar on the 레이드·이벤트 page: live events as swipeable cards with how much time is
-// left, a strip of the next 14 days, and the chosen day's timeline.
+// Event calendar on the 이벤트 page: live events as swipeable cards with how much time is left, a
+// strip of the next 14 days, and the chosen day's timeline. The 레이드 추천 page loads it too, for
+// each boss's schedule, the next raids and the boss list check, without the calendar card.
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const CALENDAR_DAYS = 14;
 const LONG_MS = 26 * 3_600_000;
@@ -99,14 +100,56 @@ function timelineRow(event) {
         element("span", { class: "live-name" }, event.name + (event.spotlight?.bonus ? ` · ${event.spotlight.bonus}` : "")))));
 }
 
+// The saved list against the saved calendar (both as last fetched), in this device's local time.
+function atLocal(text) {
+  const date = parseLocal(text);
+  return date ? `${shortDate(date)} ${clock(date)}` : "";
+}
+
+function renderListCheck(box, check) {
+  if (!box) return;
+  if (!check) { box.hidden = true; box.replaceChildren(); return; }
+  const lines = [];
+  for (const event of check.started_after_fetch) {
+    lines.push(element("p", { class: "warn-text" }, `목록을 받은 ${atLocal(check.list_fetched_at)} 뒤에 시작한 레이드 일정이 있습니다: ` +
+      `${event.bosses.join(", ") || event.name} (${atLocal(event.start)} 시작). 갱신 버튼으로 목록을 다시 받으세요.`));
+  }
+  if (check.missing.length) {
+    lines.push(element("p", { class: "warn-text" }, "달력에서 지금 진행 중인 레이드 보스가 목록에 없습니다: " +
+      check.missing.map(m => `${m.name} (${atLocal(m.end)}까지)`).join(", ") +
+      ". 갱신해도 없으면 출처 목록에 아직 반영되지 않았거나 두 출처가 다른 것입니다."));
+  }
+  if (check.not_in_calendar.length) {
+    const ended = check.not_in_calendar.filter(b => b.ended);
+    const other = check.not_in_calendar.filter(b => !b.ended);
+    if (ended.length) {
+      lines.push(element("p", { class: "warn-text" }, "달력상 끝난 일정의 보스가 목록에 남아 있습니다: " +
+        ended.map(b => `${b.label} (${atLocal(b.ended.end)} 종료)`).join(", ") + "."));
+    }
+    if (other.length) {
+      lines.push(element("p", { class: "muted" }, "달력의 진행 중 레이드 일정에 없는 목록 보스: " +
+        other.map(b => b.label).join(", ") + ". 달력에 따로 실리지 않은 보스이거나 바뀐 보스일 수 있습니다."));
+    }
+  }
+  if (check.unmapped.length) {
+    lines.push(element("p", { class: "muted" }, `이름을 바꾸지 못해 비교하지 못한 달력 보스: ${check.unmapped.join(", ")}`));
+  }
+  if (!lines.length) { box.hidden = true; box.replaceChildren(); return; }
+  lines.push(element("p", { class: "muted" }, `이 기기 시각 ${atLocal(check.now)} 기준 · 보스 목록 ${atLocal(check.list_fetched_at)} 받음` +
+    ` · 이벤트 달력 ${atLocal(check.calendar_fetched_at)} 받음 · 종과 메가·그림자 여부로 비교합니다 (모습은 비교하지 않음)`));
+  box.replaceChildren(...lines);
+  box.hidden = false;
+}
+
 function showCalendar() {
   const source = document.querySelector("#calendar-source");
   const nowBox = document.querySelector("#calendar-now");
   const strip = document.querySelector("#calendar-strip");
   const dayBox = document.querySelector("#calendar-day");
   const later = document.querySelector("#calendar-later");
+  if (!nowBox) return;  // a page without the calendar card
   if (!calendar?.version) {
-    source.textContent = "저장된 이벤트 달력이 없습니다. 위의 갱신 버튼을 누르면 보스 목록과 함께 받습니다.";
+    source.textContent = "저장된 이벤트 달력이 없습니다. 아래 갱신 버튼을 누르면 보스 목록과 함께 받습니다.";
     [nowBox, strip, dayBox, later].forEach(node => node.replaceChildren());
     return;
   }
@@ -175,7 +218,8 @@ async function loadCalendar() {
     calendar = await jsonResponse(await fetch("/api/events"));
   } catch (error) {
     calendar = null;
-    document.querySelector("#calendar-source").textContent = error.message;
+    const source = document.querySelector("#calendar-source");
+    if (source) source.textContent = error.message;
     return;
   }
   showCalendar();

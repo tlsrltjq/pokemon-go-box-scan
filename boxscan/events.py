@@ -1,6 +1,6 @@
 """Pokémon GO event calendar: events, raid hours, spotlight hours, community days, raid rotations.
 
-Downloaded only when the user asks (the refresh button on the 현재 레이드 page or
+Downloaded only when the user asks (the refresh button on the 이벤트 or 레이드 추천 page or
 `python -m boxscan raids update`), like the boss list: a plain GET of a public JSON file, kept under
 `data/events/` in a folder named after its UTC time with the URL, SHA-256 and fetch time. A failed
 download or validation keeps the previous calendar.
@@ -175,6 +175,30 @@ def pokemon(name: str, reference: Reference | None, english: dict[str, int] | No
             "shadow": shadow, "mapped": True}
 
 
+def shadow_event(event: dict) -> bool:
+    """A shadow raid rotation ("Shadow Dialga in Shadow Raids"): its bosses are published without the
+    "Shadow" word, so the event name says they are shadow bosses."""
+    return bool(re.search(r"\bShadow Raids?\b", event["name"])) or event["name"].startswith("Shadow ")
+
+
+def raid_bosses(event: dict, reference: Reference | None, english: dict[str, int] | None = None) -> list[dict]:
+    """The raid bosses an event lists, mapped like pokemon(), shadow when the event is a shadow raid."""
+    english = _names(reference) if english is None else english
+    raid = event["extra"].get("raidbattles") or {}
+    shadow = shadow_event(event)
+    bosses = []
+    for item in raid.get("bosses") or []:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        boss = pokemon(str(item["name"]), reference, english) | {"shiny": item.get("canBeShiny") is True}
+        if shadow and not boss["shadow"]:
+            boss["shadow"] = True
+            if boss["mapped"]:
+                boss["name"] = f"그림자 {boss['name']}"
+        bosses.append(boss)
+    return bosses
+
+
 def view(listing: dict | None, reference: Reference | None, now: datetime | None = None,
          keep_past_days: int = 1) -> dict:
     """The calendar for the page: events that are on now or still to come (and the last day's),
@@ -191,7 +215,6 @@ def view(listing: dict | None, reference: Reference | None, now: datetime | None
         status = ("ended" if end is not None and end <= now
                   else "live" if start is None or start <= now else "upcoming")
         extra = event["extra"]
-        raid = extra.get("raidbattles") or {}
         spotlight = extra.get("spotlight") or {}
         community = extra.get("communityday") or {}
         item = {
@@ -200,8 +223,7 @@ def view(listing: dict | None, reference: Reference | None, now: datetime | None
             "raid": event["type"] in RAID_TYPES, "link": event["link"], "status": status,
             "start": start.isoformat(timespec="minutes") if start else None,
             "end": end.isoformat(timespec="minutes") if end else None,
-            "bosses": [pokemon(str(b.get("name", "")), reference, english) | {"shiny": b.get("canBeShiny") is True}
-                       for b in raid.get("bosses") or [] if isinstance(b, dict) and b.get("name")],
+            "bosses": raid_bosses(event, reference, english),
             "spotlight": ({**pokemon(str(spotlight["name"]), reference, english), "bonus": spotlight.get("bonus")}
                           if spotlight.get("name") else None),
             "spawns": [pokemon(str(s.get("name", "")), reference, english)["name"]

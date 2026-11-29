@@ -215,9 +215,9 @@ form.addEventListener("submit", async event => {
   }
 });
 
-// Opened from 현재 레이드 with the boss filled in: /raid?species=…&tier=…&form=…&temp=…&shadow=1
-async function prefill() {
-  const params = new URLSearchParams(location.search);
+// Opened with the boss filled in (/raid?species=…&tier=…&form=…&temp=…&shadow=1), or from the
+// current boss list above the form through openRaidBoss.
+async function prefill(params = new URLSearchParams(location.search)) {
   if (!params.get("species")) return;
   form.elements.species.value = params.get("species");
   if (params.get("tier") && tierDefaults[params.get("tier")]) {
@@ -235,4 +235,15 @@ async function prefill() {
   form.requestSubmit();
 }
 
-loadOptions().then(prefill).catch(error => { status.textContent = error.message; });
+const optionsReady = loadOptions();
+
+function openRaidBoss(params) {
+  history.replaceState(null, "", `/raid?${params}`);
+  document.querySelector("#manual").scrollIntoView({ behavior: "smooth", block: "start" });
+  optionsReady.then(() => prefill(params)).catch(error => { status.textContent = error.message; });
+}
+
+optionsReady.then(() => {
+  if (new URLSearchParams(location.search).get("species")) document.querySelector("#manual").scrollIntoView({ block: "start" });
+  return prefill();
+}).catch(error => { status.textContent = error.message; });

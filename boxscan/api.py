@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
@@ -123,9 +123,14 @@ def create_app(
     def max_page():
         return FileResponse(WEB / "max.html")
 
+    @app.get("/events")
+    def events_page():
+        return FileResponse(WEB / "events.html")
+
     @app.get("/raids")
     def raids_page():
-        return FileResponse(WEB / "raids.html")
+        # The former 레이드·이벤트 page: its raid part is now on 레이드 추천, its calendar on 이벤트.
+        return RedirectResponse("/raid", status_code=307)
 
     def load_reference():
         try:
@@ -221,9 +226,19 @@ def create_app(
             return {"version": None, "raids": [], "max_battles": [], "failed": 0, "errors": {}}
         return raid_bosses.mapped(data, listing)
 
+    def with_calendar_check(listing: dict, data) -> dict:
+        """The saved list compared with the saved calendar; never downloads."""
+        try:
+            calendar = events.current(store.root)
+        except (OSError, ValueError, KeyError):
+            calendar = None
+        listing["calendar_check"] = raid_bosses.calendar_check(listing, calendar, data)
+        return listing
+
     @app.get("/api/raids/current")
     def raids_current():
-        return raid_listing(load_reference())
+        data = load_reference()
+        return with_calendar_check(raid_listing(data), data)
 
     @app.post("/api/raids/current/refresh")
     def raids_refresh():
@@ -239,7 +254,7 @@ def create_app(
             listing["events_error"] = None
         except (OSError, ValueError) as error:
             listing["events_error"] = f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {error}"
-        return listing
+        return with_calendar_check(listing, data)
 
     def sprite_targets() -> tuple[list[str], object]:
         """Images for the box, the saved raid list and the event calendar's bosses, and the game data
@@ -691,7 +706,7 @@ def create_app(
             for boss in listing["raids"] + listing["max_battles"]:
                 if boss["status"] != "ok":
                     continue
-                try:  # cached per boss, box and options, like the 현재 레이드 page
+                try:  # cached per boss, box and options, like the current bosses on the 레이드 추천 page
                     battles.append((boss, raid_bosses.recommend(store.root, data, entries, boss, {})["summary"]))
                 except raid.RaidError:
                     continue

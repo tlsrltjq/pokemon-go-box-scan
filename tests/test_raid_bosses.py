@@ -5,11 +5,11 @@ Only synthetic boss lists and a synthetic reference are used; nothing goes to th
 import json
 import math
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import raid_bosses
+from boxscan import events, raid_bosses
 from boxscan.box import BoxStore
 from boxscan.reference import BaseStats
 from test_max_battle import reference as max_reference
@@ -132,6 +132,75 @@ class ParseAndMapTests(unittest.TestCase):
             raid_bosses._decode("raidboss.json", b"not json")
         with self.assertRaises(raid_bosses.BossListError):
             raid_bosses._decode("raidboss.json", b'{"list": []}')
+
+
+KST = timezone(timedelta(hours=9))
+
+
+def rotation(event_id, name, bosses, start, end, kind="raid-battles"):
+    return {"eventID": event_id, "name": name, "eventType": kind, "start": start, "end": end,
+            "extraData": {"raidbattles": {"bosses": [{"name": b} for b in bosses]}}}
+
+
+def calendar(rotations):
+    return {"manifest": {"version": "cal", "fetched_at": "2026-11-29T07:00:00+00:00"},
+            "events": events.parse(json.dumps(rotations).encode())}
+
+
+class CalendarCheckTests(unittest.TestCase):
+    """The saved list against the saved calendar, in a fixed local time zone (UTC+9)."""
+
+    def setUp(self):
+        manifest = {"version": "v", "source": "s", "fetched_at": "2026-11-26T15:00:00+00:00",  # 11-27 00:00 local
+                    "files": {"raidboss.json": {"url": "u"}}}
+        self.data = reference()
+        self.listing = raid_bosses.mapped(self.data, {"manifest": manifest, "raids": raid_bosses.parse_raids(raid_list()),
+                                                      "max_battles": []})
+        self.now = datetime(2026, 11, 29, 18, 0)
+
+    def check(self, rotations):
+        return raid_bosses.calendar_check(self.listing, calendar(rotations), self.data, now=self.now, tz=KST)
+
+    def test_listed_bosses_of_rotations_that_started_before_the_fetch_are_fine(self):
+        result = self.check([rotation("a", "Flame in 5-star Raid Battles", ["Flame"],
+                                      "2026-11-25T06:00:00.000", "2026-12-01T22:00:00.000")])
+        self.assertEqual(result["list_fetched_at"], "2026-11-27T00:00")  # UTC fetch time shown in local time
+        self.assertEqual(result["calendar_fetched_at"], "2026-11-29T16:00")
+        self.assertEqual((result["started_after_fetch"], result["missing"], result["not_in_calendar"]), ([], [], []))
+
+    def test_rotation_after_the_fetch_missing_bosses_and_ended_bosses(self):
+        result = self.check([
+            rotation("five", "Flame in 5-star Raid Battles", ["Flame"], "2026-11-25T06:00:00.000", "2026-12-01T22:00:00.000"),
+            rotation("new", "Mega Mr. Leaf in Mega Raids", ["Mega Mr. Leaf"], "2026-11-27T06:00:00.000", "2026-12-01T22:00:00.000"),
+            # shadow rotations publish their bosses without "Shadow"
+            rotation("shadow", "Shadow Wave in Shadow Raids", ["Wave"], "2026-11-16T06:00:00.000", "2026-12-01T22:00:00.000"),
+            rotation("old", "Mega Wave in Mega Raids", ["Mega Wave"], "2026-11-18T06:00:00.000", "2026-11-24T22:00:00.000"),
+            rotation("odd", "Unknownmon in 5-star Raid Battles", ["Unknownmon"], "2026-11-20T06:00:00.000", "2026-12-01T22:00:00.000"),
+            rotation("hour", "Leaf Raid Hour", ["Leaf"], "2026-11-29T17:30:00.000", "2026-11-29T18:30:00.000", "raid-hour"),
+            rotation("next", "Leaf in 5-star Raid Battles", ["Mr. Leaf"], "2026-12-02T06:00:00.000", "2026-12-08T22:00:00.000"),
+        ])
+        self.assertEqual([(e["name"], e["start"]) for e in result["started_after_fetch"]],
+                         [("Mega Mr. Leaf in Mega Raids", "2026-11-27T06:00")])
+        self.assertEqual(result["started_after_fetch"][0]["bosses"], ["메가풀몬"])
+        self.assertEqual([(m["name"], m["end"]) for m in result["missing"]],
+                         [("그림자 물몬", "2026-12-01T22:00"), ("메가풀몬", "2026-12-01T22:00")])
+        self.assertEqual(result["unmapped"], ["Unknownmon"])
+        self.assertEqual(result["live_rotations"], 4)  # raid hours and later rotations are not compared
+        extra = {b["label"]: b["ended"] for b in result["not_in_calendar"]}
+        self.assertEqual(extra, {"메가물몬": {"name": "Mega Wave in Mega Raids", "end": "2026-11-24T22:00"}})
+
+    def test_listed_boss_without_a_rotation_is_only_noted_for_kinds_the_calendar_has_on_now(self):
+        only_mega = self.check([rotation("m", "Mega Mr. Leaf in Mega Raids", ["Mega Mr. Leaf"],
+                                         "2026-11-20T06:00:00.000", "2026-12-01T22:00:00.000")])
+        self.assertEqual([(b["label"], b["ended"]) for b in only_mega["not_in_calendar"]], [("메가물몬", None)])
+        self.assertEqual(only_mega["started_after_fetch"], [])  # started before the fetch, still missing
+        self.assertEqual([m["name"] for m in only_mega["missing"]], ["메가풀몬"])
+
+    def test_nothing_to_compare(self):
+        self.assertIsNone(raid_bosses.calendar_check(self.listing, None, self.data, now=self.now, tz=KST))
+        self.assertIsNone(raid_bosses.calendar_check({"version": None, "raids": []}, calendar([]), self.data))
+        empty = self.check([])
+        self.assertEqual((empty["live_rotations"], empty["missing"], empty["not_in_calendar"]), (0, [], []))
 
 
 class UpdateTests(unittest.TestCase):
@@ -282,6 +351,7 @@ class CurrentRaidApiTests(unittest.TestCase):
     def test_list_refresh_and_recommend(self):
         empty = self.client.get("/api/raids/current").json()
         self.assertIsNone(empty["version"])
+        self.assertIsNone(empty["calendar_check"])
         self.assertEqual(self.calls, [])  # opening the page never downloads
         listing = self.client.post("/api/raids/current/refresh").json()
         self.assertEqual(len(self.calls), 3)  # raid list, max battle list, event calendar
@@ -295,8 +365,11 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertEqual(len(listing["raids"]), 9)  # failures are listed too
         self.assertEqual(len(listing["max_battles"]), 2)
         self.assertEqual(self.client.get("/api/raids/current").json()["version"], listing["version"])
+        self.assertEqual(listing["calendar_check"]["calendar_version"], calendar["version"])
+        saved = self.client.get("/api/raids/current").json()["calendar_check"]
+        self.assertEqual(saved["list_fetched_at"], listing["calendar_check"]["list_fetched_at"])
         self.client.get("/api/events")
-        self.assertEqual(len(self.calls), 3)  # reading the list or the calendar never downloads
+        self.assertEqual(len(self.calls), 3)  # reading, checking the list against the calendar never downloads
 
         boss = next(b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == "5")
         body = {"version": listing["version"], "kind": "raid", "index": boss["index"]}
@@ -326,15 +399,28 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIsNotNone(self.client.get("/api/raids/current").json()["version"])
 
     def test_page_and_navigation(self):
-        page = self.client.get("/raids")
-        self.assertEqual(page.status_code, 200)
-        self.assertIn("/assets/raids.js", page.text)
-        self.assertIn("보스 목록·이벤트 갱신", page.text)
-        self.assertIn("/assets/calendar.js", page.text)
-        for asset in ("/assets/raids.js", "/assets/calendar.js"):
+        raid_page = self.client.get("/raid")  # the current bosses sit above the manual raid form
+        self.assertEqual(raid_page.status_code, 200)
+        for text in ("/assets/raids.js", "/assets/calendar.js", "/assets/raid.js", "보스 목록·이벤트 갱신",
+                     'id="quick-now"', 'id="groups"', 'id="raid-form"'):
+            self.assertIn(text, raid_page.text)
+        self.assertLess(raid_page.text.index('id="quick-now"'), raid_page.text.index('id="raid-form"'))
+        self.assertLess(raid_page.text.index("/assets/raids.js"), raid_page.text.index("/assets/raid.js"))
+        events_page = self.client.get("/events")  # the calendar has its own page
+        self.assertEqual(events_page.status_code, 200)
+        for text in ("/assets/events.js", "/assets/calendar.js", 'id="calendar-now"', 'id="refresh"'):
+            self.assertIn(text, events_page.text)
+        self.assertNotIn('id="quick-now"', events_page.text)
+        for asset in ("/assets/raids.js", "/assets/calendar.js", "/assets/events.js"):
             self.assertEqual(self.client.get(asset).status_code, 200)
-        for path in ("/", "/box", "/raid", "/max"):
-            self.assertIn('href="/raids">레이드·이벤트</a>', self.client.get(path).text)
+        old = self.client.get("/raids", follow_redirects=False)  # the former 레이드·이벤트 page
+        self.assertEqual((old.status_code, old.headers["location"]), (307, "/raid"))
+        for path in ("/", "/box", "/raid", "/max", "/events"):
+            text = self.client.get(path).text
+            self.assertIn('<a href="/events"', text)
+            self.assertIn('<a href="/raid"', text)
+            self.assertNotIn("레이드·이벤트", text)
+        self.assertEqual(self.calls, [])  # opening the pages never downloads
 
 
 if __name__ == "__main__":
