@@ -1,6 +1,6 @@
 """Live capture: read a mirrored iPhone screen (iPhone Mirroring, AirPlay or QuickTime with a cable) while the user browses.
 
-The Swift helper (window_capture.swift) captures one window on this Mac. It streams small frames
+The Swift helper (platforms/mac/window_capture.swift) captures one window on this Mac. It streams small frames
 at FPS for the IV bars and saves one 720 px JPEG per second for OCR, the same sampling as an
 uploaded video. A live capture is an ordinary scan: its frames and analysis.json use the scan
 folder and the scan page shows the candidates while the capture runs. Nothing is sent off the Mac,
@@ -18,13 +18,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import analysis, autosave, ivbars, ocr
+from .platforms import mac
 from .store import JobStore
 
 FPS = 10
 MAX_SECONDS = 600
 MAX_FRAMES = MAX_SECONDS  # one JPEG per second
 UPDATE_SECONDS = 0.5
-SOURCE = Path(__file__).with_name("window_capture.swift")
+SOURCE = mac.CAPTURE_SOURCE
 SUGGESTED_BUNDLES = ("com.apple.ScreenContinuity",)  # iPhone Mirroring
 FRAMELESS_BUNDLES = ("com.apple.QuickTimePlayerX",)  # the phone screen fills the window: no frame to trim
 # AirPlay to Mac is full screen only (macOS 27.2), which hides this page, so an iPhone on a cable shown
@@ -42,14 +43,14 @@ class LiveError(Exception):
 
 def build_tool() -> Path:
     try:
-        return ocr.compile_swift(SOURCE, "window_capture")
+        return mac.compile_swift(SOURCE, "window_capture")
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         raise LiveError(f"실시간 캡처 도구를 준비하지 못했습니다: {error}") from None
 
 
 def list_windows(tool: Path) -> list[dict]:
     """On-screen windows that could hold the mirrored iPhone, likely ones first."""
-    completed = subprocess.run([str(tool), "list"], capture_output=True, text=True, timeout=30)
+    completed = subprocess.run([str(tool), "list"], capture_output=True, text=True, encoding="utf-8", timeout=30)
     if completed.returncode == 2:
         raise LiveError(PERMISSION)
     if completed.returncode != 0:
@@ -226,8 +227,8 @@ class Manager:
 
     @staticmethod
     def _vision() -> Recognize:
-        if ocr.swiftc() is None:
-            raise LiveError("Apple Vision OCR을 쓸 수 없어 실시간 캡처를 시작할 수 없습니다. doctor 명령으로 swiftc를 확인하세요.")
+        if reason := ocr.unavailable():
+            raise LiveError(f"OCR을 쓸 수 없어 실시간 캡처를 시작할 수 없습니다. {reason}")
         tool = ocr.build_tool()
         return lambda images: ocr.recognize(images, tool)
 

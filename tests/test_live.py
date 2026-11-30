@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from boxscan import analysis, ivbars, live
+from boxscan.platforms import mac
 from boxscan.store import JobStore
 from test_ivbars import synthetic_frame, to_ppm
 
@@ -128,7 +129,8 @@ class SessionTests(Fixture):
     def test_failed_helper_reports_its_message(self):
         manager = live.Manager(self.store, tool=lambda: Path("/bin/true"), recognize=lambda: fake_recognize({}),
                                command=lambda tool, window, folder: [
-                                   sys.executable, "-c", "import sys; sys.exit('창을 찾지 못했습니다.')"])
+                                   sys.executable, "-c",
+                                   "import sys; sys.stderr.buffer.write('창을 찾지 못했습니다.'.encode()); sys.exit(1)"])
         scan_id = manager.start(1)
         self.assertTrue(manager.session.finished.wait(30))
         job = self.store.get(scan_id)
@@ -298,6 +300,7 @@ class CpCorrectionTests(unittest.TestCase):
         self.assertEqual(alone["cp"]["value"], 349)
 
 
+@unittest.skipIf(sys.platform == "win32", "가짜 창 목록 도구가 셸 스크립트라 Windows에서 실행되지 않음(실시간 캡처는 Mac 전용)")
 class WindowListTests(Fixture):
     def tool(self, body: str) -> Path:
         path = self.root / "tool.sh"
@@ -353,13 +356,12 @@ class BandTests(unittest.TestCase):
         self.assertEqual([b["row"] for b in bars], [100, 130, 160])  # rows inside the band, as from FFmpeg
 
 
-@unittest.skipUnless(sys.platform == "darwin" and __import__("boxscan.ocr").ocr.swiftc(), "macOS swiftc 필요")
+@unittest.skipUnless(sys.platform == "darwin" and mac.swiftc(), "macOS swiftc 필요")
 class CaptureToolTests(unittest.TestCase):
     def test_tool_builds_and_lists_windows_or_asks_for_permission(self):
         import subprocess
-        from boxscan import ocr
         with TemporaryDirectory() as temporary:
-            tool = ocr.compile_swift(live.SOURCE, "window_capture", Path(temporary))
+            tool = mac.compile_swift(live.SOURCE, "window_capture", Path(temporary))
             if __import__("os").environ.get("CI"):
                 return  # hosted runners have no screen session to ask; compiling is the check there
             completed = subprocess.run([str(tool), "list"], capture_output=True, text=True, timeout=60)
@@ -373,7 +375,6 @@ class CaptureToolTests(unittest.TestCase):
         # Like a mirroring window that shrank after the capture started: gray window frame and toolbar,
         # the phone screen, then black padding to the right and below.
         import subprocess
-        from boxscan import ocr
         with TemporaryDirectory() as temporary:
             folder = Path(temporary)
             image = folder / "window.png"
@@ -382,7 +383,7 @@ class CaptureToolTests(unittest.TestCase):
                                    "drawbox=x=0:y=1186:w=720:h=397:color=black:t=fill,"
                                    "drawbox=x=13:y=66:w=527:h=1107:color=0x3080c0:t=fill",
                             "-frames:v", "1", str(image)], check=True, timeout=30)
-            tool = ocr.compile_swift(live.SOURCE, "window_capture", folder / "tooling")
+            tool = mac.compile_swift(live.SOURCE, "window_capture", folder / "tooling")
             completed = subprocess.run([str(tool), "crop", str(image)], capture_output=True, text=True, timeout=60)
         rect = json.loads(completed.stdout)
         for key, expected in (("x", 13), ("y", 66), ("width", 527), ("height", 1107)):

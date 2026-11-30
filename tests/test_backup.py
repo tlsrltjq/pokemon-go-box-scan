@@ -2,6 +2,7 @@ import json
 import sqlite3
 import unittest
 import zipfile
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -118,7 +119,7 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(result["scans_added"], 0)
         self.assertEqual(len(self.box.list()), 2)
         self.assertEqual((self.data / SCAN / "analysis.json").read_text(), '{"newer": true}')
-        with sqlite3.connect(self.data / "scans.sqlite3") as db:
+        with closing(sqlite3.connect(self.data / "scans.sqlite3")) as db:  # closed, or Windows keeps the file
             self.assertEqual(db.execute("SELECT COUNT(*) FROM scans").fetchone()[0], 1)
 
 

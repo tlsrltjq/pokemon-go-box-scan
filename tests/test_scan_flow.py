@@ -95,7 +95,7 @@ class ScanFlowTests(unittest.TestCase):
         self.assertEqual(image.headers["Content-Type"], "image/jpeg")
         self.assertTrue(image.content.startswith(bytes.fromhex("ffd8")))
         self.assertEqual(result["analysis"]["status"], "skipped")
-        self.assertIn("swiftc", result["analysis"]["error"])
+        self.assertIn("doctor", result["analysis"]["error"])
         self.assertFalse(run_next(self.store, FFMPEG))
 
     def make_sample(self):

@@ -16,7 +16,7 @@ TRUNCATED = (f"영상이 {MAX_VIDEO_SECONDS // 60}분보다 길어 처음 {MAX_V
 
 
 Analyzer = Callable[[str], object]
-SKIPPED = "이 Mac에서 Apple Vision OCR을 실행할 수 없어 분석을 건너뛰었습니다. doctor 명령으로 swiftc를 확인하세요."
+SKIPPED = "이 컴퓨터에서 OCR을 실행할 수 없어 분석을 건너뛰었습니다. doctor 명령으로 OCR 상태를 확인하세요."
 
 
 def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None) -> bool:

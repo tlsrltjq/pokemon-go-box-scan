@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from boxscan import ocr
+from boxscan.platforms import mac
 from boxscan.fields import group_frames, nickname_code, parse_frame
 
 FFMPEG = shutil.which(os.environ.get("BOXSCAN_FFMPEG", "ffmpeg"))
@@ -439,7 +440,7 @@ class SpecialStateParserTests(unittest.TestCase):
         self.assertEqual(group["moves"]["charged"][1]["boost_kind"], "mega")
 
 
-@unittest.skipUnless(ocr.swiftc() and FFMPEG, "Apple Vision OCR needs macOS with swiftc and FFmpeg")
+@unittest.skipUnless(mac.swiftc() and FFMPEG, "Apple Vision OCR needs macOS with swiftc and FFmpeg")
 class AppleVisionTests(unittest.TestCase):
     def test_tool_builds_and_reports_each_image(self):
         with TemporaryDirectory() as temporary:

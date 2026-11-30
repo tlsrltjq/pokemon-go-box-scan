@@ -126,9 +126,10 @@ class BoxStoreTests(unittest.TestCase):
 
     def test_box_from_before_per_species_codes_is_numbered_on_open(self):
         import sqlite3
+        from contextlib import closing
         for n, species in enumerate(("마기라스", "망나뇽", "마기라스")):
             self.box.approve("scan", n, {"species": species}, SOURCE)
-        with sqlite3.connect(self.root / "box.sqlite3") as db:
+        with closing(sqlite3.connect(self.root / "box.sqlite3")) as db, db:  # closed, or Windows keeps the file
             db.execute("DROP TABLE codes")  # like a box (or backup) made before this version
         reopened = BoxStore(self.root)
         self.assertEqual([(e["species"], e["code"]) for e in reopened.list()],

@@ -186,8 +186,9 @@ def main() -> None:
     if args.command == "doctor":
         print(f"OS: {platform.platform()}")
         print(f"Python: {platform.python_version()}")
-        print(f"FFmpeg: {ffmpeg or '없음 (Mac: brew install ffmpeg)'}")
-        print(f"Swift (Apple Vision OCR): {ocr.swiftc() or '없음 (Mac: xcode-select --install)'}")
+        print(f"FFmpeg: {ffmpeg or '없음 (Mac: brew install ffmpeg, Windows: winget install Gyan.FFmpeg)'}")
+        engine = ocr.engine()
+        print(f"OCR ({engine.name}): {engine.unavailable() or '사용 가능'}")
         print(f"Data directory: {args.data_dir.resolve()}")
         raise SystemExit(0 if ffmpeg else 1)
     if not ffmpeg:
@@ -195,8 +196,8 @@ def main() -> None:
     store = JobStore(args.data_dir)
     if args.command == "analyze":
         from .analysis import RESULT, analyze_scan, summary_lines
-        if not ocr.swiftc():
-            analyze.error("Apple Vision OCR에는 Xcode 명령줄 도구가 설치된 Mac이 필요합니다.")
+        if reason := ocr.unavailable():
+            analyze.error(reason)
         job = store.get(args.scan_id)
         if job is None or job["status"] != "ready":
             analyze.error("프레임 추출을 마친 스캔만 분석할 수 있습니다.")

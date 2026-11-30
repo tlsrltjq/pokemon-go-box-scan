@@ -325,13 +325,14 @@ def _reference(data_dir: Path) -> reference.Reference | None:
 
 def make_analyzer(store: JobStore, ffmpeg: str) -> tuple[Callable[[str], dict] | None, str]:
     """Prepare the worker's analyzer once. Returns (analyzer or None, message for the log)."""
-    if ocr.swiftc() is None:
-        return None, "Apple Vision OCR을 사용할 수 없어 프레임 추출만 실행합니다."
+    engine = ocr.engine()
+    if reason := engine.unavailable():
+        return None, f"OCR을 사용할 수 없어 프레임 추출만 실행합니다. {reason}"
     try:
-        tool = ocr.build_tool()
+        tool = engine.prepare()
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        return None, f"Apple Vision 도구를 준비하지 못해 프레임 추출만 실행합니다: {error}"
-    return (lambda scan_id: analyze_scan(store, scan_id, ffmpeg, tool)), "OCR·IV 분석을 함께 실행합니다."
+        return None, f"{engine.label} 도구를 준비하지 못해 프레임 추출만 실행합니다: {error}"
+    return (lambda scan_id: analyze_scan(store, scan_id, ffmpeg, tool)), f"{engine.label}·IV 분석을 함께 실행합니다."
 
 
 EVIDENCE_NEIGHBOUR_SECONDS = 5
