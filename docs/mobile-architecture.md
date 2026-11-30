@@ -2,6 +2,7 @@
 
 - 작성일: 2026-11-27 (Asia/Seoul)
 - 상태: **설계안·조사 기록, 구현 전·결정 전**. [기획서 v1.2](spec-v1.2.md)는 앱스토어 출시·멀티유저를 범위 밖으로 두고, 프로젝트 규칙은 게임 자동 조작을 금지한다. 출시 배경은 [market-research.md](market-research.md), iPhone 단독 앱 초안은 [iphone-offline-scan.md](iphone-offline-scan.md).
+- 2026-11-30 사용자 결정: 앱을 만든다면 판독·저장·계산을 기기 안에서 다 하고 로그인·서버는 두지 않는다. 웹에서 보는 방법은 [box-transfer.md](box-transfer.md)(파일로 옮기기), 한 Mac의 여러 계정은 [profiles.md](profiles.md).
 - 방법: 공식 문서·공개 자료 검색. 시제품은 만들지 않았다. 아래 "가능"은 문서상 가능하다는 뜻이며 실기기 확인 전이다.
 
 ## 1. "자동 스캔"의 두 가지 뜻과 결론

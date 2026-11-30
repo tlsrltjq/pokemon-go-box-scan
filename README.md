@@ -429,6 +429,8 @@ docs/
   iphone-offline-scan.md  Mac 없이 녹화해 두는 경로 확인과 전용 iPhone 앱 설계안
   market-research.md  공개 출시 검토용 시장조사·경쟁 앱·육성 추천 검토 (결정 전)
   mobile-architecture.md  Android·iPhone 앱의 공통 코어·플랫폼 모듈 분리와 자동 스캔 검토 (결정 전)
+  box-transfer.md  휴대폰 앱 박스를 파일(카톡·메일·AirDrop)로 Mac 웹에 옮기는 설계안 (구현 전)
+  profiles.md      한 Mac에서 여러 게임 계정 박스를 프로필로 나눠 보는 설계안 (구현 전)
   archive/         초기 조사와 개정 이력
 harness/           검증 방법
 tests/             업로드·프레임 추출 통합 테스트, 합성 IV 막대·OCR 파서 테스트
