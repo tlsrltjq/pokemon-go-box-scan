@@ -2,7 +2,7 @@
 
 - 문서 ID: `pokemon-go-box-scan-windows-scan`
 - 작성일: 2026-11-30 (Asia/Seoul)
-- 상태: **설계안, 구현 전.** 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md)는 "영상 처리와 OCR은 Mac에서 실행"을 정하고 있다. 구현하려면 이 문구를 먼저 바꿔야 하며, 바꿀지는 사용자가 정한다(8장).
+- 상태: **설계안, 구현 전.** 2026-11-30 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md) 1·3장을 "영상 처리와 OCR은 사용자 컴퓨터(Mac 또는 Windows) 안에서만"으로 개정했다. 8장의 나머지 결정은 남아 있다.
 - 관련: [mobile-architecture.md](mobile-architecture.md) 4.3(OCR을 하나로 할지), [box-transfer.md](box-transfer.md)(휴대폰 박스를 웹에서 보기)
 
 ## 1. 질문과 결론
@@ -116,7 +116,7 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
 
 | 항목 | 선택지 |
 | --- | --- |
-| 규칙·기획서 문구 | "영상 처리와 OCR은 Mac 또는 Windows의 사용자 컴퓨터 안에서 실행"으로 개정 / 그대로 두고 진행하지 않음 |
+| 규칙·기획서 문구 | 2026-11-30 개정함 |
 | Windows OCR 구현 | PowerShell 도우미(권장, 1판) / Python WinRT / C# |
 | 판독 규칙 보정 위치 | Windows 모듈 안(권장) / 공통 규칙 |
 | 실제 프레임 비교 자료 | Mac 백업(스캔 포함)을 Windows로 옮김 / 같은 녹화를 양쪽에 새로 올림 |
