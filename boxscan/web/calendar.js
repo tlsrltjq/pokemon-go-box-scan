@@ -195,10 +195,10 @@ function showCalendar() {
     element("div", { class: "row-head" }, element("h2", {}, `오늘 ${shortDate(today)}`)),
     raidBosses.size ? element("div", { class: "today-raids" },
       element("span", { class: "today-label" }, "지금 레이드"),
-      ...[...raidBosses.values()].map(({ boss, event }) => element("a", { class: "today-boss", href: "/raid",
+      ...[...raidBosses.values()].map(({ boss, event }) => element("a", { class: "today-boss", href: "raid",
         title: `${boss.name} · ${liveWhen(event, now)} · 레이드 추천에서 파티 보기` },
         avatar({ ...boss, name: boss.species ?? boss.name }, "sm"), element("span", {}, boss.name.replace(/\s*\(.*\)$/, "")))),
-      element("a", { class: "today-more", href: "/raid" }, "추천 파티 →")) : null,
+      element("a", { class: "today-more", href: "raid" }, "추천 파티 →")) : null,
     todays.length ? element("div", { class: "event-list" }, ...todays.map(e => eventRow(e,
       e.status === "live" ? `지금 · ${clock(parseLocal(e.end))}까지` : agendaWhen(e), now)))
       : element("p", { class: "muted" }, "오늘 따로 시작하는 짧은 이벤트(레이드 아워·스포트라이트 아워 등)는 없습니다."));
@@ -267,7 +267,7 @@ function markBossSchedules(bosses) {
 
 async function loadCalendar() {
   try {
-    calendar = await jsonResponse(await fetch("/api/events"));
+    calendar = await jsonResponse(await fetch("api/events"));
   } catch (error) {
     calendar = null;
     const source = document.querySelector("#calendar-source");

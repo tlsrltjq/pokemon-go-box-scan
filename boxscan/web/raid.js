@@ -14,7 +14,7 @@ function range(summary, unit = "", digits = 0) {
 }
 
 async function loadOptions() {
-  const options = await jsonResponse(await fetch("/api/raid/options"));
+  const options = await jsonResponse(await fetch("api/raid/options"));
   document.querySelector("#species-list").replaceChildren(...options.species.map(name => element("option", { value: name })));
   fill(form.elements.tier, options.tiers.map(t => ({ id: t.id, name: `${t.name} · HP ${t.hp.toLocaleString()}` })));
   options.tiers.forEach(t => { tierDefaults[t.id] = t.time_limit; });
@@ -29,7 +29,7 @@ async function loadBoss() {
   const tempField = document.querySelector("#temp-field");
   if (!species) return;
   try {
-    const { boss } = await jsonResponse(await fetch(`/api/raid/options?species=${encodeURIComponent(species)}`));
+    const { boss } = await jsonResponse(await fetch(`api/raid/options?species=${encodeURIComponent(species)}`));
     const moves = document.querySelector("#boss-moves");
     moves.textContent = `보스가 쓸 수 있는 기술 · 노말어택: ${boss.fast.map(m => m.name).join(", ") || "없음"}` +
       ` · 스페셜어택: ${boss.charged.map(m => m.name).join(", ") || "없음"}`;
@@ -182,7 +182,7 @@ form.addEventListener("submit", async event => {
   button.disabled = true;
   status.textContent = "계산하고 있습니다.";
   try {
-    const result = await jsonResponse(await fetch("/api/raid/recommend", {
+    const result = await jsonResponse(await fetch("api/raid/recommend", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -254,7 +254,7 @@ manualDialog.addEventListener("close", () => {
 });
 
 function openRaidBoss(params) {
-  history.replaceState(null, "", `/raid?${params}`);
+  history.replaceState(null, "", `raid?${params}`);
   openManual();
   manualDialog.scrollTop = 0;
   optionsReady.then(() => prefill(params)).catch(error => { status.textContent = error.message; });

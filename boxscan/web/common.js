@@ -253,7 +253,7 @@ function spriteUrl({ dex, form, temp, shiny }) {
   if (form && form !== "Normal") params.set("form", form);
   if (temp) params.set("temp", temp);
   if (shiny) params.set("shiny", "1");
-  return `/api/sprite?${params}`;
+  return `api/sprite?${params}`;
 }
 
 // A round avatar tinted by the first type; the first letter stands in until the image is downloaded.
@@ -298,16 +298,16 @@ function searchMatch(text, query) {
 // ---------------------------------------------------------------- quick search: Ctrl+K, Cmd+K or the slash key
 
 const PAGES = [
-  ["/", "스캔", "영상·실시간 캡처로 박스 읽기"], ["/box", "내 박스", "저장한 포켓몬 목록"],
-  ["/raid", "레이드 추천", "지금 열린 보스와 보스별 혼자 최단 처치 파티"],
-  ["/max", "맥스배틀 추천", "다이맥스·거다이맥스 파티"], ["/events", "이벤트", "이벤트 달력·레이드 일정"],
+  ["./", "스캔", "영상·실시간 캡처로 박스 읽기"], ["box", "내 박스", "저장한 포켓몬 목록"],
+  ["raid", "레이드 추천", "지금 열린 보스와 보스별 혼자 최단 처치 파티"],
+  ["max", "맥스배틀 추천", "다이맥스·거다이맥스 파티"], ["events", "이벤트", "이벤트 달력·레이드 일정"],
 ];
 const palette = { node: null, items: [], active: 0, box: null, species: null };
 
 async function paletteData() {
   if (!palette.box) {
-    palette.box = fetch("/api/pokemon").then(jsonResponse).then(r => r.pokemon).catch(() => []);
-    palette.species = palette.species ?? fetch("/api/raid/options").then(jsonResponse).then(r => r.species).catch(() => []);
+    palette.box = fetch("api/pokemon").then(jsonResponse).then(r => r.pokemon).catch(() => []);
+    palette.species = palette.species ?? fetch("api/raid/options").then(jsonResponse).then(r => r.species).catch(() => []);
   }
   return [await palette.box, await palette.species];
 }
@@ -323,11 +323,11 @@ function paletteResults(query, box, species) {
       || (/^\d+$/.test(w) && Number(e.code) === Number(w))));
     for (const e of found.slice(0, 8)) {
       const iv = e.iv ? `${e.iv.attack}/${e.iv.defense}/${e.iv.stamina}` : "IV -";
-      results.push({ group: "내 박스", href: `/box#${e.id}`, title: `${e.species ?? "종 미확인"} ${e.code ?? ""}`,
+      results.push({ group: "내 박스", href: `box#${e.id}`, title: `${e.species ?? "종 미확인"} ${e.code ?? ""}`,
         note: `CP ${e.cp ?? "-"} · ${iv}` + (e.nickname ? ` · ${e.nickname}` : ""), pokemon: { ...e, name: e.species } });
     }
     for (const name of species.filter(n => searchMatch(n, query)).slice(0, 5)) {
-      results.push({ group: "레이드 추천 열기", href: `/raid?species=${encodeURIComponent(name)}&tier=5`, title: name, note: "이 보스로 파티 계산" });
+      results.push({ group: "레이드 추천 열기", href: `raid?species=${encodeURIComponent(name)}&tier=5`, title: name, note: "이 보스로 파티 계산" });
     }
   }
   return results;
@@ -453,12 +453,12 @@ function spriteDownloader(holder) {
     button.textContent = info.missing ? `포켓몬 이미지 받기 (${info.missing}개, 인터넷 접속)` : "포켓몬 이미지 모두 받음";
     note.textContent = info.stored ? `저장된 이미지 ${info.stored}개 · ${info.bytes < 1024 * 1024 ? `${Math.ceil(info.bytes / 1024)}KB` : `${(info.bytes / 1024 / 1024).toFixed(1)}MB`}` : "";
   };
-  fetch("/api/sprites").then(jsonResponse).then(show).catch(error => { note.textContent = error.message; });
+  fetch("api/sprites").then(jsonResponse).then(show).catch(error => { note.textContent = error.message; });
   button.addEventListener("click", async () => {
     button.disabled = true;
     button.textContent = "이미지를 받고 있습니다";
     try {
-      const result = await jsonResponse(await fetch("/api/sprites/download", { method: "POST" }));
+      const result = await jsonResponse(await fetch("api/sprites/download", { method: "POST" }));
       show(result);
       note.textContent = `${result.saved}개 받음` + (result.not_found ? ` · 출처에 없는 ${result.not_found}개는 글자로 표시` : "") +
         (result.failed ? ` · 실패 ${result.failed}개` : "") + " · 새로 고치면 보입니다.";
@@ -469,3 +469,70 @@ function spriteDownloader(holder) {
     }
   });
 }
+
+// Profiles: one user's game accounts, each with its own box (docs/profiles.md). The page address
+// carries the profile (/p/<id>/box; 기본 has none) and every link and request on the page is relative,
+// so each browser tab stays on its own profile.
+function profileBase(id) {
+  return id === "default" ? "/" : `/p/${id}/`;
+}
+
+function pageInProfile() {
+  return location.pathname.replace(/^\/p\/[^/]+\//, "/").replace(/^\//, "");
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const bar = document.querySelector(".appbar-inner");
+  if (!bar) return;
+  let info;
+  try { info = await jsonResponse(await fetch("api/profiles")); } catch { return; }
+  const current = info.profiles.find(p => p.id === info.current) ?? info.profiles[0];
+  const several = info.profiles.length > 1;
+  if (several || current.id !== "default") document.title = `${current.name} · ${document.title}`;
+  for (const note of document.querySelectorAll(".profile-target")) {
+    note.replaceChildren(element("span", { class: "profile-dot", style: `background:${current.color}` }),
+      `${current.name} 프로필의 박스에 저장합니다.`);
+    note.hidden = !several;
+  }
+  const status = element("p", { class: "muted profile-status", role: "status" });
+  const go = id => { location.href = profileBase(id) + pageInProfile(); };
+  const action = (label, handler, extra = {}) => {
+    const button = element("button", { type: "button", class: "secondary", ...extra }, label);
+    button.addEventListener("click", async () => {
+      try { await handler(); } catch (error) { status.textContent = error.message; }
+    });
+    return button;
+  };
+  const send = (url, method, body) => fetch(url, {
+    method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
+  }).then(jsonResponse);
+  const list = element("ul", { class: "profile-list" }, ...info.profiles.map(p => element("li", {},
+    element("a", { href: profileBase(p.id) + pageInProfile(), "aria-current": p.id === current.id ? "true" : null },
+      element("span", { class: "profile-dot", style: `background:${p.color}` }), p.name))));
+  const menu = element("details", { class: "profile-menu" },
+    element("summary", { title: "프로필: 게임 계정마다 따로 쓰는 박스" },
+      element("span", { class: "profile-dot", style: `background:${current.color}` }),
+      element("span", { class: "profile-name" }, current.name)),
+    element("div", { class: "profile-panel" },
+      element("p", { class: "muted" }, "게임 계정마다 박스를 따로 둡니다. 이 컴퓨터에만 있는 이름표이며 로그인이 아닙니다."),
+      list,
+      element("div", { class: "actions" },
+        action("새 프로필", async () => {
+          const name = prompt("새 프로필 이름 (예: 부계)");
+          if (name === null) return;
+          go((await send("api/profiles", "POST", { name })).id);
+        }),
+        action("이름 바꾸기", async () => {
+          const name = prompt("프로필 이름", current.name);
+          if (name === null || name === current.name) return;
+          await send(`api/profiles/${current.id}`, "PATCH", { name });
+          location.reload();
+        }),
+        current.id === "default" ? null : action("이 프로필 지우기", async () => {
+          if (!confirm(`'${current.name}' 프로필을 목록에서 지울까요? 박스 파일은 data/profiles/.removed/로 옮겨 두며 지우지 않습니다.`)) return;
+          await send(`api/profiles/${current.id}`, "DELETE");
+          go("default");
+        }, { class: "danger" })),
+      status));
+  bar.append(menu);
+});

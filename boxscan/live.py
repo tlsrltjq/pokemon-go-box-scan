@@ -253,7 +253,8 @@ class Manager:
             command.append("plain")  # QuickTime: its edge is the game's, not a window frame
         return command
 
-    def start(self, window_id: int, label: str | None = None, all_shiny: bool = False) -> str:
+    def start(self, window_id: int, label: str | None = None, all_shiny: bool = False,
+              profile: str | None = None) -> str:
         with self._lock:
             if self.session and not self.session.finished.is_set():
                 raise LiveError("이미 실시간 캡처 중입니다. 먼저 중지하세요.")
@@ -263,7 +264,8 @@ class Manager:
             folder = self.store.root / scan_id
             folder.mkdir()
             name = f"실시간 캡처 {datetime.now().strftime('%Y-%m-%d %H:%M')}" + (f" · {label}" if label else "")
-            self.store.create(scan_id, name, status="ready", options={"all_shiny": True} if all_shiny else None)
+            self.store.create(scan_id, name, status="ready", options={"all_shiny": True} if all_shiny else None,
+                              profile=profile)
             self.store.set_analysis(scan_id, "live")
             self.session = Session(self.store, scan_id, self._command(tool, window_id, folder), recognize)
             self.session.start()

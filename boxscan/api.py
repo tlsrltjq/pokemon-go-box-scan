@@ -1,10 +1,13 @@
 import base64
 import binascii
+import contextvars
 import json
+import re
 import secrets
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -13,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, backup, cleanup, events, export, live, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, backup, cleanup, events, export, live, profiles, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
 from . import species as species_names
 from .species import TEMP_NAMES
@@ -38,6 +41,34 @@ async def _json_body(request: Request) -> dict:
         raise HTTPException(400, "요청 형식이 올바르지 않습니다.")
     return payload
 WEB = Path(__file__).with_name("web")
+# The profile of the request: /p/<id>/... picks it (the prefix is taken off before routing), any
+# other path is 기본. Pages use relative links, so a tab opened on one profile stays on it.
+CURRENT_PROFILE: contextvars.ContextVar[str] = contextvars.ContextVar("boxscan_profile", default=profiles.DEFAULT)
+PROFILE_PATH = re.compile(r"^/p/([^/]+)(/.*)?$")
+
+
+class ProfilePath:
+    """ASGI middleware: /p/<id>/rest -> rest, with the profile set for the request."""
+
+    def __init__(self, app, root: Path):
+        self.app, self.root = app, root
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not (match := PROFILE_PATH.match(scope["path"])):
+            await self.app(scope, receive, send)
+            return
+        profile_id, rest = match[1], match[2]
+        if profiles.get(self.root, profile_id) is None:
+            await JSONResponse({"detail": "알 수 없는 프로필입니다."}, status_code=404)(scope, receive, send)
+            return
+        if rest is None:  # /p/<id> -> /p/<id>/ so relative links resolve inside the profile
+            await RedirectResponse(f"/p/{profile_id}/", status_code=307)(scope, receive, send)
+            return
+        token = CURRENT_PROFILE.set(profile_id)
+        try:
+            await self.app({**scope, "path": rest, "raw_path": rest.encode()}, receive, send)
+        finally:
+            CURRENT_PROFILE.reset(token)
 
 
 def create_app(
@@ -51,8 +82,30 @@ def create_app(
     if host != "127.0.0.1" and not lan_password:
         raise ValueError("LAN 모드에는 접속 암호가 필요합니다.")
     store = JobStore(data_dir)
-    box = BoxStore(store.root)
     capture = live_manager or live.Manager(store)
+    boxes: dict[str, BoxStore] = {}
+    boxes_lock = threading.Lock()
+
+    def profile_id() -> str:
+        return CURRENT_PROFILE.get()
+
+    def current_profile() -> dict:
+        return profiles.get(store.root, profile_id()) or {"id": profile_id(), "name": profile_id()}
+
+    def profile_root(pid: str | None = None) -> Path:
+        return profiles.folder(store.root, pid or profile_id())
+
+    def box_of(pid: str | None = None) -> BoxStore:
+        """The box of a profile, the request's by default."""
+        pid = pid or profile_id()
+        with boxes_lock:
+            if pid not in boxes:
+                boxes[pid] = BoxStore(profile_root(pid))
+            return boxes[pid]
+
+    def scan_box(scan_id) -> BoxStore:
+        """A scan's candidates are saved into the box of the profile it was made for."""
+        return box_of(profiles.of_job(store.get(str(scan_id))))
 
     stop_backups = threading.Event()
 
@@ -60,10 +113,12 @@ def create_app(
         # A daily safety copy of the box: made when the newest backup is older than a day. Backups
         # are small (box and reference version only) and are never deleted automatically.
         while not stop_backups.is_set():
-            try:
-                backup.ensure_recent(store.root, export.app_version())
-            except Exception as error:  # a failed backup must not stop the server
-                print(f"자동 백업을 만들지 못했습니다: {error}", flush=True)
+            for profile in profiles.listing(store.root):
+                try:
+                    backup.ensure_recent(store.root, export.app_version(), box_dir=profile_root(profile["id"]),
+                                         profile=profile)
+                except Exception as error:  # a failed backup must not stop the server
+                    print(f"자동 백업을 만들지 못했습니다({profile['name']}): {error}", flush=True)
             stop_backups.wait(AUTO_BACKUP_CHECK_SECONDS)
 
     @asynccontextmanager
@@ -105,6 +160,7 @@ def create_app(
         TrustedHostMiddleware,
         allowed_hosts=["127.0.0.1", "localhost"] if host == "127.0.0.1" else [host],
     )
+    app.add_middleware(ProfilePath, root=store.root)
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
 
     @app.get("/")
@@ -130,7 +186,7 @@ def create_app(
     @app.get("/raids")
     def raids_page():
         # The former 레이드·이벤트 page: its raid part is now on 레이드 추천, its calendar on 이벤트.
-        return RedirectResponse("/raid", status_code=307)
+        return RedirectResponse("raid", status_code=307)  # relative: stays inside /p/<id>/
 
     def load_reference():
         try:
@@ -203,13 +259,13 @@ def create_app(
         extra = {"trainers": trainers, "shadow": shadow, "dodge": dodge, "mega": mega}
         try:
             result = raid.recommend(
-                data, box.list(), species, text("tier") or "5", form=text("form"), temp=text("temp"),
+                data, box_of().list(), species, text("tier") or "5", form=text("form"), temp=text("temp"),
                 weather=text("weather") or "", time_limit_s=number("time_limit_s"),
                 rejoin_delay_s=number("rejoin_delay_s"), boss_fast=text("boss_fast"),
                 boss_charged=text("boss_charged"), **extra)
             if payload.get("compare_weather") is True:
                 result["weather_comparison"] = raid.compare_weather(
-                    data, box.list(), species, text("tier") or "5", form=text("form"), temp=text("temp"),
+                    data, box_of().list(), species, text("tier") or "5", form=text("form"), temp=text("temp"),
                     time_limit_s=number("time_limit_s"), rejoin_delay_s=number("rejoin_delay_s"),
                     boss_fast=text("boss_fast"), boss_charged=text("boss_charged"),
                     **extra)
@@ -283,7 +339,7 @@ def create_app(
             calendar = {"events": []}
         bosses += [b for e in calendar["events"] for b in e["bosses"] + ([e["spotlight"]] if e["spotlight"] else [])
                    if b.get("dex")]
-        return sprites.wanted(box.list(), data, bosses), data
+        return sprites.wanted(box_of().list(), data, bosses), data
 
     @app.get("/api/sprite")
     def sprite(dex: int, form: str | None = None, temp: str | None = None, shiny: bool = False):
@@ -346,7 +402,7 @@ def create_app(
         if boss is None:
             raise HTTPException(404, "목록에서 그 보스를 찾지 못했습니다.")
         try:
-            result = await run_in_threadpool(raid_bosses.recommend, store.root, data, box.list(), boss, payload)
+            result = await run_in_threadpool(raid_bosses.recommend, store.root, data, box_of().list(), boss, payload)
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
         return {"kind": kind, "index": boss["index"], **result}
@@ -405,7 +461,7 @@ def create_app(
             raise HTTPException(422, "회피 방식을 다시 선택하세요.")
         try:
             return max_battle.recommend(
-                data, box.list(), species, text("tier") or "1", form=text("form"),
+                data, box_of().list(), species, text("tier") or "1", form=text("form"),
                 weather=text("weather") or "", time_limit_s=number("time_limit_s"),
                 boss_charged=text("boss_charged"), orbs=payload.get("orbs") is not False, trainers=int(trainers),
                 dodge=dodge)
@@ -415,6 +471,48 @@ def create_app(
     @app.get("/api/health")
     def health():
         return {"status": "ok"}
+
+    def _attachment(filename: str) -> str:
+        """A download name with the profile's name in it (boxscan-부계-...) unless it is 기본."""
+        if profile_id() != profiles.DEFAULT:
+            stem, dot, suffix = filename.rpartition(".")
+            safe = "".join(c for c in current_profile()["name"] if c.isalnum() or c in "-_") or profile_id()
+            filename = f"{stem}-{safe}{dot}{suffix}"
+        ascii_name = filename.encode("ascii", "replace").decode().replace("?", "_")
+        return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+
+    @app.get("/api/profiles")
+    def profile_list():
+        return {"profiles": profiles.listing(store.root), "current": profile_id(), "colors": list(profiles.COLORS)}
+
+    @app.post("/api/profiles", status_code=201)
+    async def profile_create(request: Request):
+        payload = await _json_body(request)
+        try:
+            return profiles.create(store.root, payload.get("name"), payload.get("color"))
+        except profiles.ProfileError as error:
+            raise HTTPException(422, str(error)) from None
+
+    @app.patch("/api/profiles/{target}")
+    async def profile_update(target: str, request: Request):
+        payload = await _json_body(request)
+        try:
+            return profiles.update(store.root, target, payload.get("name"), payload.get("color"))
+        except profiles.ProfileError as error:
+            raise HTTPException(422, str(error)) from None
+
+    @app.delete("/api/profiles/{target}")
+    def profile_remove(target: str):
+        current = capture.status()
+        if current and current.get("running") and profiles.of_job(store.get(current["scan_id"])) == target:
+            raise HTTPException(409, "이 프로필로 실시간 캡처 중입니다. 먼저 중지하세요.")
+        try:
+            moved = profiles.remove(store.root, target)
+        except profiles.ProfileError as error:
+            raise HTTPException(422, str(error)) from None
+        with boxes_lock:
+            boxes.pop(target, None)
+        return {"removed": target, "kept_at": moved}
 
     @app.post("/api/scans", status_code=202)
     async def upload(request: Request, filename: str, all_shiny: bool = False):
@@ -442,7 +540,8 @@ def create_app(
                     output.write(chunk)
             if not size:
                 raise HTTPException(422, "빈 파일입니다.")
-            store.create(scan_id, filename, options={"all_shiny": True} if all_shiny else None)
+            store.create(scan_id, filename, options={"all_shiny": True} if all_shiny else None,
+                         profile=profile_id())
         except BaseException:
             source.unlink(missing_ok=True)
             folder.rmdir()
@@ -469,7 +568,7 @@ def create_app(
         label = payload.get("label")
         label = label.strip()[:40] or None if isinstance(label, str) else None
         try:
-            return {"id": capture.start(window, label, payload.get("all_shiny") is True)}
+            return {"id": capture.start(window, label, payload.get("all_shiny") is True, profile=profile_id())}
         except live.LiveError as error:
             raise HTTPException(409, str(error)) from None
 
@@ -482,7 +581,7 @@ def create_app(
 
     @app.get("/api/scans")
     def scan_list():
-        rows = cleanup.scans(store, box.saved_counts())
+        rows = cleanup.scans(store, box_of().saved_counts(), profile=profile_id())
         versions = cleanup.reference_versions(store.root)
         return {"scans": rows, "bytes": sum(row["bytes"] for row in rows),
                 "reference": {"versions": versions, "bytes": sum(v["bytes"] for v in versions),
@@ -525,9 +624,12 @@ def create_app(
             ]
         job["analysis"] = _analysis(store.root / str(scan_id), str(scan_id),
                                     job.pop("analysis_status"), job.pop("analysis_error"))
+        owner = profiles.of_job(job)
+        box = box_of(owner)
+        job["profile"] = profiles.get(store.root, owner) or {"id": owner, "name": owner}
         for index, individual in enumerate(job["analysis"]["individuals"]):
             individual["approval"] = box.approval(str(scan_id), index)
-            individual["code_match"] = _code_match(individual)
+            individual["code_match"] = _code_match(individual, box)
         job["auto_save"] = None
         if job["analysis"]["status"] == "done" and job["analysis"]["individuals"]:
             # Which candidates the automatic-save rules would save, and why the others need a look.
@@ -540,13 +642,14 @@ def create_app(
             for item, individual in zip(items, job["analysis"]["individuals"]):
                 individual["auto"] = None if item["status"] == "saved" else {
                     k: item.get(k) for k in ("status", "reasons", "action", "target")}
-            job["auto_save"] = {"enabled": autosave.enabled(store.root), "rule": autosave.RULE_VERSION,
+            job["auto_save"] = {"enabled": autosave.enabled(profile_root(owner)),
+                                "rule": autosave.RULE_VERSION,
                                 "reference": data is not None}
         return job
 
     @app.get("/api/settings")
     def settings_read():
-        return {"auto_save": autosave.enabled(store.root)}
+        return {"auto_save": autosave.enabled(profile_root())}
 
     @app.put("/api/settings")
     async def settings_write(request: Request):
@@ -554,7 +657,7 @@ def create_app(
         value = payload.get("auto_save")
         if not isinstance(value, bool):
             raise HTTPException(422, "자동 저장 설정 값이 올바르지 않습니다.")
-        autosave.set_enabled(store.root, value)
+        autosave.set_enabled(profile_root(), value)
         return {"auto_save": value}
 
     @app.post("/api/scans/{scan_id}/auto-save")
@@ -567,18 +670,18 @@ def create_app(
         if data is None:
             raise HTTPException(409, "기준 데이터가 없어 레벨을 확인할 수 없습니다. 이 컴퓨터에서 reference update를 실행하세요.")
         try:
-            return autosave.run(store, box, str(scan_id), data)
+            return autosave.run(store, scan_box(scan_id), str(scan_id), data)
         except FileNotFoundError as error:
             raise HTTPException(404, str(error)) from None
 
     @app.delete("/api/scans/{scan_id}/individuals/{index}/approval")
     def approval_undo(scan_id: UUID, index: int):
         try:
-            return box.undo_approval(str(scan_id), index)
+            return scan_box(scan_id).undo_approval(str(scan_id), index)
         except Conflict as error:
             raise HTTPException(409, str(error)) from None
 
-    def _code_match(individual: dict) -> dict | None:
+    def _code_match(individual: dict, box: BoxStore) -> dict | None:
         """Spec 6.3: the management code from the nickname, counted within the species read on screen,
         suggests the entry to update. A removed entry is shown, not selected."""
         code = (individual.get("code") or {}).get("value")
@@ -607,6 +710,7 @@ def create_app(
         result_path = store.root / str(scan_id) / RESULT
         if job is None or job["status"] != "ready" or not result_path.is_file():
             raise HTTPException(404, "분석을 마친 스캔을 찾을 수 없습니다.")
+        box = box_of(profiles.of_job(job))
         result = json.loads(result_path.read_text(encoding="utf-8"))
         if not 0 <= index < len(result["individuals"]):
             raise HTTPException(404, "판독 후보를 찾을 수 없습니다.")
@@ -673,17 +777,17 @@ def create_app(
 
     @app.get("/api/pokemon")
     def pokemon_list(species: str | None = None):
-        return {"pokemon": _with_family(box.list(species))}
+        return {"pokemon": _with_family(box_of().list(species))}
 
     @app.get("/api/candies")
     def candy_list():
-        return box.candies()
+        return box_of().candies()
 
     @app.patch("/api/candies/{family}")
     async def candy_edit(family: str, request: Request):
         payload = await _json_body(request)
         try:
-            return box.set_candy(family, payload)
+            return box_of().set_candy(family, payload)
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
 
@@ -704,11 +808,11 @@ def create_app(
         if note is not None and (not isinstance(note, str) or len(note) > 200):
             raise HTTPException(422, "메모는 200자 이하로 적어 주세요.")
         values["cp_source"] = "manual" if values.get("cp") else None
-        return box.add(values, note or None)
+        return box_of().add(values, note or None)
 
     @app.get("/api/pokemon/{pokemon_id}")
     def pokemon_detail(pokemon_id: UUID):
-        entry = box.get(str(pokemon_id))
+        entry = box_of().get(str(pokemon_id))
         if entry is None:
             raise HTTPException(404, "박스에서 개체를 찾을 수 없습니다.")
         return entry
@@ -719,9 +823,9 @@ def create_app(
             data = reference.load(store.root)
         except (OSError, ValueError, KeyError):
             data = None
-        content = export.workbook_bytes(box.list(), data, export.app_version(), box.candies())
+        content = export.workbook_bytes(box_of().list(), data, export.app_version(), box_of().candies())
         return Response(content, media_type=export.MEDIA_TYPE, headers={
-            "Content-Disposition": f'attachment; filename="{export.filename()}"'})
+            "Content-Disposition": _attachment(export.filename())})
 
     @app.get("/api/exports/box-ai.md")
     def export_ai(raids: bool = True):
@@ -730,7 +834,7 @@ def create_app(
             data = reference.load(store.root)
         except (OSError, ValueError, KeyError):
             data = None
-        entries = box.list()
+        entries = box_of().list()
         battles = None
         if raids and data is not None and data.move_stats:
             listing = raid_listing(data)
@@ -742,15 +846,15 @@ def create_app(
                     battles.append((boss, raid_bosses.recommend(store.root, data, entries, boss, {})["summary"]))
                 except raid.RaidError:
                     continue
-        content = ai_export.markdown(entries, data, box.candies(), export.app_version(), battles,
+        content = ai_export.markdown(entries, data, box_of().candies(), export.app_version(), battles,
                                      f"{raid.ENGINE_VERSION}, {max_battle.ENGINE_VERSION}")
         return Response(content.encode("utf-8"), media_type=ai_export.MEDIA_TYPE, headers={
-            "Content-Disposition": f'attachment; filename="{ai_export.filename()}"'})
+            "Content-Disposition": _attachment(ai_export.filename())})
 
     @app.patch("/api/pokemon/{pokemon_id}")
     async def pokemon_edit(pokemon_id: UUID, request: Request):
         payload = await _json_body(request)
-        existing = box.get(str(pokemon_id))
+        existing = box_of().get(str(pokemon_id))
         if existing is None:
             raise HTTPException(404, "박스에서 개체를 찾을 수 없습니다.")
         revision = payload.get("expected_revision")
@@ -779,13 +883,13 @@ def create_app(
         if note is not None and (not isinstance(note, str) or len(note) > 200):
             raise HTTPException(422, "수정 메모는 200자 이하로 적어 주세요.")
         try:
-            return box.edit(str(pokemon_id), values, revision, note or None)
+            return box_of().edit(str(pokemon_id), values, revision, note or None)
         except Conflict as error:
             raise HTTPException(409, str(error)) from None
 
     @app.get("/api/backups")
     def backups_list():
-        return {"backups": backup.listing(store.root)}
+        return {"backups": backup.listing(profile_root())}
 
     @app.post("/api/backups")
     async def backups_create(request: Request):
@@ -793,13 +897,14 @@ def create_app(
         with_scans = payload.get("with_scans") is True
         manifest = backup.create(store.root, with_scans=with_scans,
                                  with_videos=with_scans and payload.get("with_videos") is True,
-                                 app_version=export.app_version())
+                                 app_version=export.app_version(), box_dir=profile_root(),
+                                 profile=current_profile())
         return {"name": Path(manifest["path"]).name, "bytes": manifest["bytes"], "box": manifest["box"],
                 "with_scans": manifest["with_scans"], "with_videos": manifest["with_videos"]}
 
     @app.get("/api/backups/{name}")
     def backups_download(name: str):
-        path = backup.folder(store.root) / name
+        path = backup.folder(profile_root()) / name
         if not backup.NAME.match(name) or not path.is_file():
             raise HTTPException(404, "백업 파일을 찾을 수 없습니다.")
         return FileResponse(path, media_type="application/zip", filename=name)
@@ -809,7 +914,7 @@ def create_app(
         """Receive a backup zip, check it, and keep it until the user confirms the restore."""
         if request.headers.get("content-type") != "application/octet-stream":
             raise HTTPException(415, "백업 파일을 그대로 보내 주세요.")
-        uploads = backup.folder(store.root) / "uploads"
+        uploads = backup.folder(profile_root()) / "uploads"
         uploads.mkdir(exist_ok=True)
         token = uuid4().hex
         path = uploads / f"{token}.zip"
@@ -835,15 +940,18 @@ def create_app(
         payload = await _json_body(request)
         token, name = payload.get("token"), payload.get("name")
         if isinstance(token, str) and len(token) == 32 and all(c in "0123456789abcdef" for c in token):
-            path = backup.folder(store.root) / "uploads" / f"{token}.zip"
+            path = backup.folder(profile_root()) / "uploads" / f"{token}.zip"
         elif isinstance(name, str) and backup.NAME.match(name):
-            path = backup.folder(store.root) / name
+            path = backup.folder(profile_root()) / name
         else:
             raise HTTPException(422, "복원할 백업을 다시 선택하세요.")
         if not path.is_file():
             raise HTTPException(404, "백업 파일을 찾을 수 없습니다. 다시 올려 주세요.")
         try:
-            result = backup.restore(store.root, path, export.app_version())
+            result = backup.restore(store.root, path, export.app_version(), box_dir=profile_root(),
+                                    profile=current_profile())
+            with boxes_lock:
+                boxes.pop(profile_id(), None)  # the database file was replaced
         except backup.BackupError as error:
             raise HTTPException(422, str(error)) from None
         if token:
@@ -860,7 +968,7 @@ def create_app(
         if isinstance(number, str) and number.strip().isdigit():
             number = int(number.strip())
         try:
-            return box.set_code(str(pokemon_id), number, revision, payload.get("swap") is True)
+            return box_of().set_code(str(pokemon_id), number, revision, payload.get("swap") is True)
         except CodeTaken as error:
             holder = error.holder
             return JSONResponse({"detail": str(error), "holder": {key: holder.get(key) for key in (
@@ -873,7 +981,7 @@ def create_app(
     @app.delete("/api/pokemon/{pokemon_id}", status_code=204)
     def pokemon_delete(pokemon_id: UUID, revision: int):
         try:
-            box.delete(str(pokemon_id), revision)
+            box_of().delete(str(pokemon_id), revision)
         except Conflict as error:
             raise HTTPException(409, str(error)) from None
 

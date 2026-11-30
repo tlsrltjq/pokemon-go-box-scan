@@ -323,7 +323,7 @@ function savedRow(individual, index, duplicate = false) {
       element("div", { class: "cell c-result" },
         element("span", { class: approval.deleted ? "badge" : "badge neutral" },
           `${approval.species ?? ""} ${approval.code ?? ""}` + (approval.deleted ? " · 제거됨" : approval.auto ? " 자동 저장" : " 저장됨")),
-        element("a", { href: `/box#${approval.pokemon_id}` }, "박스에서 보기"))),
+        element("a", { href: `box#${approval.pokemon_id}` }, "박스에서 보기"))),
     element("div", { class: "cand-sub" },
       duplicate ? element("span", { class: "muted" }, "이미 저장한 후보입니다.") : null,
       approval.undoable ? undoButton(index, approval) : null,
@@ -342,7 +342,7 @@ function undoButton(index, approval) {
     if (!confirm(what)) return;
     button.disabled = true;
     try {
-      await jsonResponse(await fetch(`/api/scans/${encodeURIComponent(currentScan)}/individuals/${index}/approval`, { method: "DELETE" }));
+      await jsonResponse(await fetch(`api/scans/${encodeURIComponent(currentScan)}/individuals/${index}/approval`, { method: "DELETE" }));
       await monitor(currentScan);
     } catch (error) {
       alert(error.message);
@@ -359,7 +359,7 @@ function formPicker(individual, species) {
   const holder = element("label", { class: "inline-field form-pick", hidden: "" }, element("span", {}, "모습"));
   if (!species) return holder;
   if (!formLists.has(species)) {
-    formLists.set(species, fetch(`/api/raid/options?species=${encodeURIComponent(species)}`).then(jsonResponse)
+    formLists.set(species, fetch(`api/raid/options?species=${encodeURIComponent(species)}`).then(jsonResponse)
       .then(options => options.boss?.forms ?? []).catch(() => []));
   }
   formLists.get(species).then(forms => {
@@ -499,12 +499,12 @@ function candidateRow(individual, index) {
       `${entry.code}번 갱신 · CP ${entry.cp ?? "-"}${same ? " · IV 일치" : ""}` + (entry.id === match?.pokemon_id ? " · 별명 일치" : "")));
   };
   const listed = values.species
-    ? fetch(`/api/pokemon?species=${encodeURIComponent(values.species)}`).then(jsonResponse)
+    ? fetch(`api/pokemon?species=${encodeURIComponent(values.species)}`).then(jsonResponse)
       .then(({ pokemon }) => pokemon.forEach(addOption))
     : Promise.resolve();
   listed.then(async () => {
     if (!match) return;
-    if (!existing.has(match.pokemon_id)) addOption(await jsonResponse(await fetch(`/api/pokemon/${match.pokemon_id}`)));
+    if (!existing.has(match.pokemon_id)) addOption(await jsonResponse(await fetch(`api/pokemon/${match.pokemon_id}`)));
     target.value = match.pokemon_id;
     syncFlags();
     refresh();
@@ -525,7 +525,7 @@ function candidateRow(individual, index) {
     const entry = existing.get(target.value);
     try {
       const saved = await jsonResponse(await fetch(
-        `/api/scans/${encodeURIComponent(currentScan)}/individuals/${index}/approve`, {
+        `api/scans/${encodeURIComponent(currentScan)}/individuals/${index}/approve`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -588,7 +588,7 @@ function showAutoSave(analysis, info) {
   save.addEventListener("click", async () => {
     save.disabled = true;
     try {
-      const result = await jsonResponse(await fetch(`/api/scans/${encodeURIComponent(currentScan)}/auto-save`, { method: "POST" }));
+      const result = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(currentScan)}/auto-save`, { method: "POST" }));
       message.textContent = `${result.saved.length}마리 저장, 확인 필요 ${result.check.length}마리`;
       await monitor(currentScan);
     } catch (error) {
@@ -598,7 +598,7 @@ function showAutoSave(analysis, info) {
   });
   toggle.querySelector("input").addEventListener("change", async event => {
     try {
-      await jsonResponse(await fetch("/api/settings", {
+      await jsonResponse(await fetch("api/settings", {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ auto_save: event.target.checked }),
       }));
@@ -671,7 +671,7 @@ function showAnalysis(analysis, autoSave = null) {
 
 async function monitor(id) {
   while (true) {
-    const scan = await jsonResponse(await fetch(`/api/scans/${encodeURIComponent(id)}`));
+    const scan = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(id)}`));
     if (scan.status === "failed") {
       status.textContent = scan.error;
       return;
@@ -728,12 +728,12 @@ form.addEventListener("submit", event => {
     status.textContent = "영상을 Mac에 저장하고 있습니다.";
     const params = new URLSearchParams({ filename: file.name });
     if (document.querySelector("#upload-shiny")?.checked) params.set("all_shiny", "true");
-    const scan = await jsonResponse(await fetch(`/api/scans?${params}`, {
+    const scan = await jsonResponse(await fetch(`api/scans?${params}`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: file,
     }));
-    history.replaceState(null, "", `/?scan=${encodeURIComponent(scan.id)}`);
+    history.replaceState(null, "", `./?scan=${encodeURIComponent(scan.id)}`);
     await monitor(scan.id);
   });
 });
@@ -963,7 +963,7 @@ function showLive(session) {
 async function loadWindows() {
   liveStatus.textContent = "창 목록을 읽고 있습니다.";
   try {
-    const { windows } = await jsonResponse(await fetch("/api/live/windows"));
+    const { windows } = await jsonResponse(await fetch("api/live/windows"));
     liveSelect.replaceChildren(...windows.map(w => element("option", { value: w.id },
       `${w.suggested ? "★ " : ""}${w.app}${w.title && w.title !== w.app ? ` · ${w.title}` : ""} (${w.width}×${w.height})`)));
     liveStatus.textContent = windows.length
@@ -983,7 +983,7 @@ liveForm.addEventListener("submit", event => {
     liveStart.disabled = true;
     try {
       const label = liveSelect.selectedOptions[0]?.textContent.replace(/^★ /, "").split(" (")[0];
-      const scan = await jsonResponse(await fetch("/api/live/start", {
+      const scan = await jsonResponse(await fetch("api/live/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ window_id: Number(liveSelect.value), label,
@@ -992,7 +992,7 @@ liveForm.addEventListener("submit", event => {
       gallery.replaceChildren();
       cards.replaceChildren();
       renderedCards = [];
-      history.replaceState(null, "", `/?scan=${encodeURIComponent(scan.id)}`);
+      history.replaceState(null, "", `./?scan=${encodeURIComponent(scan.id)}`);
       showLive({ running: true, seconds: 0, frames: 0, appraisals: 0 });
       await monitor(scan.id);
     } finally {
@@ -1005,7 +1005,7 @@ liveStop.addEventListener("click", async () => {
   liveStop.disabled = true;
   liveStatus.textContent = "남은 프레임을 읽고 마무리하고 있습니다.";
   try {
-    await jsonResponse(await fetch("/api/live/stop", { method: "POST" }));
+    await jsonResponse(await fetch("api/live/stop", { method: "POST" }));
     liveStatus.textContent = "캡처를 마쳤습니다. 아래 후보를 확인하고 저장하세요.";
   } catch (error) {
     liveStatus.textContent = error.message;
@@ -1016,7 +1016,7 @@ liveStop.addEventListener("click", async () => {
 
 document.querySelector("#live-refresh").addEventListener("click", loadWindows);
 loadWindows();
-fetch("/api/live").then(jsonResponse).then(({ session, unavailable }) => {
+fetch("api/live").then(jsonResponse).then(({ session, unavailable }) => {
   if (unavailable) {
     // Live capture needs a Mac: say so where the button would be and open the upload tab.
     liveStatus.textContent = unavailable;
@@ -1025,7 +1025,7 @@ fetch("/api/live").then(jsonResponse).then(({ session, unavailable }) => {
     selectTab("tab-upload");
   }
   if (session?.running && !previous) {
-    history.replaceState(null, "", `/?scan=${encodeURIComponent(session.scan_id)}`);
+    history.replaceState(null, "", `./?scan=${encodeURIComponent(session.scan_id)}`);
     run(() => monitor(session.scan_id));
   }
 }).catch(() => {});
@@ -1061,13 +1061,13 @@ function scanItem(scan) {
   const remove = element("button", { type: "button", class: "danger" }, "삭제");
   trim.hidden = scan.trimmed || (!scan.video && !scan.frames);
   trim.disabled = remove.disabled = scan.busy;
-  trim.addEventListener("click", () => cleanupAction(`/api/scans/${scan.id}/trim`, "POST",
+  trim.addEventListener("click", () => cleanupAction(`api/scans/${scan.id}/trim`, "POST",
     `${name}의 원본 영상과 프레임을 지울까요?\n판독 결과와 개체별 대표 이미지는 남고, 이 스캔은 다시 판독할 수 없습니다.`));
-  remove.addEventListener("click", () => cleanupAction(`/api/scans/${scan.id}`, "DELETE",
+  remove.addEventListener("click", () => cleanupAction(`api/scans/${scan.id}`, "DELETE",
     `${name} 스캔을 통째로 지울까요? 되돌릴 수 없습니다.` +
     (scan.saved ? `\n박스에 저장한 ${scan.saved}개체의 값은 남지만, 이력의 출처 링크는 열리지 않습니다.` : "")));
   return element("li", { class: scan.id === currentScan ? "current" : null },
-    element("div", { class: "scan-title" }, element("a", { href: `/?scan=${encodeURIComponent(scan.id)}` }, name)),
+    element("div", { class: "scan-title" }, element("a", { href: `./?scan=${encodeURIComponent(scan.id)}` }, name)),
     element("div", { class: "muted" }, `${date} · ${formatBytes(scan.bytes)} · ${found} · ${kept}` +
       (scan.busy ? " · 처리 중" : "")),
     element("div", { class: "actions" }, trim, remove));
@@ -1075,7 +1075,7 @@ function scanItem(scan) {
 
 async function loadScans(updateSummary = true) {
   try {
-    const data = await jsonResponse(await fetch("/api/scans"));
+    const data = await jsonResponse(await fetch("api/scans"));
     if (updateSummary) {
       storageSummary.textContent = `스캔 ${data.scans.length}개 ${formatBytes(data.bytes)} · 기준 데이터 ${formatBytes(data.reference.bytes)}`;
     }
@@ -1084,7 +1084,7 @@ async function loadScans(updateSummary = true) {
     referenceCleanup.replaceChildren(...(old.length ? [
       element("p", { class: "muted" }, `예전 기준 데이터 ${old.length}개(${formatBytes(data.reference.prunable)})는 쓰지 않습니다. 지금 쓰는 버전과 바로 전 버전은 남깁니다.`),
       Object.assign(element("button", { type: "button", class: "secondary" }, "예전 기준 데이터 지우기"), {
-        onclick: () => cleanupAction("/api/reference/prune", "POST",
+        onclick: () => cleanupAction("api/reference/prune", "POST",
           `예전 기준 데이터 ${old.length}개(${formatBytes(data.reference.prunable)})를 지울까요?`),
       })] : []));
   } catch (error) {

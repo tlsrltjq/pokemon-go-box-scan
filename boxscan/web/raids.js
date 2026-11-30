@@ -245,7 +245,7 @@ function openBoss(group) {
     ...boss.notes.map(note => element("p", { class: "muted" }, note)),
     ...(boss.tier_source ? [tierPicker(boss)] : []),
     element("div", { class: "boss-result" }, ...detailLines(boss, results.get(key(boss)))));
-  const page = boss.kind === "max" ? "/max" : "/raid";
+  const page = boss.kind === "max" ? "max" : "raid";
   body.append(element("p", {}, openInForm(element("a", { class: "button secondary", href: `${page}?${detailParams(boss)}` },
     boss.kind === "max" ? "이 보스 직접 계산 (회피·구슬·제한 시간 등)" : "이 보스 직접 계산 (날씨·회피·재입장 등)"),
   () => `${page}?${detailParams(boss)}`)));
@@ -319,10 +319,10 @@ function renderNext() {
       if (boss.temp) params.set("temp", boss.temp);
       if (boss.shadow) params.set("shadow", "1");
       const start = parseLocal(event.start);
-      return openInForm(element("a", { class: "next-card", href: `/raid?${params}` },
+      return openInForm(element("a", { class: "next-card", href: `raid?${params}` },
         avatar({ ...boss, name: boss.species }, "md"),
         element("span", {}, element("strong", {}, boss.name), element("span", {}, `${shortDate(start)} ${clock(start)}부터`))),
-        () => `/raid?${params}`);
+        () => `raid?${params}`);
     })));
 }
 
@@ -340,7 +340,7 @@ function tierPicker(boss) {
     select.disabled = true;
     note.textContent = "저장하고 다시 계산하는 중";
     try {
-      listing = await jsonResponse(await fetch("/api/raids/current/max-tier", {
+      listing = await jsonResponse(await fetch("api/raids/current/max-tier", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ species: boss.species, form: boss.form, tier: select.value || null }),
       }));
@@ -362,7 +362,7 @@ function tierPicker(boss) {
 
 async function recommendOne(boss) {
   try {
-    showResult(boss, await jsonResponse(await fetch("/api/raids/current/recommend", {
+    showResult(boss, await jsonResponse(await fetch("api/raids/current/recommend", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ version: listing.version, kind: boss.kind, index: boss.index, ...readOptions() }),
     })));
@@ -398,7 +398,7 @@ async function recommendAll() {
     if (mine !== run) return;  // a newer run started
     status.textContent = `추천 계산 중 ${done + 1}/${firsts.length}`;
     try {
-      const result = await jsonResponse(await fetch("/api/raids/current/recommend", {
+      const result = await jsonResponse(await fetch("api/raids/current/recommend", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version: listing.version, kind: boss.kind, index: boss.index, ...options }),
       }));
@@ -423,7 +423,7 @@ refreshButton.addEventListener("click", async () => {
   refreshButton.disabled = true;
   status.textContent = "보스 목록과 이벤트 달력을 내려받고 있습니다.";
   try {
-    await load("/api/raids/current/refresh", { method: "POST" });
+    await load("api/raids/current/refresh", { method: "POST" });
     await loadCalendar();
     renderList();
     if (listing.events_error) status.textContent = listing.events_error;
@@ -447,10 +447,10 @@ spriteDownloader(document.querySelector("#sprite-tools"));
 
 (async () => {
   try {
-    const options = await jsonResponse(await fetch("/api/raid/options"));
+    const options = await jsonResponse(await fetch("api/raid/options"));
     form.elements.weather.replaceChildren(...options.weather.map(w => element("option", { value: w.id }, w.name)));
     await loadCalendar();
-    await load("/api/raids/current");
+    await load("api/raids/current");
   } catch (error) {
     status.textContent = error.message;
   }

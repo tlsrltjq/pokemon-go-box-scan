@@ -110,7 +110,7 @@ function editForm(entry, onDone) {
     submits.forEach(button => { button.disabled = true; });
     message.replaceChildren();
     try {
-      const added = await jsonResponse(await fetch(entry ? `/api/pokemon/${entry.id}` : "/api/pokemon", {
+      const added = await jsonResponse(await fetch(entry ? `api/pokemon/${entry.id}` : "api/pokemon", {
         method: entry ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -292,7 +292,7 @@ function entryPanel(entry) {
       toggle.textContent = "이력 보기";
       return;
     }
-    const detail = await jsonResponse(await fetch(`/api/pokemon/${entry.id}`));
+    const detail = await jsonResponse(await fetch(`api/pokemon/${entry.id}`));
     history.replaceChildren(...detail.revisions.map(revisionItem));
     history.hidden = false;
     toggle.textContent = "이력 닫기";
@@ -301,7 +301,7 @@ function entryPanel(entry) {
     const name = `${displayName(entry)} ${entry.code ?? ""}`.trim();
     if (!confirm(`${name}을(를) 박스에서 제거할까요? 이력과 관리 번호는 남고, 번호는 다시 쓰지 않습니다.`)) return;
     try {
-      await jsonResponse(await fetch(`/api/pokemon/${entry.id}?revision=${entry.revision}`, { method: "DELETE" }));
+      await jsonResponse(await fetch(`api/pokemon/${entry.id}?revision=${entry.revision}`, { method: "DELETE" }));
       closePanel(true);
       await load();
     } catch (error) {
@@ -345,7 +345,7 @@ function codeChanger(entry) {
   const message = element("span", { class: "muted", role: "status" });
   const form = element("form", { class: "code-form" },
     element("span", { class: "max-edit-label" }, `${entry.species ?? ""} 관리 번호`), number, button, message);
-  const send = swap => fetch(`/api/pokemon/${entry.id}/code`, {
+  const send = swap => fetch(`api/pokemon/${entry.id}/code`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ number: Number(number.value), expected_revision: entry.revision, swap }),
   }).then(jsonResponse);
@@ -518,7 +518,7 @@ spriteDownloader(document.querySelector("#sprite-tools"));
 
 async function load() {
   const [pokemon, resources] = await Promise.all([
-    fetch("/api/pokemon").then(jsonResponse), fetch("/api/candies").then(jsonResponse)]);
+    fetch("api/pokemon").then(jsonResponse), fetch("api/candies").then(jsonResponse)]);
   entries = pokemon.pokemon;
   candies = resources.candies;
   showCandies(resources);
@@ -557,7 +557,7 @@ function showCandies(resources) {
       const get = name => row.querySelector(`input[name=${name}]`).value.trim();
       save.disabled = true;
       try {
-        await jsonResponse(await fetch(`/api/candies/${encodeURIComponent(family)}`, {
+        await jsonResponse(await fetch(`api/candies/${encodeURIComponent(family)}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ candy: get("candy"), xl: get("xl"), energy: get("energy"), energy_kind: values.energy_kind }),
         }));
@@ -589,9 +589,9 @@ function summaryText(summary) {
 }
 
 async function loadBackups() {
-  const { backups } = await jsonResponse(await fetch("/api/backups"));
+  const { backups } = await jsonResponse(await fetch("api/backups"));
   backupList.replaceChildren(...backups.slice(0, 10).map(item => element("li", {},
-    element("a", { href: `/api/backups/${encodeURIComponent(item.name)}`, download: item.name }, item.name),
+    element("a", { href: `api/backups/${encodeURIComponent(item.name)}`, download: item.name }, item.name),
     ` · ${formatBytes(item.bytes)}${item.kind === "restore_safety" ? " · 복원 전 자동 백업" : ""}`)));
   if (!backups.length) backupList.replaceChildren(element("li", { class: "muted" }, "아직 만든 백업이 없습니다."));
 }
@@ -603,13 +603,13 @@ document.querySelector("#backup-form").addEventListener("submit", async event =>
   button.disabled = true;
   backupStatus.textContent = "백업을 만들고 있습니다.";
   try {
-    const result = await jsonResponse(await fetch("/api/backups", {
+    const result = await jsonResponse(await fetch("api/backups", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ with_scans: form.elements.with_scans.checked, with_videos: form.elements.with_videos.checked }),
     }));
     backupStatus.replaceChildren(`백업을 만들었습니다 (박스 ${result.box.pokemon}개체, ${formatBytes(result.bytes)}). `,
-      element("a", { href: `/api/backups/${encodeURIComponent(result.name)}`, download: result.name }, "내려받기"));
+      element("a", { href: `api/backups/${encodeURIComponent(result.name)}`, download: result.name }, "내려받기"));
     await loadBackups();
   } catch (error) {
     backupStatus.textContent = error.message;
@@ -624,7 +624,7 @@ restoreInput.addEventListener("change", async () => {
   if (!file) return;
   restorePreview.textContent = "백업 파일을 검사하고 있습니다.";
   try {
-    const { token, summary } = await jsonResponse(await fetch("/api/backups/preview", {
+    const { token, summary } = await jsonResponse(await fetch("api/backups/preview", {
       method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
     }));
     const confirmButton = element("button", { type: "button", class: "danger" }, "이 백업으로 복원");
@@ -635,7 +635,7 @@ restoreInput.addEventListener("change", async () => {
     confirmButton.addEventListener("click", async () => {
       confirmButton.disabled = true;
       try {
-        const result = await jsonResponse(await fetch("/api/backups/restore", {
+        const result = await jsonResponse(await fetch("api/backups/restore", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
         }));
         restorePreview.replaceChildren(element("p", {},

@@ -38,19 +38,22 @@ class JobStore:
         """)
         # Added after the first release; existing local databases gain the columns here.
         columns = {row[1] for row in db.execute("PRAGMA table_info(scans)")}
-        for column in ("analysis_status", "analysis_error", "options"):
+        for column in ("analysis_status", "analysis_error", "options", "profile"):
             if column not in columns:
                 db.execute(f"ALTER TABLE scans ADD COLUMN {column} TEXT")
 
-    def create(self, scan_id: str, filename: str, status: str = "queued", options: dict | None = None) -> None:
+    def create(self, scan_id: str, filename: str, status: str = "queued", options: dict | None = None,
+               profile: str | None = None) -> None:
         """A live capture starts as ready: it has no video for the worker to extract. Options are what
-        the user said about the whole recording ({"all_shiny": true}: filmed with the 이로치 search)."""
+        the user said about the whole recording ({"all_shiny": true}: filmed with the 이로치 search).
+        `profile` is the box the scan is for (None: 기본, as for scans made before profiles)."""
         if status not in ("queued", "ready"):
             raise ValueError(status)
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute(
-                "INSERT INTO scans (id, filename, status, options) VALUES (?, ?, ?, ?)",
-                (scan_id, filename, status, json.dumps(options) if options else None),
+                "INSERT INTO scans (id, filename, status, options, profile) VALUES (?, ?, ?, ?, ?)",
+                (scan_id, filename, status, json.dumps(options) if options else None,
+                 None if profile in (None, "default") else profile),
             )
 
     def with_analysis(self, status: str) -> list[str]:
@@ -94,10 +97,14 @@ class JobStore:
                 (status, error, scan_id),
             )
 
-    def all(self) -> list[dict]:
+    def all(self, profile: str | None = None) -> list[dict]:
+        """Every scan, or only one profile's (기본 also has the scans made before profiles)."""
         with closing(sqlite3.connect(self.database)) as db:
             db.row_factory = sqlite3.Row
-            return [_with_options(dict(row)) for row in db.execute("SELECT * FROM scans ORDER BY rowid")]
+            rows = [_with_options(dict(row)) for row in db.execute("SELECT * FROM scans ORDER BY rowid")]
+        if profile is None:
+            return rows
+        return [row for row in rows if (row.get("profile") or "default") == profile]
 
     def delete(self, scan_id: str) -> None:
         with closing(sqlite3.connect(self.database)) as db, db:

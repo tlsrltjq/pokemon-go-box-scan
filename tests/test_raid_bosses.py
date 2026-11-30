@@ -430,11 +430,11 @@ class CurrentRaidApiTests(unittest.TestCase):
         for asset in ("/assets/raids.js", "/assets/calendar.js", "/assets/events.js"):
             self.assertEqual(self.client.get(asset).status_code, 200)
         old = self.client.get("/raids", follow_redirects=False)  # the former 레이드·이벤트 page
-        self.assertEqual((old.status_code, old.headers["location"]), (307, "/raid"))
+        self.assertEqual((old.status_code, old.headers["location"]), (307, "raid"))  # relative, so /p/<id>/raids stays in the profile
         for path in ("/", "/box", "/raid", "/max", "/events"):
-            text = self.client.get(path).text
-            self.assertIn('<a href="/events"', text)
-            self.assertIn('<a href="/raid"', text)
+            text = self.client.get(path).text  # relative links: the same page works under /p/<id>/
+            self.assertIn('<a href="events"', text)
+            self.assertIn('<a href="raid"', text)
             self.assertNotIn("레이드·이벤트", text)
         self.assertEqual(self.calls, [])  # opening the pages never downloads
 

@@ -14,7 +14,7 @@ function range(summary, unit = "", digits = 0) {
 }
 
 async function loadOptions() {
-  const options = await jsonResponse(await fetch("/api/max/options"));
+  const options = await jsonResponse(await fetch("api/max/options"));
   document.querySelector("#species-list").replaceChildren(...options.species.map(name => element("option", { value: name })));
   fill(form.elements.tier, options.tiers.map(t => ({ id: t.id, name: `${t.name} · HP ${t.hp.toLocaleString()}` })));
   options.tiers.forEach(t => { tierDefaults[t.id] = t.time_limit; });
@@ -28,7 +28,7 @@ async function loadBoss() {
   const formField = document.querySelector("#form-field");
   if (!species) return;
   try {
-    const { boss } = await jsonResponse(await fetch(`/api/max/options?species=${encodeURIComponent(species)}`));
+    const { boss } = await jsonResponse(await fetch(`api/max/options?species=${encodeURIComponent(species)}`));
     const moves = document.querySelector("#boss-moves");
     moves.textContent = `보스 스페셜어택 (들어가기 전에는 모름): ${boss.charged.map(m => m.type ? `${m.name}(${m.type})` : m.name).join(", ")}`;
     moves.hidden = !boss.charged.length;
@@ -151,7 +151,7 @@ form.addEventListener("submit", async event => {
   button.disabled = true;
   status.textContent = "계산하고 있습니다.";
   try {
-    const result = await jsonResponse(await fetch("/api/max/recommend", {
+    const result = await jsonResponse(await fetch("api/max/recommend", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -210,7 +210,7 @@ manualDialog.addEventListener("close", () => {
 });
 
 function openMaxBoss(params) {
-  history.replaceState(null, "", `/max?${params}`);
+  history.replaceState(null, "", `max?${params}`);
   openManual();
   manualDialog.scrollTop = 0;
   optionsReady.then(() => prefill(params)).catch(error => { status.textContent = error.message; });

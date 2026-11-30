@@ -36,10 +36,11 @@ def _busy(job: dict) -> bool:
     return job["status"] in BUSY or job.get("analysis_status") in (BUSY | {"live"})
 
 
-def scans(store: JobStore, saved: dict[str, int]) -> list[dict]:
-    """Every scan, newest first, with its size and how many candidates were saved to the box."""
+def scans(store: JobStore, saved: dict[str, int], profile: str | None = None) -> list[dict]:
+    """Every scan (or one profile's), newest first, with its size and how many candidates were saved
+    to the box."""
     rows = []
-    for job in store.all():
+    for job in store.all(profile):
         folder = store.root / job["id"]
         if not folder.is_dir():
             continue

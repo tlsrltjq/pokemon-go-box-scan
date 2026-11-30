@@ -91,31 +91,39 @@ AUTO_PREFIX = "boxscan-auto"
 AUTO_INTERVAL_SECONDS = 24 * 3600
 
 
-def ensure_recent(data_dir: Path, app_version: str = "unknown", now: float | None = None) -> dict | None:
+def ensure_recent(data_dir: Path, app_version: str = "unknown", now: float | None = None,
+                  box_dir: Path | None = None, profile: dict | None = None) -> dict | None:
     """Make an automatic backup when the box has entries and no backup is newer than a day."""
     data_dir = data_dir.resolve()
-    if not (data_dir / DATABASE).is_file():
+    box_dir = (box_dir or data_dir).resolve()
+    if not (box_dir / DATABASE).is_file():
         return None
-    target = folder(data_dir)
+    target = folder(box_dir)
     newest = max((path.stat().st_mtime for path in target.glob("*.zip")), default=None) if target.is_dir() else None
     now = time.time() if now is None else now
     if newest is not None and now - newest < AUTO_INTERVAL_SECONDS:
         return None
-    if not BoxStore(data_dir).list():
+    if not BoxStore(box_dir).list():
         return None
-    return create(data_dir, app_version=app_version, prefix=AUTO_PREFIX)
+    return create(data_dir, app_version=app_version, prefix=AUTO_PREFIX, box_dir=box_dir, profile=profile)
 
 
 def create(data_dir: Path, output: Path | None = None, with_scans: bool = False,
-           with_videos: bool = False, app_version: str = "unknown", prefix: str = "boxscan-backup") -> dict:
-    """Write a backup zip and return its manifest with "path" added."""
+           with_videos: bool = False, app_version: str = "unknown", prefix: str = "boxscan-backup",
+           box_dir: Path | None = None, profile: dict | None = None) -> dict:
+    """Write a backup zip and return its manifest with "path" added.
+
+    `box_dir` is the profile's folder (the data folder for 기본): the box comes from there and the
+    zip is written there. Game data and scans always come from the data folder; with a profile,
+    only that profile's scans are included."""
     data_dir = data_dir.resolve()
-    BoxStore(data_dir)  # makes sure the database exists, even when the box is empty
-    output = _unique(output or folder(data_dir) / f"{prefix}-{_stamp()}.zip")
+    box_dir = (box_dir or data_dir).resolve()
+    BoxStore(box_dir)  # makes sure the database exists, even when the box is empty
+    output = _unique(output or folder(box_dir) / f"{prefix}-{_stamp()}.zip")
     files: dict[str, Path] = {}
-    with tempfile.TemporaryDirectory(dir=folder(data_dir)) as temporary:
+    with tempfile.TemporaryDirectory(dir=folder(box_dir)) as temporary:
         work = Path(temporary)
-        _snapshot(data_dir / DATABASE, work / "box.sqlite3")
+        _snapshot(box_dir / DATABASE, work / "box.sqlite3")
         files["box.sqlite3"] = work / "box.sqlite3"
         reference_version = None
         pointer = data_dir / "reference" / "current"
@@ -129,7 +137,9 @@ def create(data_dir: Path, output: Path | None = None, with_scans: bool = False,
         if with_scans and (data_dir / "scans.sqlite3").is_file():
             _snapshot(data_dir / "scans.sqlite3", work / "scans.sqlite3")
             files["scans.sqlite3"] = work / "scans.sqlite3"
-            for scan in sorted(p for p in data_dir.iterdir() if p.is_dir() and re.fullmatch(r"[0-9a-f-]{36}", p.name)):
+            mine = None if profile is None else {job["id"] for job in JobStore(data_dir).all(profile["id"])}
+            for scan in sorted(p for p in data_dir.iterdir() if p.is_dir() and re.fullmatch(r"[0-9a-f-]{36}", p.name)
+                               and (mine is None or p.name in mine)):
                 scans += 1
                 for path in sorted(scan.iterdir()):
                     if path.name == "source" and not with_videos:
@@ -147,6 +157,7 @@ def create(data_dir: Path, output: Path | None = None, with_scans: bool = False,
             "with_scans": with_scans,
             "with_videos": with_scans and with_videos,
             "scans": scans,
+            **({"profile": {"id": profile["id"], "name": profile["name"]}} if profile else {}),
             "files": {name: {"sha256": _sha256(path), "bytes": path.stat().st_size}
                       for name, path in files.items()},
         }
@@ -209,20 +220,24 @@ def inspect(path: Path) -> dict:
         "with_scans": bool(manifest.get("with_scans")),
         "with_videos": bool(manifest.get("with_videos")),
         "scans": manifest.get("scans", 0),
+        "profile": manifest.get("profile"),
     }
 
 
-def restore(data_dir: Path, path: Path, app_version: str = "unknown") -> dict:
-    """Replace the box with the backup's box after checking it and saving the current box."""
+def restore(data_dir: Path, path: Path, app_version: str = "unknown",
+            box_dir: Path | None = None, profile: dict | None = None) -> dict:
+    """Replace the box with the backup's box after checking it and saving the current box.
+    With a profile, its box is replaced and the scans added from the backup belong to it."""
     data_dir = data_dir.resolve()
+    box_dir = (box_dir or data_dir).resolve()
     summary = inspect(path)
-    safety = create(data_dir, app_version=app_version, prefix="before-restore")
+    safety = create(data_dir, app_version=app_version, prefix="before-restore", box_dir=box_dir, profile=profile)
     added_scans = 0
-    with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory(dir=folder(data_dir)) as temporary:
+    with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory(dir=folder(box_dir)) as temporary:
         work = Path(temporary)
         staged = work / DATABASE
         staged.write_bytes(archive.read("box.sqlite3"))
-        os.replace(staged, data_dir / DATABASE)
+        os.replace(staged, box_dir / DATABASE)
         names = archive.namelist()
         reference_root = data_dir / "reference"
         for name in names:
@@ -245,6 +260,8 @@ def restore(data_dir: Path, path: Path, app_version: str = "unknown") -> dict:
                     if (data_dir / row["id"]).exists():
                         continue  # an existing scan is never overwritten
                     keep = {k: v for k, v in row.items() if k in columns}
+                    if "profile" in columns:  # the scan belongs to the box it is restored into
+                        keep["profile"] = None if profile is None or profile["id"] == "default" else profile["id"]
                     cursor = live.execute(
                         f"INSERT OR IGNORE INTO scans ({', '.join(keep)}) VALUES ({', '.join('?' * len(keep))})",
                         list(keep.values()))

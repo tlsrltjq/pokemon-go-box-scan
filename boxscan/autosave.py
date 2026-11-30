@@ -183,8 +183,15 @@ def run(store, box, scan_id: str, data) -> dict:
 
 
 def after_analysis(store, scan_id: str) -> None:
-    """Called when a scan's analysis is done: save automatically when the user turned it on."""
-    if not enabled(store.root):
+    """Called when a scan's analysis is done: save automatically when the user turned it on for the
+    profile the scan belongs to, into that profile's box."""
+    from . import profiles
+
+    profile = profiles.of_job(store.get(scan_id))
+    if profiles.get(store.root, profile) is None:  # the profile was removed meanwhile
+        return
+    root = profiles.folder(store.root, profile)
+    if not enabled(root):
         return
     try:
         from . import reference
@@ -193,6 +200,6 @@ def after_analysis(store, scan_id: str) -> None:
         data = reference.load(store.root)
         if data is None:  # without game data no level can be fixed, so nothing would pass
             return
-        run(store, BoxStore(store.root), scan_id, data)
+        run(store, BoxStore(root), scan_id, data)
     except Exception:  # automatic saving never fails the analysis; the candidates stay for review
         traceback.print_exc(file=sys.stderr)
