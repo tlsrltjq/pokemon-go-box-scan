@@ -1,0 +1,131 @@
+# Windows에서 스캔하기 — Mac·Windows 모듈 분리 설계안
+
+- 문서 ID: `pokemon-go-box-scan-windows-scan`
+- 작성일: 2026-11-30 (Asia/Seoul)
+- 상태: **설계안, 구현 전.** 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md)는 "영상 처리와 OCR은 Mac에서 실행"을 정하고 있다. 구현하려면 이 문구를 먼저 바꿔야 하며, 바꿀지는 사용자가 정한다(8장).
+- 관련: [mobile-architecture.md](mobile-architecture.md) 4.3(OCR을 하나로 할지), [box-transfer.md](box-transfer.md)(휴대폰 박스를 웹에서 보기)
+
+## 1. 질문과 결론
+
+질문(2026-11-30 사용자): Windows용 스캔 모듈을 따로 만들어 붙이면 어떤가. Mac 전용 모듈과 Windows 전용 모듈을 나눠 진행하고 싶다.
+
+결론:
+
+1. **나눌 곳이 좁아서 해 볼 만하다.** 운영체제에 매인 것은 OCR과 실시간 캡처 둘뿐이다. 프레임 추출(FFmpeg), IV 막대 판독, 값 추출·개체 묶기, 박스, 추천은 Python이라 그대로 쓴다(2장).
+2. **Windows 내장 OCR이 한국어를 지원한다.** 2026-11-30 이 Windows PC에서 `Windows.Media.Ocr`의 사용 가능 언어가 `ko`·`en-US`로 나왔다. 따로 설치할 것이 없고 네트워크를 쓰지 않는다.
+3. **가장 큰 위험은 OCR 엔진이 바뀌면 판독 규칙이 다르게 동작하는 것이다.** `fields.py`는 Apple Vision의 줄 나눔과 상자 위치에 맞춰져 있다. 같은 실제 프레임을 두 OCR로 읽어 비교하는 단계(5장 3단계)를 건너뛰지 않는다.
+4. **Windows는 녹화 영상 업로드부터 한다.** Windows에는 iPhone 화면을 창으로 띄우는 기본 방법이 없어 실시간 캡처는 뒤로 미룬다(6장).
+5. 이 작업은 "휴대폰 앱이 기기 안에서 다 처리"(2026-11-30 결정)에도 쓰인다. 폰 앱도 다른 OCR(Android ML Kit 등)을 쓰게 되므로, OCR이 바뀌어도 규칙이 맞는지를 Windows에서 먼저 확인하는 셈이다.
+
+## 2. 지금 코드에서 운영체제에 매인 곳
+
+| 부분 | 파일 | 지금 | Windows에서 |
+| --- | --- | --- | --- |
+| 1초 프레임 추출 | `video.py` | FFmpeg 실행 | 그대로. FFmpeg 설치 필요(2026-11-30 이 PC에는 없음) |
+| IV 막대 판독·근거 이미지·놓친 기술 재판독 | `ivbars.py`, `analysis.py` | FFmpeg + Python 픽셀 계산 | 그대로 |
+| OCR | `ocr.py`, `vision_ocr.swift` | Swift 도구를 컴파일해 이미지 경로를 넘기고 JSON 줄을 받음 | **새 모듈** |
+| 실시간 캡처 | `live.py`(`build_tool`·`list_windows`·`_stream_command`), `window_capture.swift` | ScreenCaptureKit, PPM 프레임 스트림 + 1초 JPEG 폴더 | **새 모듈**(뒤로 미룸) |
+| 값 추출·개체 묶기·레벨·기술 대조 | `fields.py`, `analysis.py`, `level.py`, `moves.py` | Python | 그대로. 단 OCR 출력에 맞는지 비교 필요 |
+| 박스·추천·이벤트·웹 화면 | `box.py`, `raid.py`, `max_battle.py`, `api.py`, `web/` | Python·HTML | 그대로. 2026-11-30 Windows에서 서버를 띄워 다섯 화면이 열리는 것을 확인 |
+
+Mac 전용 부분은 이미 실행할 때 확인한다(`ocr.swiftc()`가 Mac이 아니면 `None`). 그래서 Windows에서도 서버는 뜨고, 스캔 화면은 "Mac에서만 실행할 수 있습니다"를 보여 준다.
+
+## 3. 모듈 경계
+
+### 3.1 OCR 엔진
+
+모든 엔진은 지금 `vision_ocr.swift`와 같은 모양을 돌려준다.
+
+```text
+recognize(images) -> {path: {"width", "height", "lines": [{"text", "confidence", "box": [x, y, w, h]}], "error"?}}
+```
+
+- `box`는 **입력 프레임 기준** 픽셀, 왼쪽 위 원점. 엔진 안에서 이미지를 키워 읽더라도 좌표는 원래 프레임 크기로 되돌린다. `fields.py`가 프레임 폭 비율과 픽셀 크기를 쓰기 때문이다.
+- `lines`는 위에서 아래 순서.
+- `confidence`는 엔진이 주지 않으면 `null`. 지금 판독 규칙(`fields.py`·`analysis.py`)은 이 값을 쓰지 않는다(2026-11-30 확인).
+- 엔진마다 `name`·`version`을 둔다. 지금 `analysis.json`의 `"ocr": recognizer_version()`(`apple-vision-accurate-ko-en/<해시>`) 자리에 Windows는 `windows-media-ocr-ko/<해시>`처럼 남겨, 어느 엔진으로 읽었는지 결과마다 알 수 있게 한다.
+- `available()`은 쓸 수 있는지와 이유를 돌려준다(`doctor`와 스캔 화면 안내에 사용).
+
+### 3.2 캡처 도구 (6장에서 다룸)
+
+`list_windows() -> [{id, title, app, suggested}]`와 `stream_command(window, folder) -> argv`. 명령은 지금처럼 표준 출력에 작은 PPM 프레임을, `folder`에 1초마다 JPEG를 쓴다. `live.Session`은 바꾸지 않는다.
+
+### 3.3 폴더 구조(안)
+
+```text
+boxscan/
+  platforms/
+    __init__.py        # sys.platform으로 엔진·캡처 도구 고르기, BOXSCAN_OCR로 직접 지정 가능
+    mac/
+      ocr.py           # 지금 ocr.py의 Swift 부분
+      vision_ocr.swift
+      window_capture.swift
+    windows/
+      ocr.py
+      windows_ocr.ps1  # 또는 Python WinRT (4장)
+  ocr.py               # 남겨 두고 platforms를 부르는 얇은 입구 (기존 import 유지)
+```
+
+Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.tooling/`의 컴파일 결과는 바뀌지 않는다.
+
+## 4. Windows OCR 모듈
+
+### 4.1 구현 방법
+
+| 방법 | 장점 | 단점 |
+| --- | --- | --- |
+| **PowerShell 도우미 스크립트 (권장, 1판)** | Windows PowerShell 5.1에서 WinRT를 바로 부를 수 있어 새 의존성이 없음(2026-11-30 이 PC에서 `OcrEngine` 로드 확인). Swift 도우미와 같은 "이미지 경로를 넘기고 JSON 줄을 받는" 방식 | WinRT 비동기 호출을 PowerShell에서 기다리는 코드가 번거로움. 속도 미확인 |
+| Python WinRT 패키지(`winrt-Windows.Media.Ocr` 등) | 같은 프로세스 안에서 호출, 빠를 가능성 | `uv.lock`에 Windows 전용 의존성(플랫폼 표시 `sys_platform == 'win32'`) 추가. 패키지 유지 상태 확인 필요 |
+| C# 도우미 | 성능·타입 안전 | .NET SDK 설치·빌드 필요 |
+
+먼저 PowerShell 도우미로 만들고, 실제 프레임 수백 장의 처리 시간이 느리면 Python WinRT로 바꾼다.
+
+### 4.2 Windows에서 생기는 문제(이번에 본 것)
+
+- **글자 인코딩**: 한국어 Windows의 기본 인코딩은 cp949다. 2026-11-30 Windows 단위 테스트에서 하위 프로세스의 한글 메시지가 깨져 1개가 실패했다(`PYTHONIOENCODING=utf-8`이면 통과). 도우미는 UTF-8로 출력하고(`[Console]::OutputEncoding`), `ocr.recognize`는 `encoding="utf-8"`로 읽는다.
+- **열린 파일 잠금**: 같은 테스트에서 SQLite 파일이 열린 채라 임시 폴더를 지우지 못한 오류가 2개 있었다(백업 복원, 관리 번호 테스트). 확인 자체는 통과했다. 실제 백업 복원이 Windows에서 파일을 바꿀 수 있는지 따로 확인한다.
+- **작은 글자**: 판독 프레임은 332×720이다. Windows OCR이 작은 글자에서 약하면 2배로 키워 읽고 좌표를 되돌린다(3.1). 효과는 미확인.
+- **줄 나눔**: Windows OCR은 줄(`OcrLine`) 안에 단어(`OcrWord`)와 단어별 상자를 준다. Vision이 따로 내던 "기술 이름"과 "위력"을 한 줄로 합치면 `fields.py`의 짝짓기가 달라진다. 필요하면 단어 사이 간격이 큰 곳에서 줄을 나누는 보정을 Windows 모듈 안에 둔다(공통 규칙은 건드리지 않는 것이 우선).
+
+## 5. 작업 단계
+
+1. **OCR 경계 분리**(Mac 동작 그대로): `platforms/`와 엔진 고르기, `ocr.py`는 얇은 입구로. `analysis.json`에 엔진 이름 기록. 가짜 엔진으로 테스트. Mac에서 기존 테스트 전부 통과가 완료 기준.
+2. **Windows OCR 모듈**: PowerShell 도우미, UTF-8 출력, 좌표 되돌리기, `available()`·`doctor` 안내(FFmpeg는 `winget` 등 Windows 설치 안내). 테스트는 `sys.platform == "win32"`이고 한국어 OCR이 있을 때만 돌리며, 저장소에 넣은 합성 이미지(직접 그린 한글 CP·HP·기술 줄)로 확인한다.
+3. **실제 프레임 비교**(사용자 데이터, 로컬에서만):
+   - Mac에서 `python -m boxscan backup create --with-scans --with-videos`로 스캔이 든 백업을 만든다. 프레임·`analysis.json`(Vision OCR 원문 포함)·원본 영상과 저장된 박스가 들어 있다.
+   - 사용자가 직접 그 파일을 Windows로 옮겨, 별도 데이터 폴더(`--data-dir`)에 `backup restore`로 푼다. 트레이너 이름·장소가 든 개인 데이터이므로 클라우드 공유 링크 등에 올리지 않는다.
+   - Windows에서 같은 스캔을 `analyze`로 다시 판독한 뒤 `accuracy`로 저장된 값과 비교한다. Mac(Vision)의 같은 수치와 나란히 기록한다(개체 수, 종·CP·HP·IV·기술 일치율, 확인 필요 후보 수).
+   - 차이가 크면 4.2의 보정을 Windows 모듈에 넣고 다시 잰다. 공통 규칙을 고쳐야 하면 Mac 결과가 나빠지지 않는지 함께 확인한다.
+4. **Windows 업로드 판독 흐름**: 워커·업로드·판독 카드·자동 저장을 Windows에서 처음부터 끝까지 확인. 안내 문구의 "Mac에서"를 운영체제에 맞게 바꾼다.
+5. (나중에) **Windows 실시간 캡처**(6장).
+
+## 6. Windows 실시간 캡처 (뒤로 미룸)
+
+- 화면 캡처 자체는 `Windows.Graphics.Capture`로 창 하나를 읽을 수 있다(문서상, 미확인).
+- 문제는 **휴대폰 화면을 Windows 창으로 띄우는 방법**이다. Windows에는 QuickTime 동영상 녹화나 AirPlay 수신 같은 iPhone 화면 띄우기가 기본으로 없다. 서드파티 AirPlay 수신 앱은 확인하지 않았다.
+- Android 휴대폰이면 scrcpy 같은 도구로 USB 연결 화면을 창으로 띄울 수 있다(미확인). 그 경우 캡처 도구는 창 목록에서 그 창을 추천하면 된다.
+- 그래서 Windows는 iPhone 화면 기록 파일을 올리는 경로를 먼저 완성한다. 녹화 파일은 [README](../README.md)의 "Mac 없이 녹화해 두었다가 올리기"와 같은 방법으로 옮긴다(Windows에서는 AirDrop 대신 케이블·파일 공유).
+
+## 7. 규칙 준수
+
+- 바뀌는 것: 실행 위치가 "Mac"에서 "Mac 또는 Windows, 사용자 컴퓨터 안"으로 넓어진다.
+- 그대로인 것: 네트워크 전송 없음(Windows OCR은 기기 안), 외부 AI 호출 없음, 게임 입력·계정 접근 없음, 사용자 영상·프레임·OCR 결과는 로컬 데이터, 테스트와 CI는 합성 입력만.
+- CI: 지금 macOS 실행기에서 돌린다. Windows 모듈을 넣으면 Windows 실행기 작업을 하나 추가해 Windows 전용 테스트를 돌린다(실제 OCR 정확도는 CI가 아니라 3단계 비교로 확인).
+
+## 8. 남은 결정
+
+| 항목 | 선택지 |
+| --- | --- |
+| 규칙·기획서 문구 | "영상 처리와 OCR은 Mac 또는 Windows의 사용자 컴퓨터 안에서 실행"으로 개정 / 그대로 두고 진행하지 않음 |
+| Windows OCR 구현 | PowerShell 도우미(권장, 1판) / Python WinRT / C# |
+| 판독 규칙 보정 위치 | Windows 모듈 안(권장) / 공통 규칙 |
+| 실제 프레임 비교 자료 | Mac 백업(스캔 포함)을 Windows로 옮김 / 같은 녹화를 양쪽에 새로 올림 |
+| Windows 실시간 캡처 | 업로드 완성 뒤 검토(권장) / 함께 진행 |
+
+## 9. 확인하지 않은 것
+
+- Windows OCR의 실제 포켓몬 GO 화면 판독 정확도와 줄 나눔, 332×720 프레임에서의 작은 글자 인식.
+- PowerShell 도우미의 처리 속도(프레임 600장 기준).
+- Windows의 FFmpeg 빌드로 iPhone HEVC 녹화를 읽는지.
+- 실제 백업 복원이 Windows 파일 잠금에 걸리는지.
+- `Windows.Graphics.Capture`, scrcpy, 서드파티 AirPlay 수신 앱의 동작.

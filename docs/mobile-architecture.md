@@ -110,7 +110,7 @@
 | 양쪽 ML Kit | 같은 엔진이라 공통 규칙이 같게 동작. ML Kit은 iOS 한국어 모델도 제공 | 지금 규칙을 ML Kit 결과로 다시 맞춰야 함. 정확도 비교 전 |
 | iPhone Vision, Android ML Kit | iPhone은 지금 규칙을 그대로 씀 | 규칙이 두 OCR 모두에서 맞는지 계속 확인해야 함 |
 
-결정 방법: 같은 실제 녹화 프레임을 Vision과 ML Kit으로 읽어 판독 후보 차이를 비교한 뒤 정한다.
+결정 방법: 같은 실제 녹화 프레임을 Vision과 ML Kit으로 읽어 판독 후보 차이를 비교한 뒤 정한다. 같은 비교를 Windows 내장 OCR로 먼저 해 보는 계획은 [windows-scan.md](windows-scan.md)에 있다(OCR 엔진 경계와 비교 절차를 폰 앱과 함께 쓴다).
 
 ### 4.4 공통 코어를 무엇으로 만들지
 

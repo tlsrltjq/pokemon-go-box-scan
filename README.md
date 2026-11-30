@@ -431,6 +431,7 @@ docs/
   mobile-architecture.md  Android·iPhone 앱의 공통 코어·플랫폼 모듈 분리와 자동 스캔 검토 (결정 전)
   box-transfer.md  휴대폰 앱 박스를 파일(카톡·메일·AirDrop)로 Mac 웹에 옮기는 설계안 (구현 전)
   profiles.md      한 Mac에서 여러 게임 계정 박스를 프로필로 나눠 보는 설계안 (구현 전)
+  windows-scan.md  OCR·캡처를 Mac·Windows 모듈로 나눠 Windows에서 스캔하는 설계안 (구현 전·규칙 개정 필요)
   archive/         초기 조사와 개정 이력
 harness/           검증 방법
 tests/             업로드·프레임 추출 통합 테스트, 합성 IV 막대·OCR 파서 테스트
