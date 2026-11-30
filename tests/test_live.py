@@ -208,6 +208,25 @@ class AssembleTests(unittest.TestCase):
         self.assertEqual([i["frames"] for i in result["individuals"]], [[3, 4]])
 
 
+class RefreshTests(Fixture):
+    def test_a_pass_with_nothing_new_does_not_rewrite_the_result(self):
+        self.store.create("s", "실시간", status="ready")
+        folder = self.root / "data" / "s"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "frame-001.jpg").write_bytes(b"")
+        recognize = fake_recognize({1: DETAIL})
+        session = live.Session(self.store, "s", ["true"], recognize)
+        with mock.patch.object(analysis, "write_result", wraps=analysis.write_result) as write:
+            session._refresh(closed_only=True)
+            written = write.call_count
+            session._refresh(closed_only=True)  # no new frame, same bars
+            self.assertEqual(write.call_count, written)
+            (folder / "frame-002.jpg").write_bytes(b"")
+            session._refresh(closed_only=True)
+            self.assertGreater(write.call_count, written)
+        self.assertEqual(session.current["has"]["detail"], True)
+
+
 class MegaStateTests(unittest.TestCase):
     def test_timer_counts_as_mega_only_without_the_mega_button(self):
         def individual(button):

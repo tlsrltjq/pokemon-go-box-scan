@@ -25,7 +25,9 @@ from .store import JobStore
 FPS = 10
 MAX_SECONDS = 600
 MAX_FRAMES = MAX_SECONDS  # one JPEG per second
-UPDATE_SECONDS = 0.5
+# How often new frames are read and the checklist is updated. Each pass that finds nothing new costs
+# only the IV-bar grouping, so a short interval just cuts the wait (it was 0.5 s).
+UPDATE_SECONDS = 0.15
 SOURCE = mac.CAPTURE_SOURCE
 SUGGESTED_BUNDLES = ("com.apple.ScreenContinuity",)  # iPhone Mirroring
 FRAMELESS_BUNDLES = ("com.apple.QuickTimePlayerX",)  # the phone screen fills the window: no frame to trim
@@ -122,6 +124,7 @@ class Session:
         self._ended = threading.Event()
         self._process: subprocess.Popen | None = None
         self._data = analysis._reference(store.root)
+        self._last_windows: list[dict] | None = None
 
     def start(self) -> None:
         self._process = subprocess.Popen(self.command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -189,6 +192,9 @@ class Session:
             self.frames += [analysis.frame_entry(path, recognized.get(path, {})) for path in new]
             self.frames.sort(key=lambda frame: frame["frame"])
         windows = self._windows(closed_only)
+        if not new and closed_only and windows == self._last_windows:
+            return  # nothing new since the last pass: keep the written result
+        self._last_windows = copy.deepcopy(windows)
         for number, window in enumerate(windows, 1):
             if window["evidence_seconds"] is not None:
                 window["evidence"] = self._evidence(number, window["evidence_seconds"])

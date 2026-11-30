@@ -697,7 +697,8 @@ async function monitor(id) {
         ? "영상 저장 완료. 워커가 작업을 시작할 때까지 기다리는 중입니다."
         : "프레임을 추출하고 있습니다.";
     }
-    await new Promise(resolve => setTimeout(resolve, scan.live?.running ? 700 : 1500));
+    // While capturing, ask often so a check appears soon after the screen is read (was 700 ms).
+    await new Promise(resolve => setTimeout(resolve, scan.live?.running ? 250 : 1500));
   }
 }
 
