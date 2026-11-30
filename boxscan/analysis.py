@@ -199,7 +199,10 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     if individual["species"] and resolved["species"] != screen_name:
         individual["species"] = {**individual["species"], "value": resolved["species"]}
     temp = resolved["temp_evolution"]
-    if temp is None and (individual.get("mega_timer") or {}).get("value"):
+    # 남은 시간 means Mega Evolved only when the 메가진화 button (shown while not evolved) was not seen.
+    timer = bool((individual.get("mega_timer") or {}).get("value")) and \
+        not (individual.get("mega_button") or {}).get("value")
+    if temp is None and timer:
         temp = species.single_mega(data, resolved["species"])  # timer seen, name not changed
     # With the species known, read the nickname's number again so that only what follows the
     # species name counts (폴리곤2 is a name, 폴리곤201 is number 01).
@@ -222,7 +225,7 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
         "screen_name": screen_name,
         "temp_evolution": temp,
         "temp_name": species.TEMP_NAMES.get(temp),
-        "mega_active": bool(temp) or bool((individual.get("mega_timer") or {}).get("value")),
+        "mega_active": bool(temp) or timer,
         "form": resolved["form"],
         "fusion": species.fusion_options(data, resolved["species"]),
     }

@@ -25,6 +25,11 @@ DYNAMAX = re.compile(r"^다이맥스$")
 GIGANTAMAX = re.compile(r"^거다이맥")
 BACKGROUND = re.compile(r"배경은")
 MEGA_TIMER = re.compile(r"남은\s*시간")
+# The "메가진화" button below the 강화 row: shown only while the Pokémon is not Mega Evolved. A
+# "남은 시간" timer is also shown then (2026-11-30 recording: 한카리아스 with the button and 남은 시간
+# 19:01), so the button rules the timer out. A user tag with the same text sits above the type row.
+MEGA_BUTTON = re.compile(r"^메가\s*진화$")
+POWER_UP_BUTTON = re.compile(r"^강화$")
 # Management code the user typed into the in-game nickname (spec 6.3): the species name with a
 # two- or three-digit number at the end ("망나뇽01", "망나뇽 001"). The number counts within the
 # species, so the species read on screen picks the entry. The earlier "PK2" form is still read.
@@ -43,6 +48,9 @@ MAX_SPACING = 0.265  # column distance as a share of the screen width (332 and 7
 # 다이맥스포 (max_dynamax_cannon) does.
 MAX_MOVE = re.compile(r"^(?:(?:거다이|다이)[가-힣]{1,8}|거수[참탄])$")
 MAX_LEVEL = re.compile(r"레벨\s*(\d)")
+# A move at the top level shows "MAX!" instead of 레벨 3 (OCR also gave "MAXE").
+MAX_TOP = re.compile(r"^MAX", re.IGNORECASE)
+MAX_TOP_LEVEL = 3
 # Move rows: a Korean name on the left and its power on the same row at the right, such as
 # "지진 … 140+28". The second number is a bonus: "기술 날씨 보너스" or "메가진화 보너스" on the
 # line below says which. Rows that also show a cost with a comma ("해방 … 100,000") or that are
@@ -167,10 +175,11 @@ def parse_max_moves(lines: list[dict], width: int | None = None) -> list[dict]:
         if column is None:
             continue
         name = NAME_EDGES.sub("", text)
-        if MAX_LEVEL.search(text) or "LOCK" in text.upper():
+        if MAX_LEVEL.search(text) or "LOCK" in text.upper() or MAX_TOP.match(text):
             level = MAX_LEVEL.search(text)
+            level = int(level[1]) if level else MAX_TOP_LEVEL if MAX_TOP.match(text) else None
             move = found.setdefault(column, {"slot": column, "name": None, "level": None, "locked": False})
-            move["level"] = move["level"] or (int(level[1]) if level else None)
+            move["level"] = move["level"] or level
             move["locked"] = move["locked"] or (not level and "LOCK" in text.upper())
         elif (MAX_MOVE.match(name) and not GIGANTAMAX.match(text) and name != "다이맥스") or \
                 (column in MAX_FIXED and name.startswith("다이") and len(name) >= 3):
@@ -363,6 +372,10 @@ def parse_frame(lines: list[dict], width: int | None = None) -> dict:
             found["background"] = True
         if MEGA_TIMER.search(text):
             found["mega_timer"] = True
+    power_up_row = next((line["box"][1] for line in lines if POWER_UP_BUTTON.match(line["text"].strip())), None)
+    if power_up_row is not None and any(MEGA_BUTTON.match(line["text"].strip()) and line["box"][1] > power_up_row
+                                        for line in lines):
+        found["mega_button"] = True
     labels = APPRAISAL_LABELS.intersection(texts)
     if "공격" in labels and len(labels) >= 2 or "species" in found:
         found["screen"] = "APPRAISAL"
@@ -425,11 +438,26 @@ def _confirmed(group: list[dict], following: list[dict]) -> bool:
     return False
 
 
+def _cropped_cp(a: int, b: int) -> bool:
+    """One CP is the other with its last digit cut off (2787 read as 278): the sprite or a sparkle
+    covered the end of the number for a while (2026-11-30 capture: 한카리아스 split into 9)."""
+    short, long = sorted((str(a), str(b)), key=len)
+    return len(long) == len(short) + 1 and long.startswith(short)
+
+
+def _cp_vote(values: list[int]) -> dict | None:
+    """The CP vote, leaving out readings that are another reading with its last digit cut off."""
+    whole = [v for v in values if not any(_cropped_cp(v, other) and len(str(other)) > len(str(v)) for other in values)]
+    return vote(whole or values)
+
+
 def _conflicts(group: list[dict], frame: dict) -> bool:
     for key in ("cp", "max_hp", "fast"):
         value = _value(frame, key)
         seen = vote([v for f in group if (v := _value(f, key)) is not None])
         if value is not None and seen and seen["votes"] >= 2 and value != seen["value"]:
+            if key == "cp" and _cropped_cp(value, seen["value"]):
+                continue
             return True
     for key in ("species", "code"):  # a different management code is a different individual
         value = frame.get(key)
@@ -452,7 +480,7 @@ def _summarize(group: list[dict]) -> dict:
         "frames": [frame["frame"] for frame in group],
         "start_seconds": group[0]["seconds"],
         "end_seconds": group[-1]["seconds"] + group[-1].get("duration", 1),
-        "cp": vote([f["cp"] for f in group if "cp" in f]),
+        "cp": _cp_vote([f["cp"] for f in group if "cp" in f]),
         "cp_candidates": [value for value, _ in Counter(
             c for f in group for c in f.get("cp_candidates", [f["cp"]] if "cp" in f else [])).most_common()],
         "max_hp": vote([f["hp"]["max"] for f in group if "hp" in f]),
@@ -464,6 +492,7 @@ def _summarize(group: list[dict]) -> dict:
         "max_moves": _max_moves(group),
         "background": _seen(group, "background"),
         "mega_timer": _seen(group, "mega_timer"),
+        "mega_button": _seen(group, "mega_button"),
         "code": vote([f["code"] for f in group if "code" in f]),
         "resources": _resources(group),
         "power_up": _power_up(group),

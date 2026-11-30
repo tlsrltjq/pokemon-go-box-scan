@@ -428,6 +428,42 @@ class SpecialStateParserTests(unittest.TestCase):
         dynamax = parse_frame(boxed(("CP1000", 120, 10, 60, 20), ("다이맥스", 150, 225, 50, 12)), 332)
         self.assertEqual(dynamax["max_state"], "dynamax")
 
+    def test_max_at_the_top_level_reads_as_level_3(self):
+        # 2026-11-30 QuickTime capture (720 px): 거수참 shows MAX! instead of 레벨 3.
+        lines = boxed(("맥스기술", 310, 520, 100, 30),
+                      ("MAX!", 145, 710, 50, 20), ("LOCKED", 320, 710, 80, 20), ("LOCKED", 510, 710, 80, 20),
+                      ("거수참", 130, 775, 80, 28), ("월", 345, 775, 30, 28), ("리커버리", 500, 775, 100, 28))
+        self.assertEqual(parse_frame(lines, 720)["max_moves"], [
+            {"slot": 1, "name": "거수참", "level": 3, "locked": False},
+            {"slot": 2, "name": "다이월", "level": None, "locked": True},
+            {"slot": 3, "name": "다이리커버리", "level": None, "locked": True}])
+        garbled = boxed(("맥스기술", 310, 520, 100, 30), ("MAXE", 145, 710, 50, 20), ("거수참", 130, 775, 80, 28))
+        self.assertEqual(parse_frame(garbled, 720)["max_moves"][0]["level"], 3)
+
+    def test_cp_with_its_last_digit_cut_off_stays_with_the_same_pokemon(self):
+        def frame(n, cp):
+            return {"frame": n, "seconds": n, "duration": 1, "cp": cp, "hp": {"current": 168, "max": 168}}
+        frames = [frame(1, 2787), frame(2, 2787), frame(3, 278), frame(4, 278), frame(5, 278), frame(6, 278)]
+        (group,) = group_frames(frames)
+        self.assertEqual(group["cp"]["value"], 2787)
+        other = [frame(1, 2787), frame(2, 2787), frame(3, 2786), frame(4, 2786)]
+        self.assertEqual(len(group_frames(other)), 2)  # a different last digit is another Pokémon
+
+    def test_mega_button_below_power_up_rules_out_the_timer(self):
+        # 2026-11-30 capture: 한카리아스 not Mega Evolved, with a user tag "메가진화" under the HP line,
+        # "남은 시간: 19:01" and the 메가진화 button below 강화.
+        tag_only = boxed(("CP2787", 250, 90, 180, 50), ("168 / 168 HP", 300, 725, 120, 20),
+                         ("메가진화", 300, 785, 120, 30), ("드래곤 / 땅", 315, 940, 100, 20),
+                         ("남은 시간:", 370, 1030, 90, 22), ("강화", 170, 1375, 50, 30))
+        found = parse_frame(tag_only, 720)
+        self.assertTrue(found["mega_timer"])
+        self.assertNotIn("mega_button", found)  # the tag above 강화 is not the button
+        with_button = boxed(*[(line["text"], *line["box"]) for line in tag_only], ("메가진화", 180, 1495, 110, 30))
+        self.assertTrue(parse_frame(with_button, 720)["mega_button"])
+        base = {"frame": 1, "seconds": 0, "duration": 1, "cp": 2787, "mega_timer": True}
+        (group,) = group_frames([base, {**base, "frame": 2, "seconds": 1, "mega_button": True}])
+        self.assertEqual((group["mega_timer"]["value"], group["mega_button"]["value"]), (True, True))
+
     def test_second_charged_move_seen_once_is_kept_when_on_screen_with_the_first(self):
         first = {"frame": 1, "seconds": 0, "duration": 1, "cp": 100, "moves": [
             {"name": "가", "power": 5, "boost": None, "boost_kind": None, "role": "fast"},

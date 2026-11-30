@@ -208,6 +208,20 @@ class AssembleTests(unittest.TestCase):
         self.assertEqual([i["frames"] for i in result["individuals"]], [[3, 4]])
 
 
+class MegaStateTests(unittest.TestCase):
+    def test_timer_counts_as_mega_only_without_the_mega_button(self):
+        def individual(button):
+            return {"species": {"value": "한카리아스"}, "nickname": None, "code": None, "cp": None, "max_hp": None,
+                    "appraisals": [], "moves": {"fast": None, "charged": []},
+                    "mega_timer": {"value": True, "votes": 3}, "mega_button": {"value": button, "votes": 3 if button else 0}}
+        evolved, waiting = individual(None), individual(True)
+        analysis.apply_reference(evolved, None)
+        analysis.apply_reference(waiting, None)
+        self.assertTrue(evolved["state"]["mega_active"])
+        self.assertFalse(waiting["state"]["mega_active"])
+        self.assertIsNone(waiting["state"]["temp_evolution"])
+
+
 class NicknameCodeTests(unittest.TestCase):
     def test_species_name_is_taken_off_before_reading_the_number(self):
         def individual(nickname, code):
