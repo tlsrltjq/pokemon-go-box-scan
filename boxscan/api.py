@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, backup, cleanup, events, export, live, profiles, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, backup, cleanup, events, evolution, export, live, profiles, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
 from . import species as species_names
 from .species import TEMP_NAMES
@@ -627,16 +627,23 @@ def create_app(
         owner = profiles.of_job(job)
         box = box_of(owner)
         job["profile"] = profiles.get(store.root, owner) or {"id": owner, "name": owner}
+        try:
+            data = reference.load(store.root)
+        except (OSError, ValueError, KeyError):
+            data = None
+        entries = None
         for index, individual in enumerate(job["analysis"]["individuals"]):
             individual["approval"] = box.approval(str(scan_id), index)
             individual["code_match"] = _code_match(individual, box)
+            individual["evolution"] = None
+            if individual["approval"] is None and (individual["code_match"] or {}).get("status") != "match":
+                # Saved before as the pre-evolution (the nickname still says 미뇽01 on a 신뇽).
+                entries = box.list() if entries is None else entries
+                individual["evolution"] = evolution.find(individual, autosave.raw_values(individual)["iv"],
+                                                         box, data, entries)
         job["auto_save"] = None
         if job["analysis"]["status"] == "done" and job["analysis"]["individuals"]:
             # Which candidates the automatic-save rules would save, and why the others need a look.
-            try:
-                data = reference.load(store.root)
-            except (OSError, ValueError, KeyError):
-                data = None
             result = json.loads((store.root / str(scan_id) / RESULT).read_text(encoding="utf-8"))
             items, _ = autosave.plan(str(scan_id), result["individuals"], box, data)
             for item, individual in zip(items, job["analysis"]["individuals"]):
@@ -732,6 +739,9 @@ def create_app(
             if existing is None:
                 raise HTTPException(409, "갱신할 개체가 박스에 없습니다.")
             found = review.warnings(existing, values)
+            if evolution.same_family(data, existing.get("species"), values.get("species")):
+                # Evolved since saved: the species changes on purpose and the box gives the next number.
+                found = [w for w in found if not w.startswith("종이 다릅니다")]
             read_code = (result["individuals"][index].get("code") or {}).get("value")
             if read_code and read_code != existing["code"]:
                 found.append(f"별명에서 읽은 관리번호는 {read_code}인데 {existing.get('species') or ''} "

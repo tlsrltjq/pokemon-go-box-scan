@@ -20,7 +20,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import accuracy, review
+from . import accuracy, evolution, review
 from .analysis import RESULT
 
 RULE_VERSION = "auto-save/1"
@@ -111,6 +111,15 @@ def plan(scan_id: str, individuals: list[dict], box, data) -> tuple[list[dict], 
             if same:
                 codes = ", ".join(e.get("code") or "-" for e in same)
                 reasons.append(f"박스에 같은 종·IV 개체가 있음({codes}번): 갱신인지 새 개체인지 확인")
+        if target is None and values and data is not None:
+            # Saved before as the pre-evolution: never saved as new on its own, the user confirms.
+            if entries is None:
+                entries = box.list()
+            evolved = evolution.find(individual, values.get("iv"), box, data, entries)
+            if evolved:
+                target = box.get(evolved["pokemon_id"])
+                reasons.append(f"진화 의심: 박스의 {evolved['species']} {evolved['code']}번이 "
+                               f"{values.get('species')}(으)로 진화한 것 같음, 확인 후 갱신")
         item = {"index": index, "status": "check" if reasons else "ready", "reasons": reasons,
                 "action": "update" if target else "new"}
         if target:

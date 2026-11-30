@@ -242,6 +242,13 @@ function previewValues(values, individual) {
   };
 }
 
+// A box entry saved before as the pre-evolution (the game keeps the nickname 미뇽01 on the evolved 신뇽).
+function evolutionNote(evolution, species) {
+  const why = evolution.by === "nickname" ? "별명" : "같은 계열·같은 IV";
+  return `진화 의심(${why}): 박스의 ${evolution.species} ${evolution.code}번을 골랐습니다. 갱신하면 ` +
+    `${species ?? "진화한 종"}의 다음 번호로 바뀌고 이력은 이어집니다. 다른 개체면 저장 방식을 바꾸세요.`;
+}
+
 const CODE_NOTES = {
   not_found: match => `별명에서 번호 ${match.code}을(를) 읽었지만 박스의 ${match.species}에는 없는 관리번호입니다. 새 개체로 저장하거나 직접 고르세요.`,
   deleted: match => `별명의 ${match.species} ${match.code}은(는) 박스에서 제거한 개체의 번호라 자동으로 고르지 않았습니다.`,
@@ -435,8 +442,10 @@ function candidateRow(individual, index) {
       element("label", { class: "inline-field" }, element("span", {}, "별명"),
         textInput("nickname", values.nickname, { maxlength: "30", "aria-label": "게임 별명" })),
       maxEditor,
-      individual.code_match ? element("span", { class: individual.code_match.status === "match" ? "muted" : "warn-text" },
-        CODE_NOTES[individual.code_match.status](individual.code_match)) : null,
+      individual.code_match && !individual.evolution
+        ? element("span", { class: individual.code_match.status === "match" ? "muted" : "warn-text" },
+          CODE_NOTES[individual.code_match.status](individual.code_match)) : null,
+      individual.evolution ? element("span", { class: "warn-text" }, evolutionNote(individual.evolution, values.species)) : null,
       values.mega_move ? element("span", { class: "muted" }, `메가진화 추가 ${values.mega_move}` +
         (values.mega_level ? `·메가 레벨 ${values.mega_level}` : "") + " 함께 저장") : null,
       individual.resources?.candy != null || individual.resources?.xl != null
@@ -491,12 +500,16 @@ function candidateRow(individual, index) {
     submit.textContent = entry ? "갱신" : "저장";
   };
 
-  const match = individual.code_match?.status === "match" ? individual.code_match : null;
+  // The entry to pick on its own: the nickname's number in this species, or the pre-evolution it was saved as.
+  const match = individual.code_match?.status === "match" ? individual.code_match : individual.evolution;
   const addOption = entry => {
     existing.set(entry.id, entry);
     const same = values.iv && entry.iv && STATS.every(([key]) => entry.iv[key] === values.iv[key]);
+    const evolved = values.species && entry.species && entry.species !== values.species;
     target.append(element("option", { value: entry.id },
-      `${entry.code}번 갱신 · CP ${entry.cp ?? "-"}${same ? " · IV 일치" : ""}` + (entry.id === match?.pokemon_id ? " · 별명 일치" : "")));
+      (evolved ? `${entry.species} ${entry.code}번 → ${values.species} 진화 갱신` : `${entry.code}번 갱신`) +
+      ` · CP ${entry.cp ?? "-"}${same ? " · IV 일치" : ""}` +
+      (entry.id === match?.pokemon_id && match?.by !== "iv" ? " · 별명 일치" : "")));
   };
   const listed = values.species
     ? fetch(`api/pokemon?species=${encodeURIComponent(values.species)}`).then(jsonResponse)
