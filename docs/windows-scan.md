@@ -2,7 +2,7 @@
 
 - 문서 ID: `pokemon-go-box-scan-windows-scan`
 - 작성일: 2026-11-30 (Asia/Seoul)
-- 상태: **5장 1단계(OCR 경계 분리) 구현, 2단계부터 구현 전.** 2026-11-30 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md) 1·3장을 "영상 처리와 OCR은 사용자 컴퓨터(Mac 또는 Windows) 안에서만"으로 개정했다. 8장의 나머지 결정은 남아 있다.
+- 상태: **5장 1단계(OCR 경계 분리)·2단계(Windows OCR 모듈) 구현, 3단계(실제 프레임 비교)부터 남음.** 2026-11-30 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md) 1·3장을 "영상 처리와 OCR은 사용자 컴퓨터(Mac 또는 Windows) 안에서만"으로 개정했다. 8장의 나머지 결정은 남아 있다.
 - 관련: [mobile-architecture.md](mobile-architecture.md) 4.3(OCR을 하나로 할지), [box-transfer.md](box-transfer.md)(휴대폰 박스를 웹에서 보기)
 
 ## 1. 질문과 결론
@@ -84,7 +84,9 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
 
 - **글자 인코딩**: 한국어 Windows의 기본 인코딩은 cp949다. 2026-11-30 Windows 단위 테스트에서 하위 프로세스의 한글 메시지가 깨져 1개가 실패했다(`PYTHONIOENCODING=utf-8`이면 통과). 도우미는 UTF-8로 출력하고(`[Console]::OutputEncoding`), `ocr.recognize`는 `encoding="utf-8"`로 읽는다.
 - **열린 파일 잠금**: 같은 테스트에서 SQLite 파일이 열린 채라 임시 폴더를 지우지 못한 오류가 2개 있었다(백업 복원, 관리 번호 테스트). 확인 자체는 통과했다. 원인은 테스트가 `with sqlite3.connect(...)`(커밋만 하고 닫지 않음)를 쓴 것이었고, 앱 코드는 연결을 모두 닫는다. 2026-11-30 테스트를 고쳐 Windows에서 통과한다. 서버가 켜진 채 실제 백업을 복원하는 경우는 따로 확인한다.
-- **작은 글자**: 판독 프레임은 332×720이다. Windows OCR이 작은 글자에서 약하면 2배로 키워 읽고 좌표를 되돌린다(3.1). 효과는 미확인.
+- **작은 글자**: 판독 프레임은 332×720이다. 2026-11-30 합성 프레임(맑은 고딕 14·25pt)에서 1배는 `역린`을 `역 린`으로 쪼갰고, 2배는 `망나뇽`을 `망나능`으로 읽었고, 3배는 7줄을 모두 맞게 읽었다. 그래서 3배로 키워 읽고 좌표는 원래 프레임으로 되돌린다(3.1). 실제 게임 화면에서 맞는 배율은 3단계에서 다시 잰다.
+- **줄 순서**: Windows OCR은 읽는 흐름대로 줄을 내놓아 기술 위력이 다음 기술 이름 뒤에 올 수 있다. 또 같은 행이라도 위쪽 좌표가 1~2px 달라 위쪽 좌표만으로 정렬하면 이름과 위력의 순서가 뒤바뀐다. 세로 중심이 줄 높이 절반 안에 드는 줄을 한 행으로 묶고, 행은 위에서 아래, 행 안은 왼쪽에서 오른쪽으로 정렬해 Vision과 같은 순서로 넘긴다.
+- **스크립트 인코딩**: Windows PowerShell 5.1은 BOM 없는 UTF-8 스크립트를 cp949로 읽는다. 도우미 스크립트는 ASCII만 쓴다(테스트로 확인).
 - **줄 나눔**: Windows OCR은 줄(`OcrLine`) 안에 단어(`OcrWord`)와 단어별 상자를 준다. Vision이 따로 내던 "기술 이름"과 "위력"을 한 줄로 합치면 `fields.py`의 짝짓기가 달라진다. 필요하면 단어 사이 간격이 큰 곳에서 줄을 나누는 보정을 Windows 모듈 안에 둔다(공통 규칙은 건드리지 않는 것이 우선).
 
 ## 5. 작업 단계
@@ -92,6 +94,8 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
 1. **OCR 경계 분리**(Mac 동작 그대로): `platforms/`와 엔진 고르기, `ocr.py`는 얇은 입구로. `analysis.json`에 엔진 이름 기록. 가짜 엔진으로 테스트. Mac에서 기존 테스트 전부 통과가 완료 기준.
    - 2026-11-30 구현: `boxscan/platforms/`(엔진 고르기, `BOXSCAN_OCR`로 직접 지정), `platforms/mac/`(Apple Vision 엔진, Swift 도구 두 개 이동), `ocr.py`는 엔진에 넘기는 입구. 엔진 이름(`apple-vision-accurate-ko-en/<해시>`)과 Swift 파일 내용은 그대로라 기존 `analysis.json`·`.tooling/` 컴파일 결과와 같다. Windows에서는 "Windows용 OCR 모듈은 아직 준비 중"을 `doctor`·워커·스캔에 보여 준다. 도우미 출력은 UTF-8로 읽는다(4.2). Windows 단위 테스트 265개 통과(15개 건너뜀: Mac·FFmpeg 필요, 가짜 창 목록 도구). 4.2의 SQLite 잠금 오류 2개는 앱이 아니라 테스트가 연결을 닫지 않아서였고 고쳤다. Mac 테스트는 push 후 CI(macOS)로 확인한다.
 2. **Windows OCR 모듈**: PowerShell 도우미, UTF-8 출력, 좌표 되돌리기, `available()`·`doctor` 안내(FFmpeg는 `winget` 등 Windows 설치 안내). 테스트는 `sys.platform == "win32"`이고 한국어 OCR이 있을 때만 돌리며, 저장소에 넣은 합성 이미지(직접 그린 한글 CP·HP·기술 줄)로 확인한다.
+   - 2026-11-30 구현: `boxscan/platforms/windows/`(엔진 `windows-media-ocr-ko`, 도우미 `windows_ocr.ps1`). 언어 `ko`, 3배 확대, 줄 상자는 단어 상자를 합친 것, confidence는 null. 한국어 OCR이 없으면 설치 위치(설정 > 시간 및 언어 > 언어 및 지역 > 한국어 > 광학 문자 인식)를 알려 준다. 도우미는 이 프로세스에만 `-ExecutionPolicy Bypass`를 주어 컴퓨터의 정책은 바꾸지 않는다. 합성 이미지는 저장소에 넣지 않고 테스트가 그때 그린다(System.Drawing).
+   - 확인(이 Windows PC, 합성 프레임): 7줄(CP2795, 망나뇽, HP 165 / 165, 드래곤테일·15, 역린·150) 모두 맞고 상자가 원래 프레임 좌표. 기존 `fields.parse_frame`이 CP 2795와 기술 두 개(위력 15·150)를 뽑음(HP는 이 합성 배치에서 못 뽑음, 실제 화면 배치와 다름). 같은 프레임 60장을 6.8초(장당 약 0.1초, PowerShell 시작 포함)에 읽음. Windows 단위 테스트 271개 통과(15개 건너뜀).
 3. **실제 프레임 비교**(사용자 데이터, 로컬에서만):
    - Mac에서 `python -m boxscan backup create --with-scans --with-videos`로 스캔이 든 백업을 만든다. 프레임·`analysis.json`(Vision OCR 원문 포함)·원본 영상과 저장된 박스가 들어 있다.
    - 사용자가 직접 그 파일을 Windows로 옮겨, 별도 데이터 폴더(`--data-dir`)에 `backup restore`로 푼다. 트레이너 이름·장소가 든 개인 데이터이므로 클라우드 공유 링크 등에 올리지 않는다.
@@ -126,7 +130,7 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
 ## 9. 확인하지 않은 것
 
 - Windows OCR의 실제 포켓몬 GO 화면 판독 정확도와 줄 나눔, 332×720 프레임에서의 작은 글자 인식.
-- PowerShell 도우미의 처리 속도(프레임 600장 기준).
+- 실제 프레임 600장 처리 속도(합성 60장은 6.8초).
 - Windows의 FFmpeg 빌드로 iPhone HEVC 녹화를 읽는지.
 - 서버가 켜진 채 실제 백업을 복원할 때 Windows 파일 잠금에 걸리는지(테스트의 잠금 오류는 테스트 쪽 원인으로 확인).
 - `Windows.Graphics.Capture`, scrcpy, 서드파티 AirPlay 수신 앱의 동작.

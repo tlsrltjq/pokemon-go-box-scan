@@ -402,7 +402,8 @@ boxscan/
   video.py         FFmpeg 프레임 추출
   analysis.py      실험: OCR·IV 판독 후보를 analysis.json으로 저장
   ocr.py           이 컴퓨터의 OCR 엔진 고르기·실행 (BOXSCAN_OCR로 직접 지정 가능)
-  platforms/       운영체제별 모듈. mac/: Apple Vision OCR·실시간 캡처 Swift 도구 (vision_ocr.swift, window_capture.swift)
+  platforms/       운영체제별 모듈. mac/: Apple Vision OCR·실시간 캡처 Swift 도구 (vision_ocr.swift, window_capture.swift),
+                   windows/: Windows 내장 OCR 도우미 (windows_ocr.ps1, 실제 화면 정확도 확인 전)
   fields.py        OCR 원문에서 CP·HP·종 후보 추출, 개체 구간 나누기
   ivbars.py        원본 영상의 조사 화면 IV 막대 판독
   live.py          미러링한 iPhone 창의 실시간 캡처·판독 (Mac 전용)

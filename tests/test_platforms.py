@@ -2,13 +2,14 @@
 import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
 from boxscan import analysis, ocr, platforms, video
-from boxscan.platforms import mac
+from boxscan.platforms import mac, windows
 from boxscan.store import JobStore
 
 
@@ -55,11 +56,13 @@ class EngineChoiceTests(unittest.TestCase):
         self.assertTrue(engine.version().startswith("apple-vision-accurate-ko-en/"))
         self.assertEqual(len(engine.version().split("/")[1]), 12)
 
-    def test_windows_without_its_module_says_why(self):
+    def test_windows_engine_off_windows_says_why(self):
         engine = platforms.ocr_engine("windows-media-ocr")
-        self.assertIn("Windows", engine.unavailable())
-        with self.assertRaises(RuntimeError):
-            engine.prepare()
+        self.assertIsInstance(engine, windows.WindowsMediaOcr)
+        with mock.patch.object(windows.sys, "platform", "darwin"):
+            self.assertIn("Windows", engine.unavailable())
+            with self.assertRaises(RuntimeError):
+                engine.prepare()
 
     def test_environment_picks_the_engine_and_unknown_names_are_explained(self):
         os.environ["BOXSCAN_OCR"] = "apple-vision"
@@ -95,6 +98,98 @@ class FacadeTests(unittest.TestCase):
             result = mac.AppleVision().recognize([Path("a.jpg")], Path("vision_ocr"))
         self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
         self.assertEqual(result[Path("a.jpg")]["lines"][0]["text"], "망나뇽")
+
+
+class WindowsEngineTests(unittest.TestCase):
+    def setUp(self):
+        windows._language_check.cache_clear()
+        self.addCleanup(windows._language_check.cache_clear)
+
+    def test_helper_script_is_ascii(self):
+        """Windows PowerShell 5.1 reads a script without a BOM in the system code page (cp949)."""
+        self.assertTrue(windows.SCRIPT.read_bytes().isascii())
+
+    def test_lines_come_top_to_bottom_like_vision_without_word_boxes(self):
+        item = {"path": "a.jpg", "width": 332, "height": 720, "lines": [
+            {"text": "역린", "confidence": None, "box": [35, 583, 34, 18], "words": [{"text": "역린"}]},
+            {"text": "15", "confidence": None, "box": [279.5, 521.5, 18, 15], "words": []},  # top above the name's
+            {"text": "드래곤테일", "confidence": None, "box": [39, 523.5, 92.5, 20.5], "words": []},
+            {"text": "150", "confidence": None, "box": [270, 586, 28, 14], "words": []}]}
+        lines = windows._like_vision(item)["lines"]
+        self.assertEqual([line["text"] for line in lines], ["드래곤테일", "15", "역린", "150"])
+        self.assertEqual(set(lines[0]), {"text", "confidence", "box"})
+
+    def test_recognize_runs_the_bundled_script_and_reads_utf8(self):
+        line = json.dumps({"path": "a.jpg", "width": 332, "height": 720,
+                           "lines": [{"text": "망나뇽", "confidence": None, "box": [100, 300, 97, 33], "words": []}]},
+                          ensure_ascii=False)
+        completed = subprocess.CompletedProcess([], 0, stdout=line + "\n", stderr="")
+        with mock.patch.object(windows.subprocess, "run", return_value=completed) as run:
+            result = windows.WindowsMediaOcr().recognize([Path("a.jpg")], "powershell.exe")
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("-File") + 1:], [str(windows.SCRIPT), "ko", str(windows.SCALE), "a.jpg"])
+        self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
+        self.assertEqual(result[Path("a.jpg")]["lines"][0]["text"], "망나뇽")
+
+    def test_missing_korean_ocr_explains_where_to_install_it(self):
+        completed = subprocess.CompletedProcess([], windows.NOT_INSTALLED, stdout="", stderr="not installed")
+        with (mock.patch.object(windows.sys, "platform", "win32"),
+              mock.patch.object(windows.shutil, "which", return_value="powershell.exe"),
+              mock.patch.object(windows.subprocess, "run", return_value=completed)):
+            reason = windows.WindowsMediaOcr().unavailable()
+        self.assertIn("광학 문자 인식", reason)
+
+    def test_version_changes_with_the_reading_settings(self):
+        engine = windows.WindowsMediaOcr()
+        before = engine.version()
+        self.assertTrue(before.startswith("windows-media-ocr-ko/"))
+        with mock.patch.object(windows, "SCALE", windows.SCALE + 1):
+            self.assertNotEqual(engine.version(), before)
+
+
+DRAW = """param([string]$Out)
+Add-Type -AssemblyName System.Drawing
+$bmp = New-Object System.Drawing.Bitmap 332, 720
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+$g.Clear([System.Drawing.Color]::White)
+$small = New-Object System.Drawing.Font 'Malgun Gothic', 14
+$big = New-Object System.Drawing.Font 'Malgun Gothic', 25, ([System.Drawing.FontStyle]::Bold)
+$b = [System.Drawing.Brushes]::Black
+$g.DrawString('CP2795', $big, $b, 90, 40)
+$g.DrawString('망나뇽', $big, $b, 100, 300)
+$g.DrawString('HP 165 / 165', $small, $b, 110, 360)
+$g.DrawString('드래곤테일', $small, $b, 30, 520)
+$g.DrawString('15', $small, $b, 270, 520)
+$g.DrawString('역린', $small, $b, 30, 580)
+$g.DrawString('150', $small, $b, 265, 580)
+$bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+"""
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows OCR needs Windows")
+class WindowsOcrOnThisComputerTests(unittest.TestCase):
+    """A synthetic 332x720 frame drawn with a Korean font, read by the OCR built into Windows."""
+
+    def test_reads_a_synthetic_frame_in_frame_pixels(self):
+        engine = windows.WindowsMediaOcr()
+        if reason := engine.unavailable():
+            self.skipTest(reason)
+        with TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            script = folder / "draw.ps1"
+            script.write_text(DRAW, encoding="utf-8-sig")  # BOM: Windows PowerShell 5.1 reads it as UTF-8
+            image = folder / "frame.jpg"
+            subprocess.run([engine.prepare(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                            "-File", str(script), str(image)], check=True, capture_output=True, timeout=60)
+            result = engine.recognize([image, folder / "missing.jpg"], engine.prepare())
+        frame = result[image]
+        self.assertEqual((frame["width"], frame["height"]), (332, 720))
+        texts = [line["text"] for line in frame["lines"]]
+        self.assertEqual(texts, ["CP2795", "망나뇽", "HP 165 / 165", "드래곤테일", "15", "역린", "150"])
+        cp = frame["lines"][0]["box"]
+        self.assertTrue(80 <= cp[0] <= 110 and 40 <= cp[1] <= 70, cp)  # drawn at (90, 40): frame pixels, not 2x
+        self.assertEqual(result[folder / "missing.jpg"]["error"], "unreadable image")
 
 
 class WorkerTests(unittest.TestCase):

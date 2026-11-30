@@ -25,7 +25,7 @@ def compile_swift(source: Path, name: str, tool_dir: Path = TOOL_DIR) -> Path:
     """Compile a Swift helper once per source revision (hash in the file name) and reuse it."""
     compiler = swiftc()
     if compiler is None:
-        raise RuntimeError("Apple Vision OCR은 Xcode 명령줄 도구가 설치된 Mac에서만 실행할 수 있습니다.")
+        raise RuntimeError("이 기능의 Swift 도구는 Xcode 명령줄 도구가 설치된 Mac에서만 실행할 수 있습니다.")
     binary = tool_dir / f"{name}-{hashlib.sha256(source.read_bytes()).hexdigest()[:12]}"
     if binary.is_file():
         return binary

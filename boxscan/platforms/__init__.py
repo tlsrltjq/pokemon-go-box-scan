@@ -55,7 +55,12 @@ def _apple_vision() -> OcrEngine:
     return AppleVision()
 
 
-ENGINES = {"apple-vision": _apple_vision}
+def _windows_media_ocr() -> OcrEngine:
+    from .windows import WindowsMediaOcr
+    return WindowsMediaOcr()
+
+
+ENGINES = {"apple-vision": _apple_vision, "windows-media-ocr": _windows_media_ocr}
 
 
 def default_engine_name(platform: str | None = None) -> str:
@@ -72,9 +77,6 @@ def ocr_engine(name: str | None = None) -> OcrEngine:
     name = name or os.environ.get("BOXSCAN_OCR") or default_engine_name()
     if name in ENGINES:
         return ENGINES[name]()
-    if name == "windows-media-ocr":
-        return Unavailable(name, "Windows용 OCR 모듈은 아직 준비 중입니다(docs/windows-scan.md). "
-                                 "지금은 Mac에서 판독하세요.")
     if name == "none":
-        return Unavailable(name, "이 운영체제에서 쓸 수 있는 OCR 모듈이 없습니다. Mac에서 판독하세요.")
+        return Unavailable(name, "이 운영체제에서 쓸 수 있는 OCR 모듈이 없습니다. Mac이나 Windows에서 판독하세요.")
     return Unavailable(name, f"알 수 없는 OCR 엔진입니다: {name} (BOXSCAN_OCR 확인)")
