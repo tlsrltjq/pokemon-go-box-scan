@@ -67,7 +67,7 @@ def main() -> None:
         if args.lan_ip:
             networks = map(ipaddress.ip_network, ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"])
             if not any(args.lan_ip in network for network in networks):
-                serve.error("--lan-ip에 Mac의 집 네트워크 IPv4 주소를 지정하세요.")
+                serve.error("--lan-ip에 이 컴퓨터의 집 네트워크 IPv4 주소를 지정하세요.")
             host = str(args.lan_ip)
             password = getpass.getpass("iPhone에서 입력할 임시 접속 암호(12자 이상): ")
             if len(password) < 12:

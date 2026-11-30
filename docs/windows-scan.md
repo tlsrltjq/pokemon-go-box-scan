@@ -2,7 +2,7 @@
 
 - 문서 ID: `pokemon-go-box-scan-windows-scan`
 - 작성일: 2026-11-30 (Asia/Seoul)
-- 상태: **5장 1단계(OCR 경계 분리)·2단계(Windows OCR 모듈) 구현, 3단계(실제 프레임 비교)부터 남음.** 2026-11-30 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md) 1·3장을 "영상 처리와 OCR은 사용자 컴퓨터(Mac 또는 Windows) 안에서만"으로 개정했다. 8장의 나머지 결정은 남아 있다.
+- 상태: **5장 1·2단계 구현, 4단계(Windows 업로드 판독 흐름) 합성 영상으로 확인, 3단계(실제 프레임 비교) 남음.** 2026-11-30 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md) 1·3장을 "영상 처리와 OCR은 사용자 컴퓨터(Mac 또는 Windows) 안에서만"으로 개정했다. 8장의 나머지 결정은 남아 있다.
 - 관련: [mobile-architecture.md](mobile-architecture.md) 4.3(OCR을 하나로 할지), [box-transfer.md](box-transfer.md)(휴대폰 박스를 웹에서 보기)
 
 ## 1. 질문과 결론
@@ -102,6 +102,10 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
    - Windows에서 같은 스캔을 `analyze`로 다시 판독한 뒤 `accuracy`로 저장된 값과 비교한다. Mac(Vision)의 같은 수치와 나란히 기록한다(개체 수, 종·CP·HP·IV·기술 일치율, 확인 필요 후보 수).
    - 차이가 크면 4.2의 보정을 Windows 모듈에 넣고 다시 잰다. 공통 규칙을 고쳐야 하면 Mac 결과가 나빠지지 않는지 함께 확인한다.
 4. **Windows 업로드 판독 흐름**: 워커·업로드·판독 카드·자동 저장을 Windows에서 처음부터 끝까지 확인. 안내 문구의 "Mac에서"를 운영체제에 맞게 바꾼다.
+   - 2026-11-30 확인(이 Windows PC, FFmpeg 9.0.2 essentials를 `winget`으로 설치): 합성 영상(332×720, 4초, x264)을 업로드 API로 올려 워커가 프레임 4장 추출 → Windows OCR 판독 → `analysis.json`(`recognizer.ocr`가 `windows-media-ocr-ko/…`) → 스캔 화면 표시까지 됨. 판독 후보는 0개: 영상으로 다시 압축한 프레임에서 `CP2795`를 `GP2795`로 읽어 CP를 못 찾음(이름·HP·기술 두 개는 맞게 읽음). 실제 화면에서도 `CP`를 다른 글자로 읽는지 3단계에서 본다.
+   - FFmpeg를 넣은 Windows 단위 테스트: 272개 중 265개 통과, 7개 건너뜀(Mac 전용). 영상 추출·HEVC MOV·업로드 흐름 테스트가 Windows에서 처음 실행됨.
+   - 화면 문구: 실시간 캡처는 Mac에서만 된다고 알리고(`live.unavailable()`, `/api/live`의 `unavailable`), Windows에서는 스캔 화면이 `녹화 영상 올리기` 탭을 연다. "Mac에서 reference update" 같은 문구는 "이 컴퓨터에서"로 바꿈. README에 Windows 실행 절차 추가.
+   - 남음: 판독 카드 저장·자동 저장을 Windows에서 실제 후보로 확인(합성 후보가 나오지 않아 못 함), 기준 데이터를 받은 상태의 추천 계산.
 5. (나중에) **Windows 실시간 캡처**(6장).
 
 ## 6. Windows 실시간 캡처 (뒤로 미룸)

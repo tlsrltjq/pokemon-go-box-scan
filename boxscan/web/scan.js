@@ -617,7 +617,7 @@ function showAutoSave(analysis, info) {
       element("strong", {}, `확인 필요 ${checks.length}마리`), ` · 저장됨 ${saved.length}마리` + (automatic ? ` (자동 ${automatic})` : "")),
     element("p", { class: "muted" }, `자동 저장 규칙 ${info.rule}: 종·CP·최대 HP·IV로 레벨이 하나로 정해지고, 배울 수 있는 기술이며, 여러 장의 판독이 일치하고, ` +
       "별명 번호의 개체와 값이 맞거나(갱신) 박스에 같은 종·IV 개체가 없을 때(새 개체) 통과합니다. 저장한 개체는 바뀌기 전까지 되돌릴 수 있습니다."),
-    info.reference ? null : element("p", { class: "warn-text" }, "기준 데이터가 없어 레벨을 확인할 수 없으므로 저장하지 않습니다. Mac에서 reference update를 실행하세요."),
+    info.reference ? null : element("p", { class: "warn-text" }, "기준 데이터가 없어 레벨을 확인할 수 없으므로 저장하지 않습니다. 이 컴퓨터에서 reference update를 실행하세요."),
     element("div", { class: "actions" }, save, message),
     element("div", { class: "checks" }, toggle, filter)));
 }
@@ -634,7 +634,7 @@ function showAnalysis(analysis, autoSave = null) {
   const messages = {
     none: "이 스캔은 아직 분석하지 않았습니다.",
     queued: "분석을 기다리는 중입니다.",
-    running: "Mac에서 글자와 IV 막대를 읽고 있습니다.",
+    running: "이 컴퓨터에서 글자와 IV 막대를 읽고 있습니다.",
     failed: analysis.error,
     skipped: analysis.error,
   };
@@ -1016,7 +1016,14 @@ liveStop.addEventListener("click", async () => {
 
 document.querySelector("#live-refresh").addEventListener("click", loadWindows);
 loadWindows();
-fetch("/api/live").then(jsonResponse).then(({ session }) => {
+fetch("/api/live").then(jsonResponse).then(({ session, unavailable }) => {
+  if (unavailable) {
+    // Live capture needs a Mac: say so where the button would be and open the upload tab.
+    liveStatus.textContent = unavailable;
+    liveStart.disabled = true;
+    document.querySelector("#live-refresh").disabled = true;
+    selectTab("tab-upload");
+  }
   if (session?.running && !previous) {
     history.replaceState(null, "", `/?scan=${encodeURIComponent(session.scan_id)}`);
     run(() => monitor(session.scan_id));

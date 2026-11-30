@@ -3,7 +3,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-# queued → running → done | failed; skipped when this Mac cannot run the local OCR.
+# queued → running → done | failed; skipped when this computer cannot run the local OCR.
 # live: a live capture is still adding frames; its partial result is already readable.
 ANALYSIS_STATUSES = {"queued", "running", "done", "failed", "skipped", "live"}
 

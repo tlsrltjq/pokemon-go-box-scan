@@ -138,7 +138,7 @@ def create_app(
         except (OSError, ValueError, KeyError):
             data = None
         if data is None or not data.move_stats:
-            raise HTTPException(409, "전투 계산용 기준 데이터가 없습니다. Mac에서 reference update를 실행하세요.")
+            raise HTTPException(409, "전투 계산용 기준 데이터가 없습니다. 이 컴퓨터에서 reference update를 실행하세요.")
         return data
 
     @app.get("/api/raid/options")
@@ -451,7 +451,7 @@ def create_app(
 
     @app.get("/api/live")
     def live_status():
-        return {"session": capture.status(), "max_seconds": live.MAX_SECONDS}
+        return {"session": capture.status(), "max_seconds": live.MAX_SECONDS, "unavailable": live.unavailable()}
 
     @app.get("/api/live/windows")
     def live_windows():
@@ -565,7 +565,7 @@ def create_app(
         except (OSError, ValueError, KeyError):
             data = None
         if data is None:
-            raise HTTPException(409, "기준 데이터가 없어 레벨을 확인할 수 없습니다. Mac에서 reference update를 실행하세요.")
+            raise HTTPException(409, "기준 데이터가 없어 레벨을 확인할 수 없습니다. 이 컴퓨터에서 reference update를 실행하세요.")
         try:
             return autosave.run(store, box, str(scan_id), data)
         except FileNotFoundError as error:

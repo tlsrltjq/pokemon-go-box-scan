@@ -10,6 +10,7 @@ import copy
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -41,7 +42,16 @@ class LiveError(Exception):
     """A message for the user; the request cannot go ahead."""
 
 
+def unavailable() -> str | None:
+    """Why live capture cannot run on this computer, or None. It needs ScreenCaptureKit (macOS)."""
+    if sys.platform != "darwin":
+        return "실시간 캡처는 Mac에서만 쓸 수 있습니다. 이 컴퓨터에서는 화면 녹화 파일을 '녹화 영상 올리기'로 올리세요."
+    return None
+
+
 def build_tool() -> Path:
+    if reason := unavailable():
+        raise LiveError(reason)
     try:
         return mac.compile_swift(SOURCE, "window_capture")
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:

@@ -41,9 +41,28 @@ ffmpeg -f lavfi -i color=c=blue:s=360x640:r=12 -t 7 -c:v mpeg4 /tmp/boxscan-demo
 
 `/tmp/boxscan-demo.mp4`를 업로드해 영상 저장, 프레임 추출, 결과 조회를 확인합니다. 실제 녹화에서는 상세 상단, 기술, 조사 화면이 선명해지면 약 1초 보여주고 넘어가세요. 1초보다 짧게 지나가는 화면은 추출 시점에 따라 빠질 수 있습니다. OCR 단계에서는 장면 변화도 활용해 프레임을 고를 예정입니다.
 
+## Windows에서 실행 (시험 단계)
+
+Windows에서도 서버·워커를 띄워 녹화 영상을 올려 판독할 수 있습니다. OCR은 Windows에 들어 있는 한국어 OCR(`Windows.Media.Ocr`)을 Windows PowerShell로 부르며, 이 컴퓨터 안에서만 실행합니다. 실시간 캡처는 Mac 전용이라 Windows의 스캔 화면은 `녹화 영상 올리기` 탭을 엽니다. 실제 게임 화면에서의 판독 정확도는 아직 확인하지 않았습니다([Windows 스캔 설계](docs/windows-scan.md) 5장 3단계). 지금은 Mac 판독 결과와 비교하기 전이므로 판독 후보를 원본 프레임과 꼭 비교하세요.
+
+```powershell
+winget install --id astral-sh.uv --exact
+winget install --id Gyan.FFmpeg.Essentials --exact
+uv sync --locked
+uv run --locked python -m boxscan doctor
+uv run --locked python -m boxscan reference update
+uv run --locked python -m boxscan serve
+```
+
+워커는 다른 PowerShell 창에서 실행합니다. `winget`으로 설치한 직후에는 새 창을 열어야 `ffmpeg`가 PATH에 잡힙니다. `doctor`가 `OCR (windows-media-ocr): 사용 가능`이 아니라 한국어 OCR이 없다고 하면 설정 > 시간 및 언어 > 언어 및 지역 > 한국어 > 언어 옵션에서 `광학 문자 인식`을 설치합니다.
+
+```powershell
+uv run --locked python -m boxscan worker
+```
+
 ### OCR·IV 판독 실험
 
-워커는 Xcode 명령줄 도구(`swiftc`)가 있으면 시작할 때 Apple Vision 도구를 `.tooling/`에 컴파일하고, 프레임 추출이 끝난 스캔마다 판독을 실행합니다. `swiftc`가 없으면 프레임 추출만 하고 화면에 건너뛴 이유를 표시합니다. 판독이 실패해도 프레임은 그대로 볼 수 있습니다.
+워커는 이 컴퓨터의 OCR 엔진을 준비한 뒤 프레임 추출이 끝난 스캔마다 판독을 실행합니다. Mac은 Xcode 명령줄 도구(`swiftc`)로 Apple Vision 도구를 `.tooling/`에 컴파일하고, Windows는 내장 한국어 OCR을 씁니다(`BOXSCAN_OCR`로 엔진을 직접 고를 수 있음). OCR을 쓸 수 없으면 프레임 추출만 하고 화면에 건너뛴 이유를 표시합니다. 판독이 실패해도 프레임은 그대로 볼 수 있습니다.
 
 이전에 올린 스캔을 다시 판독하려면 다음 명령을 실행합니다. 스캔 ID는 결과 페이지 주소의 `?scan=` 뒤에 있는 값입니다.
 

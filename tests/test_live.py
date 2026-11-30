@@ -390,6 +390,18 @@ class CaptureToolTests(unittest.TestCase):
             self.assertAlmostEqual(rect[key], expected, delta=2, msg=key)
 
 
+class PlatformTests(unittest.TestCase):
+    def test_live_capture_is_mac_only_and_says_what_to_do_instead(self):
+        with mock.patch.object(live.sys, "platform", "win32"):
+            reason = live.unavailable()
+            with self.assertRaises(live.LiveError) as raised:
+                live.build_tool()
+        self.assertIn("녹화 영상 올리기", reason)
+        self.assertEqual(str(raised.exception), reason)
+        with mock.patch.object(live.sys, "platform", "darwin"):
+            self.assertIsNone(live.unavailable())
+
+
 class LiveApiTests(Fixture):
     def setUp(self):
         super().setUp()
@@ -402,7 +414,9 @@ class LiveApiTests(Fixture):
         self.addCleanup(self.client.close)
 
     def test_start_watch_and_stop(self):
-        self.assertIsNone(self.client.get("/api/live").json()["session"])
+        status = self.client.get("/api/live").json()
+        self.assertIsNone(status["session"])
+        self.assertEqual(status["unavailable"], live.unavailable())  # the scan page opens the upload tab when set
         self.assertEqual(self.client.post("/api/live/stop").status_code, 409)
         for bad in ({}, {"window_id": "7"}, {"window_id": True}, {"window_id": 0}):
             self.assertEqual(self.client.post("/api/live/start", json=bad).status_code, 422)
