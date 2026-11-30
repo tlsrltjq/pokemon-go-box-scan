@@ -67,6 +67,7 @@ class ExportTests(unittest.TestCase):
 
     def test_candy_sheet_and_columns(self):
         self.box.record_resources({"family": "하나몬", "candy": 98, "xl": 12, "stardust": 1_180_103}, {"scan_id": "s"})
+        self.box.set_items({"rare_candy_xl": 71})
         data = export.workbook_bytes(self.box.list(), None, "9.9.9", self.box.candies())
         book = load_workbook(io.BytesIO(data))
         candy = [[cell.value for cell in row] for row in book["사탕"].iter_rows(min_row=2)]
@@ -75,6 +76,7 @@ class ExportTests(unittest.TestCase):
         self.assertTrue({"메가 레벨", "사탕 계열", "사탕", "사탕XL"} <= set(headers))
         notes = {row[0].value: row[1].value for row in book["메타데이터"].iter_rows(min_row=2)}
         self.assertEqual(notes["별의모래"], 1_180_103)
+        self.assertEqual((notes["이상한 사탕XL"], notes["이상한 사탕"]), (71, None))
 
     def test_text_that_looks_like_a_formula_stays_text(self):
         book, raw = self.workbook()

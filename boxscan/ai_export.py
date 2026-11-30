@@ -12,6 +12,7 @@ nickname cannot break the table.
 from datetime import datetime
 
 from . import species as species_names
+from .box import ITEMS
 from .reference import Reference
 
 MEDIA_TYPE = "text/markdown; charset=utf-8"
@@ -119,7 +120,10 @@ def _resources(candies: dict) -> list[str]:
     rows = [[family, values.get("candy"), values.get("xl"),
              f"{values['energy']} ({values.get('energy_kind') or '메가'})" if values.get("energy") is not None else None]
             for family, values in sorted((candies.get("candies") or {}).items())]
-    lines = ["## 자원", "", f"- 별의모래: {dust:,}" if dust is not None else "- 별의모래: 기록 없음",
+    items = candies.get("items") or {}
+    extra = [f"- {name}: {items[key]['value']:,}" for key, name in ITEMS.items()
+             if key != "stardust" and (items.get(key) or {}).get("value") is not None]
+    lines = ["## 자원", "", f"- 별의모래: {dust:,}" if dust is not None else "- 별의모래: 기록 없음", *extra,
              "- 사탕은 스캔에서 저장할 때 화면에서 읽은 마지막 값입니다(진화 계열마다 하나).", ""]
     return lines + (_table(["계열", "사탕", "사탕XL", "메가 에너지"], rows) if rows else ["사탕 기록 없음"])
 

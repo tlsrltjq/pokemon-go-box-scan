@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS candies (
     source TEXT
 );
 CREATE TABLE IF NOT EXISTS account (
-    key TEXT PRIMARY KEY,  -- stardust
+    key TEXT PRIMARY KEY,  -- stardust and the other ITEMS
     value INTEGER,
     updated_at TEXT NOT NULL
 );
@@ -97,6 +97,20 @@ EDITABLE = ("species", "dex", "form", "form_name", "nickname", "mega_level", "me
 
 
 SENT_ONLY = ("max_moves", "mega_evolved", "mega_evolved_kinds", "mega_move_off")
+
+# Account-wide items that power up or improve a Pokémon, kept in the account table. Stardust is
+# also read on screen when a scan is saved; the others are typed in by hand on the box page.
+ITEMS = {
+    "stardust": "별의모래",
+    "rare_candy": "이상한 사탕",
+    "rare_candy_xl": "이상한 사탕XL",
+    "fast_tm": "기술머신 노말",
+    "charged_tm": "기술머신 스페셜",
+    "elite_fast_tm": "대단한 기술머신 노말",
+    "elite_charged_tm": "대단한 기술머신 스페셜",
+    "max_particles": "다이맥스 입자",
+}
+ITEM_LIMIT = 999_999_999
 
 
 class Conflict(Exception):
@@ -242,13 +256,44 @@ class BoxStore:
                         json.dumps({"kind": "manual_edit"})))
         return self.candies()["candies"][family]
 
+    def set_items(self, values: dict) -> dict:
+        """Correct the account items by hand. Only the keys sent change; an empty value clears one."""
+        if not isinstance(values, dict) or not values:
+            raise ValueError("입력한 값이 없습니다.")
+        clean = {}
+        for key, value in values.items():
+            if key not in ITEMS:
+                raise ValueError(f"모르는 항목입니다: {key}")
+            if isinstance(value, str):
+                value = value.strip().replace(",", "")
+            if value in (None, ""):
+                clean[key] = None
+            elif isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= ITEM_LIMIT:
+                clean[key] = value
+            elif isinstance(value, str) and value.isdigit() and int(value) <= ITEM_LIMIT:
+                clean[key] = int(value)
+            else:
+                raise ValueError(f"{ITEMS[key]}은(는) 0 이상의 숫자로 입력하세요.")
+        stamp = now()
+        with self._write() as db:
+            for key, value in clean.items():
+                if value is None:
+                    db.execute("DELETE FROM account WHERE key = ?", (key,))
+                else:
+                    db.execute("INSERT OR REPLACE INTO account VALUES (?, ?, ?)", (key, value, stamp))
+        return self.candies()["items"]
+
     def candies(self) -> dict:
         with self._read() as db:
             rows = db.execute("SELECT * FROM candies ORDER BY family").fetchall()
-            dust = db.execute("SELECT * FROM account WHERE key = 'stardust'").fetchone()
+            account = {row["key"]: row for row in db.execute("SELECT * FROM account").fetchall()}
+        items = {key: {"value": account[key]["value"], "updated_at": account[key]["updated_at"]}
+                 for key in ITEMS if key in account}
         return {"candies": {row["family"]: {key: row[key] for key in ("candy", "xl", "energy", "energy_kind", "updated_at")}
                             for row in rows},
-                "stardust": {"value": dust["value"], "updated_at": dust["updated_at"]} if dust else None}
+                "stardust": items.get("stardust"),
+                "items": items,
+                "item_names": ITEMS}
 
     def saved_counts(self) -> dict[str, int]:
         """How many candidates of each scan were saved to the box (removed entries included)."""

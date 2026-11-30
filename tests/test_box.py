@@ -124,6 +124,24 @@ class BoxStoreTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.box.set_candy("애버라스", bad)
 
+    def test_items_are_typed_in_and_only_the_sent_keys_change(self):
+        self.box.record_resources({"family": "애버라스", "stardust": 1_000_000}, {"scan_id": "a"})
+        items = self.box.set_items({"rare_candy": "51", "rare_candy_xl": 71, "fast_tm": "53", "charged_tm": "24",
+                                    "elite_charged_tm": "1", "elite_fast_tm": ""})
+        self.assertEqual({key: value["value"] for key, value in items.items()},
+                         {"stardust": 1_000_000, "rare_candy": 51, "rare_candy_xl": 71, "fast_tm": 53,
+                          "charged_tm": 24, "elite_charged_tm": 1})
+        self.box.set_items({"stardust": "1,093,939", "rare_candy": ""})  # a comma is fine; empty clears it
+        found = self.box.candies()
+        self.assertEqual(found["stardust"]["value"], 1_093_939)
+        self.assertNotIn("rare_candy", found["items"])
+        self.assertEqual(found["items"]["rare_candy_xl"]["value"], 71)
+        self.assertEqual(list(found["item_names"])[:3], ["stardust", "rare_candy", "rare_candy_xl"])
+        for bad in ({}, {"rare_candy": -1}, {"rare_candy": "많음"}, {"potion": 3}, {"fast_tm": True},
+                    {"fast_tm": 1_000_000_000}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.box.set_items(bad)
+
     def test_box_from_before_per_species_codes_is_numbered_on_open(self):
         import sqlite3
         from contextlib import closing
@@ -372,6 +390,11 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertEqual((edited.status_code, edited.json()["candy"]), (200, 40))
         self.assertEqual(self.client.patch("/api/candies/하나몬", json={"candy": "x"}).status_code, 422)
         self.assertIn("candy_family", self.client.get("/api/pokemon").json()["pokemon"][0])
+        items = self.client.patch("/api/items", json={"rare_candy": "51", "charged_tm": 24})
+        self.assertEqual((items.status_code, items.json()["items"]["rare_candy"]["value"]), (200, 51))
+        self.assertEqual(self.client.get("/api/candies").json()["items"]["stardust"]["value"], 1_189_489)
+        self.assertEqual(self.client.patch("/api/items", json={"rare_candy": "x"}).status_code, 422)
+        self.assertEqual(self.client.patch("/api/items", json={"potion": 1}).status_code, 422)
 
     def test_rejects_invalid_requests(self):
         self.assertEqual(self.approve(5, {"values": {"cp": 100}}).status_code, 404)

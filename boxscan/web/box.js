@@ -522,6 +522,7 @@ async function load() {
   entries = pokemon.pokemon;
   candies = resources.candies;
   showCandies(resources);
+  showItems(resources);
   render();
   // The open panel shows the fresh values (after a save or a number change), or closes when removed.
   // A link with #id (from other pages) opens that Pokémon.
@@ -534,6 +535,57 @@ async function load() {
     closePanel(true);
   }
 }
+
+// Account items that power up or improve a Pokémon (stardust, rare candy, TMs, ...), typed in by hand.
+// A field the user is typing in keeps its text when the page reloads after another save.
+const itemsForm = document.querySelector("#items-form");
+const itemsStatus = document.querySelector("#items-status");
+
+function showItems(resources) {
+  const names = resources.item_names || {};
+  const items = resources.items || {};
+  const recorded = Object.keys(names).filter(key => items[key]);
+  document.querySelector("#items-panel .summary-meta").textContent = recorded.length
+    ? recorded.slice(0, 4).map(key => `${names[key]} ${items[key].value.toLocaleString()}`).join(" · ") +
+      (recorded.length > 4 ? " …" : "")
+    : "아직 기록 없음";
+  const fields = itemsForm.querySelector(".fields");
+  const focused = document.activeElement?.closest?.("#items-form") ? document.activeElement.name : null;
+  fields.replaceChildren(...Object.entries(names).map(([key, name]) => {
+    const old = focused === key ? fields.querySelector(`input[name=${key}]`)?.value : null;
+    const saved = items[key] ? String(items[key].value) : "";
+    const input = element("input", { name: key, inputmode: "numeric", autocomplete: "off", "aria-label": name,
+      "data-saved": saved, value: old ?? saved });
+    const when = items[key] ? new Date(items[key].updated_at).toLocaleDateString("ko-KR") : "기록 없음";
+    return element("label", { class: "field", title: `기록일: ${when}` }, element("span", {}, name), input);
+  }));
+}
+
+itemsForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = itemsForm.querySelector("button");
+  // Only the changed fields are sent, so an untouched value keeps its recorded date.
+  const values = Object.fromEntries([...itemsForm.querySelectorAll("input")]
+    .filter(input => input.value.trim().replace(/,/g, "") !== input.dataset.saved)
+    .map(input => [input.name, input.value.trim()]));
+  if (!Object.keys(values).length) {
+    itemsStatus.textContent = "바뀐 값이 없습니다.";
+    return;
+  }
+  button.disabled = true;
+  itemsStatus.textContent = "저장하고 있습니다.";
+  try {
+    await jsonResponse(await fetch("api/items", {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values),
+    }));
+    itemsStatus.textContent = `저장했습니다 (${new Date().toLocaleTimeString("ko-KR")}).`;
+    await load();
+  } catch (error) {
+    itemsStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 // Candy per family and the account's stardust, editable by hand.
 function showCandies(resources) {

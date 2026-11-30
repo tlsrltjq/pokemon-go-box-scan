@@ -14,6 +14,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .box import ITEMS
 from .reference import Reference
 
 LEVEL_STATUS = {
@@ -170,6 +171,8 @@ def workbook_bytes(entries: list[dict], reference: Reference | None, app_version
         ["내보낸 시각", datetime.now(timezone.utc).astimezone().replace(tzinfo=None, microsecond=0)],
         ["개체 수", len(entries)],
         ["별의모래", (candies.get("stardust") or {}).get("value")],
+        *[[name, ((candies.get("items") or {}).get(key) or {}).get("value")]
+          for key, name in ITEMS.items() if key != "stardust"],
         ["사탕", "진화 계열마다 하나입니다(마기라스 → 애버라스의 사탕). 스캔에서 저장할 때 화면에서 읽은 마지막 값입니다."],
         ["앱 버전", app_version],
         ["기준 데이터 버전", reference.version if reference else None],

@@ -791,6 +791,14 @@ def create_app(
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
 
+    @app.patch("/api/items")
+    async def items_edit(request: Request):
+        payload = await _json_body(request)
+        try:
+            return {"items": box_of().set_items(payload)}
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+
     @app.post("/api/pokemon", status_code=201)
     async def pokemon_add(request: Request):
         payload = await _json_body(request)

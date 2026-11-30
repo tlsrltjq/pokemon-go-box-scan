@@ -45,7 +45,8 @@ class AiExportTests(unittest.TestCase):
 
     def test_resources_and_battles(self):
         candies = {"candies": {"테스트몬5": {"candy": 120, "xl": 3, "energy": 200, "energy_kind": "메가"}},
-                   "stardust": {"value": 345678}}
+                   "stardust": {"value": 345678},
+                   "items": {"stardust": {"value": 345678}, "rare_candy": {"value": 51}}}
         boss = {"kind": "raid", "label": "그란돈", "tier_name": "5성 (전설)", "types": ["땅"]}
         summary = {
             "party": [{"name": "테스트몬5", "code": "02", "level": 30.0, "fast": "기술1번", "charged": "기술13번"}],
@@ -62,6 +63,8 @@ class AiExportTests(unittest.TestCase):
                        "clear_s": None, "damage": {"avg": 5000}, "boss_hp": 10000, "scenarios": 2, "defeated_scenarios": 0}
         text = self.text([(boss, summary), (max_boss, max_summary)], candies=candies)
         self.assertIn("별의모래: 345,678", text)
+        self.assertIn("이상한 사탕: 51", text)
+        self.assertNotIn("기술머신", text.split("## 자원")[1].split("##")[0])  # unrecorded items are left out
         self.assertIn("| 테스트몬5 | 120 | 3 | 200 (메가) |", text)
         self.assertIn("### 그란돈 · 레이드 5성 (전설) · 땅", text)
         self.assertIn("- 추천: 테스트몬5(02번, Lv30.0) 기술1번/기술13번", text)
