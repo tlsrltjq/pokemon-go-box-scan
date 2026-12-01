@@ -18,7 +18,7 @@ __pycache__/
 *.xlsx
 
 # The user's own box is kept in git to work on it from another laptop (2026-12-01 user request):
-# the profile list and the 신기섭 profile's box only, not scans, frames, backups or the default box.
+# the profile list and the aphids profile (p-ee8849)'s box only, not scans, frames, backups or the default box.
 !/data/profiles.json
 !/data/profiles/
 /data/profiles/*
