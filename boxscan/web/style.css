@@ -772,6 +772,7 @@ button.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, 
   padding: .6rem .85rem; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--t);
   border-radius: 12px; cursor: pointer; }
 .boss-row:hover, .boss-row:focus-visible { background: color-mix(in srgb, var(--t) 6%, var(--surface)); }
+.boss-row.ended .boss-outcome, .boss-row.ended .boss-party, .boss-row.ended .avatar { opacity: .55; }
 .boss-main { display: grid; min-width: 0; }
 .boss-meta { font-size: .78rem; color: var(--muted); }
 .boss-outcome { font-size: .9rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }

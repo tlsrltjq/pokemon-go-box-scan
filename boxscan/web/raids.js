@@ -176,20 +176,31 @@ function memberChip(m) {
     element("span", {}, m.code ? `${m.name.replace(/\s*\(.*\)$/, "")} ${m.code}` : m.name));
 }
 
+// A boss the list still has although its calendar rotation ended (the source updates late).
+function endedRotation(group) {
+  const labels = new Set(group.map(b => b.label));
+  return listing?.calendar_check?.not_in_calendar?.find(b => b.ended && labels.has(b.label))?.ended ?? null;
+}
+
+function endedText(ended) {
+  return `달력상 ${atLocal(ended.end)} 종료`;
+}
+
 function bossRow(group) {
   const boss = group[0];
   const result = results.get(key(boss));
   const { text, kind } = outcome(result, boss);
-  const schedule = bossSchedule(boss);
+  const ended = endedRotation(group);
+  const schedule = ended ? null : bossSchedule(boss);
   const party = result?.summary?.party ?? [];
   const alternative = megaAlternative(result?.summary);
-  const row = element("article", { class: `boss-row t-${typeCode(boss.types?.[0])}`, id: `boss-row-${key(boss)}`, tabindex: "0",
+  const row = element("article", { class: `boss-row t-${typeCode(boss.types?.[0])}${ended ? " ended" : ""}`, id: `boss-row-${key(boss)}`, tabindex: "0",
     role: "button", "aria-haspopup": "dialog" },
     avatar({ dex: boss.pokemon_id, form: boss.form, temp: boss.temp, types: boss.types, name: boss.species ?? boss.label }, "lg"),
     element("div", { class: "boss-main" },
       element("strong", {}, boss.label, group.length > 1 ? element("span", { class: "muted" }, ` · 모습 ${group.length}가지`) : ""),
       element("span", { class: "boss-meta" }, [boss.tier_name, boss.kind === "max" && !boss.calendar_event ? "맥스배틀" : null, schedule]
-        .filter(Boolean).join(" · "))),
+        .filter(Boolean).join(" · "), ended ? element("span", { class: "warn-text" }, ` · ${endedText(ended)}`) : "")),
     element("span", { class: `boss-outcome ${kind}` }, text,
       alternative ? element("span", { class: "boss-alt" }, alternative) : null),
     element("div", { class: "boss-party" }, ...party.map(memberChip)));
@@ -219,7 +230,9 @@ function renderList() {
     tab.addEventListener("click", () => { activeTab = id; renderList(); });
     return tab;
   }));
-  const shown = available.find(([id]) => id === activeTab)?.[2] ?? [];
+  // Ended bosses go after the open ones: they stay until the source drops them.
+  const shown = [...(available.find(([id]) => id === activeTab)?.[2] ?? [])]
+    .sort((a, b) => Number(Boolean(endedRotation(a))) - Number(Boolean(endedRotation(b))));
   list.replaceChildren(...(shown.length ? shown.map(bossRow)
     : [element("p", { class: "muted" }, KIND === "max"
       ? "지금 맥스배틀 보스가 없습니다. 출처의 현재 목록과 이벤트 달력(진행 중이거나 7일 안에 시작)을 봅니다. 평소 파워스폿 보스는 '다른 보스 계산'으로 계산하세요."
@@ -236,7 +249,9 @@ function openBoss(group) {
   const badges = [element("span", { class: "badge neutral" }, boss.tier_name ?? "등급 미확인")];
   if (boss.shadow) badges.push(element("span", { class: "badge state shadow" }, "그림자"));
   if (boss.temp_name) badges.push(element("span", { class: "badge state mega" }, boss.temp_name));
-  const schedule = bossSchedule(boss);
+  const ended = endedRotation(group);
+  if (ended) badges.push(element("span", { class: "badge" }, "종료"));
+  const schedule = ended ? `${endedText(ended)} (${ended.name}) · 출처 목록에 아직 남아 있음` : bossSchedule(boss);
   const body = element("div", { class: "sheet-body" },
     element("p", { class: "muted" }, [schedule, boss.types.join("/"),
       boss.source.cp_range ? `잡을 때 CP ${boss.source.cp_range[0]}–${boss.source.cp_range[1]}` : null,

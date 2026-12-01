@@ -196,6 +196,19 @@ class CalendarCheckTests(unittest.TestCase):
         self.assertEqual(only_mega["started_after_fetch"], [])  # started before the fetch, still missing
         self.assertEqual([m["name"] for m in only_mega["missing"]], ["메가풀몬"])
 
+    def test_bosses_of_ended_rotations_are_noted_when_nothing_is_on(self):
+        """2026-12-01 22:00-06:00: 테오키스 and 메가메타그로스 ended, the next rotations start at 06:00,
+        and the list still has them. Before, nothing was noted because no rotation of their kind was on."""
+        gap = self.check([
+            rotation("five", "Flame in 5-star Raid Battles", ["Flame"], "2026-11-25T06:00:00.000", "2026-11-29T17:00:00.000"),
+            rotation("mega", "Mega Wave in Mega Raids", ["Mega Wave"], "2026-11-25T06:00:00.000", "2026-11-29T17:00:00.000"),
+            rotation("next", "Leaf in 5-star Raid Battles", ["Mr. Leaf"], "2026-11-30T06:00:00.000", "2026-12-08T22:00:00.000"),
+        ])
+        self.assertEqual(gap["live_rotations"], 0)
+        ended = {b["label"]: b["ended"]["end"] for b in gap["not_in_calendar"] if b["ended"]}
+        self.assertEqual(ended, {"불꽃몬": "2026-11-29T17:00", "메가물몬": "2026-11-29T17:00"})
+        self.assertFalse([b for b in gap["not_in_calendar"] if not b["ended"]])  # no kind on now: nothing else
+
     def test_nothing_to_compare(self):
         self.assertIsNone(raid_bosses.calendar_check(self.listing, None, self.data, now=self.now, tz=KST))
         self.assertIsNone(raid_bosses.calendar_check({"version": None, "raids": []}, calendar([]), self.data))

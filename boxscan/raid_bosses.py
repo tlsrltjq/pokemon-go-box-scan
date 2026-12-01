@@ -457,8 +457,9 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
     - started_after_fetch: raid rotations on now that started after the list was fetched.
     - missing: bosses of raid rotations on now that the list does not have.
     - not_in_calendar: 5-star, mega and shadow 5-star bosses of the list that no rotation on now
-      names, while the calendar has a rotation of that kind on now; with the ended rotation that
-      named them when there is one.
+      names, while the calendar has a rotation of that kind on now, or that an ended rotation named
+      (the list keeps them until its source updates: 2026-12-01 테오키스 and 메가메타그로스 ended at
+      22:00 and nothing of their kind started before 06:00); with that ended rotation when there is one.
     - unmapped: calendar bosses whose name could not be mapped, so they were not compared.
     Bosses are matched by Korean species, mega state and shadow; forms are not compared."""
     if not listing.get("version") or calendar is None:
@@ -499,11 +500,14 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
     ended_keys = [(e, {_key(b) for b in events.raid_bosses(e, reference, english) if b["mapped"]}) for e in ended]
     extra = []
     for boss in listing["raids"]:
-        if boss["status"] != "ok" or _group(boss["tier"], boss["temp"], boss["shadow"]) not in live_groups:
+        if boss["status"] != "ok" or _key(boss) in live_keys or any(item["label"] == boss["label"] for item in extra):
             continue
-        if _key(boss) in live_keys or any(item["label"] == boss["label"] for item in extra):
+        group = _group(boss["tier"], boss["temp"], boss["shadow"])
+        if group is None:  # 1- and 3-star bosses: the calendar does not list them
             continue
         last = next((e for e, keys in ended_keys if _key(boss) in keys), None)
+        if last is None and group not in live_groups:
+            continue
         extra.append({"label": boss["label"], "index": boss["index"],
                       "ended": {"name": last["name"], "end": _minutes(last["end"])} if last else None})
 
