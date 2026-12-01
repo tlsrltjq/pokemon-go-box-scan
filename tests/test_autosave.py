@@ -54,19 +54,21 @@ class AutoSaveTests(unittest.TestCase):
             candidate([3], "둘몬", 650, 80, code="01"),                # 2 update of 둘몬 01 (powered up)
             candidate([4], "셋몬", 700, 90),                           # 3 no number, the only 셋몬 has this IV
             candidate([5], "넷몬", 800, 95), candidate([6], "넷몬", 810, 95),  # 4, 5 one Pokémon split in two
-            candidate([7], "다섯몬", 900, 99, code="01"),              # 6 number without an entry
+            candidate([7], "다섯몬", 900, 99, code="01",                # 6 number without an entry
+                      nickname={"value": "다섯몬01", "votes": 1, "observations": 1}),
             candidate([8], "둘몬", 400, 79, code="01"),                # 7 lower CP than the entry
             candidate([9], "셋몬", 700, 90, iv=OTHER_IV),              # 8 another 셋몬: new
         ])
         result = autosave.run(self.store, self.box, "s1", None)
         self.assertEqual(result["rule"], autosave.RULE_VERSION)
         self.assertEqual({item["index"]: item["action"] for item in result["saved"]},
-                         {0: "new", 2: "update", 3: "update", 8: "new"})
+                         {0: "new", 2: "update", 3: "update", 6: "new", 8: "new"})
         reasons = {item["index"]: " / ".join(item["reasons"]) for item in result["check"]}
-        self.assertEqual(sorted(reasons), [1, 4, 5, 6, 7])
+        self.assertEqual(sorted(reasons), [1, 4, 5, 7])
         self.assertIn("레벨 CONFLICT", reasons[1])
         self.assertIn("한 마리가 둘로 나뉘었을 수 있음", reasons[4])
-        self.assertIn("관리 번호 01에 맞는 다섯몬가 박스에 없음", reasons[6])
+        # 6: the box has no 다섯몬 01, so it is new and keeps the nickname's number (auto-save/4).
+        self.assertEqual(self.box.by_code("다섯몬", "01")["cp"], 900)
         self.assertIn("CP가 낮아졌습니다", reasons[7])
 
         updated = self.box.get(first[0]["entry"]["id"])
@@ -78,7 +80,23 @@ class AutoSaveTests(unittest.TestCase):
         self.assertFalse(self.box.approval("s0", 0)["undoable"])  # updated by a later scan
 
         again = autosave.run(self.store, self.box, "s1", None)  # nothing saved twice
-        self.assertEqual((again["saved"], len(again["check"])), ([], 5))
+        self.assertEqual((again["saved"], len(again["check"])), ([], 4))
+
+    def test_a_nickname_number_used_before_or_a_same_iv_entry_is_held(self):
+        nickname = lambda text: {"value": text, "votes": 1, "observations": 1}
+        self.scan("s0", [candidate([1], "다섯몬", 900, 99, code="01", nickname=nickname("다섯몬01"))])
+        (saved,) = autosave.run(self.store, self.box, "s0", None)["saved"]
+        self.assertEqual(saved["entry"]["code"], "01")
+        self.box.delete(saved["entry"]["id"], 1)  # 01 stays reserved
+        self.scan("s1", [candidate([2], "다섯몬", 900, 99, code="01", nickname=nickname("다섯몬01")),
+                         candidate([3], "여섯몬", 900, 99, code="02", nickname=nickname("여섯몬02"))])
+        self.scan("s2", [candidate([4], "여섯몬", 950, 99, code="05", nickname=nickname("여섯몬05"))])
+        first = autosave.run(self.store, self.box, "s1", None)
+        self.assertIn("다섯몬는 박스에서 제거됨", first["check"][0]["reasons"][0])  # never reused
+        self.assertEqual(first["saved"][0]["entry"]["code"], "02")
+        second = autosave.run(self.store, self.box, "s2", None)  # the same 여섯몬 under another number
+        self.assertEqual(second["saved"], [])
+        self.assertIn("같은 종·IV 개체가 있음(02번)", second["check"][0]["reasons"][0])
 
     def test_without_a_number_two_of_the_species_with_the_same_iv_are_held(self):
         self.scan("s0", [candidate([1], "셋몬", 600, 90), candidate([2], "셋몬", 650, 90, iv=OTHER_IV)])

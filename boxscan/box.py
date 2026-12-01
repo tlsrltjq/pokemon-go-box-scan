@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import reference as reference_data
+from .fields import nickname_code
 from .forms import display_name
 
 DATABASE = "box.sqlite3"
@@ -226,6 +227,20 @@ class BoxStore:
                 given.append(row["id"])
         return given
 
+    @staticmethod
+    def _take_nickname_number(db, pokemon_id: str, species: str | None) -> bool:
+        """An entry without a number takes the one in its game nickname (가이오가07 -> 07) while that
+        number was never used in the species, so a box started over keeps the nicknames already
+        typed in the game (2026-12-01). A used or reserved number is left to the user."""
+        row = db.execute("SELECT data FROM pokemon WHERE id = ?", (pokemon_id,)).fetchone()
+        nickname = json.loads(row["data"]).get("nickname") if row else None
+        number = nickname_code(nickname, species) if nickname and species else None
+        if number is None or db.execute("SELECT 1 FROM codes WHERE species = ? AND number = ?",
+                                        (species, number)).fetchone():
+            return False
+        db.execute("INSERT INTO codes VALUES (?, ?, ?, 1)", (species, number, pokemon_id))
+        return True
+
     def _place(self, db, pokemon_id: str, species: str | None) -> list[dict]:
         """After saving an entry: a number of another species stays reserved, then the rule runs for
         its species. Returns the entries that got a number (this one or an earlier one)."""
@@ -233,7 +248,11 @@ class BoxStore:
                              (pokemon_id,)).fetchone()
         if current is not None and current["species"] != (species or ""):
             db.execute("UPDATE codes SET current = 0 WHERE pokemon_id = ?", (pokemon_id,))
-        given = self._settle(db, species, self._reference())
+            current = None
+        given = []
+        if current is None and self._take_nickname_number(db, pokemon_id, species):
+            given.append(pokemon_id)
+        given += self._settle(db, species, self._reference())
         return [{"id": row["id"], "species": json.loads(row["data"]).get("species"), "code": code(row["code_number"])}
                 for row in (db.execute(f"{SELECT} WHERE p.id = ?", (pid,)).fetchone() for pid in given)]
 
@@ -488,6 +507,15 @@ class BoxStore:
         if species:
             entries = [entry for entry in entries if entry.get("species") == species]
         return entries
+
+    def number_free(self, species: str | None, value: str | None) -> bool:
+        """Whether a new entry of this species can take this number from its nickname: never used
+        in the species, not even by a removed entry or one whose species was corrected since."""
+        number = code_number(value)
+        if number is None or not species:
+            return False
+        with self._read() as db:
+            return db.execute("SELECT 1 FROM codes WHERE species = ? AND number = ?", (species, number)).fetchone() is None
 
     def by_code(self, species: str | None, value: str | None) -> dict | None:
         """The entry holding this code in this species, including removed ones (codes are never reused)."""

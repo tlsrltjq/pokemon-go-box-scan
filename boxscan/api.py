@@ -705,7 +705,7 @@ def create_app(
             return {"code": code, "status": "species_unknown"}
         entry = box.by_code(species, code)
         if entry is None:
-            return {"code": code, "status": "not_found", "species": species}
+            return {"code": code, "status": "not_found", "species": species, "free": box.number_free(species, code)}
         return {"code": code, "status": "deleted" if entry["deleted"] else "match", "pokemon_id": entry["id"],
                 "species": entry.get("species"), "cp": entry.get("cp"), "revision": entry["revision"]}
 

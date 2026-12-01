@@ -366,9 +366,9 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertEqual(detail["revisions"][0]["source"]["filename"], "합성.mp4")
 
     def test_code_in_nickname_suggests_the_entry_and_warns_on_mismatch(self):
+        # A new entry takes the number in its nickname (a box started over keeps the game nicknames).
         entry = self.approve(0, {"values": {"species": "하나몬", "cp": 100, "nickname": "하나몬01"}}).json()
-        entry = self.client.post(f"/api/pokemon/{entry['id']}/code", json={"number": 1, "expected_revision": 1}).json()
-        self.assertEqual((entry["nickname"], entry["code"], entry["revision"]), ("하나몬01", "01", 2))
+        self.assertEqual((entry["nickname"], entry["code"], entry["revision"]), ("하나몬01", "01", 1))
         base = {"frames": [1], "start_seconds": 0, "end_seconds": 1, "cp": None, "max_hp": None}
 
         def candidate(species, code):
@@ -384,8 +384,8 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertIsNone(found[0])
         self.assertEqual((found[1]["status"], found[1]["pokemon_id"]), ("match", entry["id"]))
         # The number counts within the species read on screen: 두나몬 has no PK1.
-        self.assertEqual(found[2], {"code": "01", "status": "not_found", "species": "두나몬"})
-        self.assertEqual(found[3], {"code": "09", "status": "not_found", "species": "하나몬"})
+        self.assertEqual(found[2], {"code": "01", "status": "not_found", "species": "두나몬", "free": True})
+        self.assertEqual(found[3], {"code": "09", "status": "not_found", "species": "하나몬", "free": True})
         self.assertEqual(found[4], {"code": "01", "status": "species_unknown"})
 
         other = self.approve(3, {"values": {"species": "하나몬", "cp": 100}}).json()  # 하나몬 PK2
@@ -394,10 +394,10 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertEqual(warned.status_code, 409)
         self.assertIn("관리번호는 01인데 하나몬 02", warned.json()["warnings"][0])
         matched = self.approve(1, {"values": {"species": "하나몬", "cp": 120}, "target": entry["id"],
-                                   "expected_revision": 2})
+                                   "expected_revision": 1})
         self.assertEqual(matched.status_code, 200, matched.text)
         self.assertEqual(matched.json()["nickname"], "하나몬01")  # blank nickname keeps the saved one
-        self.client.delete(f"/api/pokemon/{entry['id']}", params={"revision": 3})
+        self.client.delete(f"/api/pokemon/{entry['id']}", params={"revision": 2})
         found = self.client.get(f"/api/scans/{self.scan_id}").json()["analysis"]["individuals"][1]["code_match"]
         self.assertEqual(found["status"], "deleted")
 

@@ -262,7 +262,9 @@ function evolutionNote(evolution, species) {
 }
 
 const CODE_NOTES = {
-  not_found: match => `별명에서 번호 ${match.code}을(를) 읽었지만 박스의 ${match.species}에는 없는 관리번호입니다. 새 개체로 저장하거나 직접 고르세요.`,
+  not_found: match => match.free
+    ? `별명의 ${match.species} ${match.code}번은 박스에 없어 새 개체로 저장하면 이 번호를 그대로 씁니다. 기존 개체면 직접 고르세요.`
+    : `별명에서 번호 ${match.code}을(를) 읽었지만 박스의 ${match.species}에서 이미 쓴 적 있는 번호라 새 번호를 받습니다. 기존 개체면 직접 고르세요.`,
   deleted: match => `별명의 ${match.species} ${match.code}은(는) 박스에서 제거한 개체의 번호라 자동으로 고르지 않았습니다.`,
   species_unknown: match => `별명에서 번호 ${match.code}을(를) 읽었지만 종을 읽지 못해 개체를 고르지 못했습니다. 관리번호는 종마다 따로 셉니다.`,
   match: match => `별명에서 ${match.species} ${match.code}을(를) 읽어 기존 개체를 골랐습니다. 다른 개체면 저장 방식을 바꾸세요.`,

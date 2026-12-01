@@ -12,6 +12,8 @@ rules are saved on their own, and only doubtful ones are listed for a check. The
   saved as a new entry;
 - two candidates of one scan with the same species, IV and HP are held (one Pokémon split in two);
 - a candidate with no move read at all (passed with only its CP and IV) needs none (auto-save/3).
+- a nickname number missing from the box is saved as new and keeps that number while the species never
+  used it, unless an entry of the same species and IV exists (auto-save/4: a box started over).
 
 Saving goes through the same `BoxStore.approve` as a manual save, with `kind: auto_save` and the
 rule version in the history, and can be undone while the entry is unchanged
@@ -26,7 +28,7 @@ from pathlib import Path
 from . import accuracy, evolution, review
 from .analysis import RESULT
 
-RULE_VERSION = "auto-save/3"
+RULE_VERSION = "auto-save/4"
 SETTINGS = "settings.json"
 
 
@@ -99,8 +101,17 @@ def plan(scan_id: str, individuals: list[dict], box, data) -> tuple[list[dict], 
         species = (values or {}).get("species") or (individual.get("species") or {}).get("value")
         if code and species:
             found = box.by_code(species, code)
-            if found is None:
-                reasons.append(f"별명의 관리 번호 {code}에 맞는 {species}가 박스에 없음")
+            if found is None and box.number_free(species, code):
+                # A box started over: saved as new, keeping the number in the nickname. The same
+                # species and IV already saved under another number still needs a look.
+                if entries is None:
+                    entries = box.list()
+                same = [e for e in entries if e.get("species") == species and values and e.get("iv") == values.get("iv")]
+                if same:
+                    codes = ", ".join(e.get("code") or "-" for e in same)
+                    reasons.append(f"별명 번호 {code}는 박스에 없지만 같은 종·IV 개체가 있음({codes}번): 갱신인지 확인")
+            elif found is None:
+                reasons.append(f"별명의 관리 번호 {code}는 박스에서 이미 쓴 적 있는 {species} 번호")
             elif found["deleted"]:
                 reasons.append(f"별명의 관리 번호 {code}의 {species}는 박스에서 제거됨")
             else:
