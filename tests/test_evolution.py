@@ -76,6 +76,37 @@ class EvolutionTests(unittest.TestCase):
         self.assertEqual((item["status"], item["action"], item["target"]["id"]), ("check", "update", "a"))
         self.assertIn("진화 의심: 박스의 미뇽 01번", item["reasons"][0])
 
+class EvolvesTests(unittest.TestCase):
+    """Which species evolve further (spec 6.3: they get no management number)."""
+
+    def test_forms_that_evolve_into_another_species(self):
+        from boxscan import reference
+        from boxscan.reference import BaseStats, Reference
+
+        def template(number, name, form=None, branches=()):
+            settings = {"pokemonId": name, "evolutionBranch": list(branches)}
+            if form:
+                settings["form"] = form
+            return {"templateId": f"V{number:04d}_POKEMON_{form or name}", "data": {"pokemonSettings": settings}}
+
+        master = [
+            template(147, "DRATINI", branches=[{"evolution": "DRAGONAIR"}]),
+            template(149, "DRAGONITE"),
+            template(83, "FARFETCHD"),
+            template(83, "FARFETCHD", "FARFETCHD_GALARIAN", [{"evolution": "SIRFETCHD"}]),
+            template(6, "CHARIZARD", branches=[{"temporaryEvolution": "TEMP_EVOLUTION_MEGA_X"}]),  # mega only
+        ]
+        found = reference._evolves(master)
+        self.assertEqual(found, {147: ["Normal"], 83: ["Galarian"]})
+        stats = {147: [BaseStats(147, "Dratini", "Normal", 119, 91, 121)],
+                 83: [BaseStats(83, "Farfetchd", "Normal", 124, 115, 141)]}
+        data = Reference("v", "t", stats, {}, {"미뇽": 147, "파오리": 83, "망나뇽": 149, "리자몽": 6}, evolves=found)
+        self.assertEqual([data.can_evolve(*args) for args in (("미뇽",), ("파오리",), ("파오리", "Galarian"),
+                                                              ("망나뇽",), ("리자몽",), ("없는몬",))],
+                         [True, False, True, False, False, None])
+        self.assertIsNone(Reference("v", "t", stats, {}, {"미뇽": 147}).can_evolve("미뇽"))  # older data
+        self.assertEqual(reference.from_json(reference.to_json(data)).evolves, found)
+
 
 if __name__ == "__main__":
     unittest.main()

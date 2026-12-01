@@ -23,13 +23,14 @@ class BoxStoreTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.box = BoxStore(self.root)
 
-    def test_new_entry_gets_code_and_retry_returns_the_same_entry(self):
+    def test_new_entry_retry_returns_the_same_entry(self):
         first = self.box.approve("scan", 0, {"species": "하나몬", "cp": 100}, SOURCE)
-        self.assertEqual((first["code"], first["revision"], first["duplicate"]), ("01", 1, False))
+        # The species' only entry needs no number (spec 6.3).
+        self.assertEqual((first["code"], first["revision"], first["duplicate"]), (None, 1, False))
         again = self.box.approve("scan", 0, {"species": "하나몬", "cp": 999}, SOURCE)
         self.assertEqual((again["id"], again["cp"], again["duplicate"]), (first["id"], 100, True))
         self.assertEqual(len(self.box.list()), 1)
-        self.assertEqual(self.box.approval("scan", 0)["code"], "01")
+        self.assertIsNone(self.box.approval("scan", 0)["code"])
         self.assertIsNone(self.box.approval("scan", 1))
 
     def test_update_keeps_identity_and_does_not_erase_unread_values(self):
@@ -39,7 +40,7 @@ class BoxStoreTests(unittest.TestCase):
         updated = self.box.approve("rescan", 0, {"species": None, "cp": 150, "max_hp": None,
                                                  "moves": {"fast": None, "charged": [{"name": "C"}]}},
                                    SOURCE, target=first["id"], expected_revision=1)
-        self.assertEqual((updated["id"], updated["code"], updated["revision"]), (first["id"], "01", 2))
+        self.assertEqual((updated["id"], updated["code"], updated["revision"]), (first["id"], None, 2))
         self.assertEqual((updated["species"], updated["cp"], updated["max_hp"]), ("하나몬", 150, 50))
         self.assertEqual(updated["moves"], {"fast": {"name": "A"}, "charged": [{"name": "C"}]})
         detail = self.box.get(first["id"])
@@ -56,31 +57,63 @@ class BoxStoreTests(unittest.TestCase):
         self.assertIsNone(self.box.approval("scan", 2))
 
     def test_delete_is_soft_and_codes_are_never_reused(self):
-        first = self.box.approve("scan", 0, {"cp": 100}, SOURCE)
+        first = self.box.approve("scan", 0, {"species": "그란돈", "cp": 100}, SOURCE)
+        self.box.approve("scan", 2, {"species": "그란돈", "cp": 300}, SOURCE)  # two of them: 01, 02
         with self.assertRaises(Conflict):
             self.box.delete(first["id"], expected_revision=5)
-        self.box.delete(first["id"], expected_revision=1)
-        self.assertEqual(self.box.list(), [])
+        self.box.delete(first["id"], expected_revision=1)  # getting a number is not a new revision
+        self.assertEqual(len(self.box.list()), 1)
         self.assertIsNone(self.box.get(first["id"]))
         self.assertTrue(self.box.approval("scan", 0)["deleted"])
-        second = self.box.approve("scan", 1, {"cp": 200}, SOURCE)
-        self.assertEqual(second["code"], "02")  # same (unknown) species: the removed PK1 stays reserved
+        second = self.box.approve("scan", 1, {"species": "그란돈", "cp": 200}, SOURCE)
+        self.assertEqual(second["code"], "03")  # the removed 01 stays reserved
+        self.assertIsNone(self.box.approve("scan", 3, {"cp": 1}, SOURCE)["code"])  # unknown species: no number
 
     def test_codes_count_within_each_species(self):
         def add(n, species):
             return self.box.approve("scan", n, {"species": species, "cp": 100}, SOURCE)
         first, other, second = add(0, "마기라스"), add(1, "망나뇽"), add(2, "마기라스")
-        self.assertEqual([first["code"], other["code"], second["code"]], ["01", "01", "02"])
-        # A corrected species takes that species' next number; the old one is never handed out again.
+        # One of a species needs no number; the second 마기라스 numbers both (spec 6.3).
+        self.assertEqual([first["code"], other["code"], second["code"]], [None, None, "02"])
+        self.assertEqual([(e["id"], e["code"]) for e in second["numbered"]], [(first["id"], "01"), (second["id"], "02")])
+        self.assertEqual((self.box.get(first["id"])["code"], self.box.get(first["id"])["revision"]), ("01", 1))
+        # A corrected species: its number stays reserved; 망나뇽 is now two, so both get one.
         moved = self.box.edit(second["id"], {**second, "species": "망나뇽"}, second["revision"])
-        self.assertEqual(moved["code"], "02")
+        self.assertEqual((moved["code"], self.box.get(other["id"])["code"]), ("02", "01"))
         self.assertEqual(add(3, "마기라스")["code"], "03")
         back = self.box.edit(moved["id"], {**moved, "species": "마기라스"}, moved["revision"])
         self.assertEqual(back["code"], "04")
+        self.assertEqual(self.box.get(other["id"])["code"], "01")  # numbers are never taken away
         # An update that only fills in the species of an unknown entry moves it the same way.
         unknown = self.box.approve("scan", 4, {"cp": 100}, SOURCE)
         named = self.box.approve("scan", 5, {"species": "망나뇽"}, SOURCE, target=unknown["id"])
-        self.assertEqual((unknown["code"], named["code"]), ("01", "03"))
+        self.assertEqual((unknown["code"], named["code"]), (None, "03"))
+
+    def test_species_that_evolve_get_no_number(self):
+        class Data:
+            def can_evolve(self, species, form=None):
+                return species in ("미뇽", "신뇽") or (species == "파오리" and form == "Galarian")
+
+        box = BoxStore(self.root / "evolve", reference_loader=Data)
+        add = lambda n, values, **kw: box.approve("scan", n, values, SOURCE, **kw)
+        first, second = add(0, {"species": "미뇽"}), add(1, {"species": "미뇽"})
+        self.assertEqual([e["code"] for e in box.list("미뇽")], [None, None])
+        # Forms count apart: a Galarian 파오리 evolves, the regular one does not.
+        add(2, {"species": "파오리", "form": "Galarian"})
+        add(3, {"species": "파오리"})
+        self.assertEqual([e["code"] for e in box.list("파오리")], [None, None])
+        add(4, {"species": "파오리"})
+        self.assertEqual([e["code"] for e in box.list("파오리")], [None, "01", "02"])
+        # Evolved into a species of its own: still one, so no number; the only one is found by species.
+        evolved = add(5, {"species": "망나뇽"}, target=first["id"])
+        self.assertIsNone(evolved["code"])
+        self.assertEqual(box.sole("망나뇽")["id"], first["id"])
+        self.assertEqual(box.sole("미뇽")["id"], second["id"])
+        self.assertIsNone(box.sole("파오리"))
+        # A number the user gives stays.
+        self.assertEqual(box.set_code(second["id"], 1, second["revision"])["code"], "01")
+        add(6, {"species": "미뇽"})
+        self.assertEqual([e["code"] for e in box.list("미뇽")], ["01", None])
 
     def test_user_can_choose_a_number_and_swap_with_its_holder(self):
         from boxscan.box import CodeTaken
@@ -142,16 +175,17 @@ class BoxStoreTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.box.set_items(bad)
 
-    def test_box_from_before_per_species_codes_is_numbered_on_open(self):
+    def test_box_from_before_per_species_codes_is_numbered_by_the_rule_on_open(self):
         import sqlite3
         from contextlib import closing
         for n, species in enumerate(("마기라스", "망나뇽", "마기라스")):
             self.box.approve("scan", n, {"species": species}, SOURCE)
         with closing(sqlite3.connect(self.root / "box.sqlite3")) as db, db:  # closed, or Windows keeps the file
             db.execute("DROP TABLE codes")  # like a box (or backup) made before this version
+            db.execute("PRAGMA user_version = 0")
         reopened = BoxStore(self.root)
         self.assertEqual([(e["species"], e["code"]) for e in reopened.list()],
-                         [("마기라스", "01"), ("망나뇽", "01"), ("마기라스", "02")])
+                         [("마기라스", "01"), ("망나뇽", None), ("마기라스", "02")])
 
     def test_list_filters_by_species_and_store_opens_concurrently(self):
         self.box.approve("scan", 0, {"species": "하나몬"}, SOURCE)
@@ -175,6 +209,7 @@ class BoxStoreTests(unittest.TestCase):
 
     def test_by_code_finds_current_and_removed_entries(self):
         first = self.box.approve("scan", 0, {"species": "하나몬"}, {"scan_id": "scan", "individual": 0})
+        first = self.box.set_code(first["id"], 1, first["revision"])  # one of a species: numbered by hand
         for value in ("01", "1", "001", "PK1", "pk0001"):  # the earlier PK form still names number 1
             self.assertEqual(self.box.by_code("하나몬", value)["id"], first["id"], value)
         self.box.delete(first["id"], first["revision"])
@@ -314,10 +349,10 @@ class ApprovalApiTests(unittest.TestCase):
         created = self.approve(0, {"values": values})
         self.assertEqual(created.status_code, 200, created.text)
         entry = created.json()
-        self.assertEqual(entry["code"], "01")
+        self.assertIsNone(entry["code"])  # the only 하나몬 needs no number
         self.assertEqual(entry["level"]["status"], "NO_REFERENCE")  # no reference data in this test
         scan = self.client.get(f"/api/scans/{self.scan_id}").json()
-        self.assertEqual(scan["analysis"]["individuals"][0]["approval"]["code"], "01")
+        self.assertIsNone(scan["analysis"]["individuals"][0]["approval"]["code"])
         self.assertIsNone(scan["analysis"]["individuals"][1]["approval"])
 
         changed = {**values, "cp": 150, "iv": {"attack": 1, "defense": 2, "stamina": 4}}
@@ -332,7 +367,8 @@ class ApprovalApiTests(unittest.TestCase):
 
     def test_code_in_nickname_suggests_the_entry_and_warns_on_mismatch(self):
         entry = self.approve(0, {"values": {"species": "하나몬", "cp": 100, "nickname": "하나몬01"}}).json()
-        self.assertEqual((entry["nickname"], entry["code"]), ("하나몬01", "01"))
+        entry = self.client.post(f"/api/pokemon/{entry['id']}/code", json={"number": 1, "expected_revision": 1}).json()
+        self.assertEqual((entry["nickname"], entry["code"], entry["revision"]), ("하나몬01", "01", 2))
         base = {"frames": [1], "start_seconds": 0, "end_seconds": 1, "cp": None, "max_hp": None}
 
         def candidate(species, code):
@@ -358,12 +394,27 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertEqual(warned.status_code, 409)
         self.assertIn("관리번호는 01인데 하나몬 02", warned.json()["warnings"][0])
         matched = self.approve(1, {"values": {"species": "하나몬", "cp": 120}, "target": entry["id"],
-                                   "expected_revision": 1})
+                                   "expected_revision": 2})
         self.assertEqual(matched.status_code, 200, matched.text)
         self.assertEqual(matched.json()["nickname"], "하나몬01")  # blank nickname keeps the saved one
-        self.client.delete(f"/api/pokemon/{entry['id']}", params={"revision": 2})
+        self.client.delete(f"/api/pokemon/{entry['id']}", params={"revision": 3})
         found = self.client.get(f"/api/scans/{self.scan_id}").json()["analysis"]["individuals"][1]["code_match"]
         self.assertEqual(found["status"], "deleted")
+
+    def test_the_only_entry_of_the_species_is_picked_without_a_number(self):
+        iv = {"attack": 1, "defense": 2, "stamina": 3}
+        entry = self.approve(0, {"values": {"species": "하나몬", "cp": 100, "iv": iv}}).json()
+        path = self.store.root / self.scan_id / "analysis.json"
+        result = json.loads(path.read_text(encoding="utf-8"))
+
+        def match(candidate_iv):
+            result["individuals"][1]["appraisals"] = [{"iv": candidate_iv, "stable_seconds": 1, "start_seconds": 0}]
+            path.write_text(json.dumps(result), encoding="utf-8")
+            return self.client.get(f"/api/scans/{self.scan_id}").json()["analysis"]["individuals"][1]["code_match"]
+
+        found = match(iv)
+        self.assertEqual((found["status"], found["pokemon_id"], found["code"]), ("sole", entry["id"], None))
+        self.assertIsNone(match({**iv, "stamina": 4}))  # another IV: another 하나몬
 
     def test_code_change_api_asks_before_swapping(self):
         first = self.approve(0, {"values": {"species": "하나몬", "cp": 100}}).json()

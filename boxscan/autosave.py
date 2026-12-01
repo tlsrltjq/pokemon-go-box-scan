@@ -6,8 +6,10 @@ rules are saved on their own, and only doubtful ones are listed for a check. The
 
 - a management number in the nickname picks the entry to update; the update is held for a check
   when the number has no entry, the entry was removed, or the values differ (species, IV, lower CP);
-- without a number, a box entry of the same species and IV holds it for a check (an update or a
-  second Pokémon cannot be told apart); otherwise it is saved as a new entry;
+- without a number, the species' only box entry with the same IV is updated (auto-save/2, 2026-12-01:
+  such entries usually have no number, spec 6.3); with more entries of the species, one of the same
+  IV holds it for a check (an update or a second Pokémon cannot be told apart); otherwise it is
+  saved as a new entry;
 - two candidates of one scan with the same species, IV and HP are held (one Pokémon split in two).
 
 Saving goes through the same `BoxStore.approve` as a manual save, with `kind: auto_save` and the
@@ -23,7 +25,7 @@ from pathlib import Path
 from . import accuracy, evolution, review
 from .analysis import RESULT
 
-RULE_VERSION = "auto-save/1"
+RULE_VERSION = "auto-save/2"
 SETTINGS = "settings.json"
 
 
@@ -107,8 +109,13 @@ def plan(scan_id: str, individuals: list[dict], box, data) -> tuple[list[dict], 
         elif values and values.get("species") and values.get("iv"):
             if entries is None:
                 entries = box.list()
-            same = [e for e in entries if e.get("species") == values["species"] and e.get("iv") == values["iv"]]
-            if same:
+            kind = [e for e in entries if e.get("species") == values["species"]]
+            same = [e for e in kind if e.get("iv") == values["iv"]]
+            if len(kind) == 1 and same:
+                # The species' only entry, usually without a number (spec 6.3): update it.
+                target = same[0]
+                reasons += review.warnings(target, values)
+            elif same:
                 codes = ", ".join(e.get("code") or "-" for e in same)
                 reasons.append(f"박스에 같은 종·IV 개체가 있음({codes}번): 갱신인지 새 개체인지 확인")
         if target is None and values and data is not None:
@@ -118,8 +125,8 @@ def plan(scan_id: str, individuals: list[dict], box, data) -> tuple[list[dict], 
             evolved = evolution.find(individual, values.get("iv"), box, data, entries)
             if evolved:
                 target = box.get(evolved["pokemon_id"])
-                reasons.append(f"진화 의심: 박스의 {evolved['species']} {evolved['code']}번이 "
-                               f"{values.get('species')}(으)로 진화한 것 같음, 확인 후 갱신")
+                which = f"{evolved['species']} {evolved['code']}번" if evolved["code"] else evolved["species"]
+                reasons.append(f"진화 의심: 박스의 {which}이(가) {values.get('species')}(으)로 진화한 것 같음, 확인 후 갱신")
         item = {"index": index, "status": "check" if reasons else "ready", "reasons": reasons,
                 "action": "update" if target else "new"}
         if target:

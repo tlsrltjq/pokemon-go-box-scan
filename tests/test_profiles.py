@@ -76,11 +76,12 @@ class ProfileApiTests(unittest.TestCase):
 
     def test_each_profile_has_its_own_box_and_numbers(self):
         mine = self.add()
-        theirs = self.add(self.prefix)
-        self.assertEqual((mine["code"], theirs["code"]), ("01", "01"))  # numbered per profile
+        theirs, second = self.add(self.prefix), self.add(self.prefix)
+        # Numbered per profile: two of the species in the other profile, one in this one.
+        self.assertEqual((mine["code"], theirs["code"], second["code"]), (None, None, "02"))
         self.assertEqual([e["id"] for e in self.client.get("/api/pokemon").json()["pokemon"]], [mine["id"]])
-        self.assertEqual([e["id"] for e in self.client.get(f"{self.prefix}/api/pokemon").json()["pokemon"]],
-                         [theirs["id"]])
+        self.assertEqual([(e["id"], e["code"]) for e in self.client.get(f"{self.prefix}/api/pokemon").json()["pokemon"]],
+                         [(theirs["id"], "01"), (second["id"], "02")])
         self.assertEqual(self.client.get(f"{self.prefix}/api/pokemon/{mine['id']}").status_code, 404)
         self.assertTrue((self.root / "profiles" / self.other["id"] / "box.sqlite3").is_file())
 

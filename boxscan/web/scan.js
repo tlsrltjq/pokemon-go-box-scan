@@ -242,11 +242,23 @@ function previewValues(values, individual) {
   };
 }
 
+// "마기라스 01번", or just the species for an entry without a number (spec 6.3).
+function entryLabel(entry) {
+  return entry.code ? `${entry.species ?? ""} ${entry.code}번` : `${entry.species ?? ""} (번호 없음)`;
+}
+
+// Other entries that got a number with this save: the game nickname should follow.
+function numberedNote(numbered, savedId) {
+  const others = (numbered ?? []).filter(item => item.id !== savedId);
+  return others.length ? `같은 종이 둘이 되어 ${others.map(item => `${item.species} ${item.code}번`).join(", ")}에도 번호가 붙었습니다. ` +
+    `게임 별명을 ${others.map(item => `${item.species}${item.code}`).join(", ")}(으)로 바꿔 주세요.` : null;
+}
+
 // A box entry saved before as the pre-evolution (the game keeps the nickname 미뇽01 on the evolved 신뇽).
 function evolutionNote(evolution, species) {
   const why = evolution.by === "nickname" ? "별명" : "같은 계열·같은 IV";
-  return `진화 의심(${why}): 박스의 ${evolution.species} ${evolution.code}번을 골랐습니다. 갱신하면 ` +
-    `${species ?? "진화한 종"}의 다음 번호로 바뀌고 이력은 이어집니다. 다른 개체면 저장 방식을 바꾸세요.`;
+  return `진화 의심(${why}): 박스의 ${entryLabel(evolution)}을(를) 골랐습니다. 갱신하면 종이 ` +
+    `${species ?? "진화한 종"}(으)로 바뀌고 이력은 이어집니다. 다른 개체면 저장 방식을 바꾸세요.`;
 }
 
 const CODE_NOTES = {
@@ -254,6 +266,7 @@ const CODE_NOTES = {
   deleted: match => `별명의 ${match.species} ${match.code}은(는) 박스에서 제거한 개체의 번호라 자동으로 고르지 않았습니다.`,
   species_unknown: match => `별명에서 번호 ${match.code}을(를) 읽었지만 종을 읽지 못해 개체를 고르지 못했습니다. 관리번호는 종마다 따로 셉니다.`,
   match: match => `별명에서 ${match.species} ${match.code}을(를) 읽어 기존 개체를 골랐습니다. 다른 개체면 저장 방식을 바꾸세요.`,
+  sole: match => `박스의 ${match.species}이(가) 한 마리뿐이고 IV가 같아 그 개체를 골랐습니다. 새로 잡은 개체면 저장 방식을 새 개체로 바꾸세요.`,
 };
 
 // One row per candidate: the values to save are inputs on a single line, with the save button at the end.
@@ -334,8 +347,10 @@ function savedRow(individual, index, duplicate = false) {
     element("div", { class: "cand-sub" },
       duplicate ? element("span", { class: "muted" }, "이미 저장한 후보입니다.") : null,
       approval.undoable ? undoButton(index, approval) : null,
-      approval.deleted ? null : element("span", { class: "muted" },
-        `별명을 ${approval.species ?? ""}${approval.code ?? ""}(으)로 바꿔 두면 다음 스캔 때 자동으로 고릅니다.`),
+      approval.deleted || !approval.code ? null : element("span", { class: "muted" },
+        `별명을 ${approval.species ?? ""}${approval.code}(으)로 바꿔 두면 다음 스캔 때 자동으로 고릅니다.`),
+      numberedNote(approval.numbered, approval.pokemon_id)
+        ? element("span", { class: "warn-text" }, numberedNote(approval.numbered, approval.pokemon_id)) : null,
       detailToggle(panel)),
     panel);
 }
@@ -443,7 +458,7 @@ function candidateRow(individual, index) {
         textInput("nickname", values.nickname, { maxlength: "30", "aria-label": "게임 별명" })),
       maxEditor,
       individual.code_match && !individual.evolution
-        ? element("span", { class: individual.code_match.status === "match" ? "muted" : "warn-text" },
+        ? element("span", { class: ["match", "sole"].includes(individual.code_match.status) ? "muted" : "warn-text" },
           CODE_NOTES[individual.code_match.status](individual.code_match)) : null,
       individual.evolution ? element("span", { class: "warn-text" }, evolutionNote(individual.evolution, values.species)) : null,
       values.mega_move ? element("span", { class: "muted" }, `메가진화 추가 ${values.mega_move}` +
@@ -493,23 +508,24 @@ function candidateRow(individual, index) {
       const changes = BOX_FIELDS.filter(([key]) => after[key] != null && after[key] !== "")
         .map(([key, label, format]) => [label, format(entry[key]), format(after[key])])
         .filter(([, before, next]) => before !== next);
-      diff.append(element("span", { class: "muted" }, `${entry.species ?? ""} ${entry.code} 갱신: `),
+      diff.append(element("span", { class: "muted" }, `${entryLabel(entry)} 갱신: `),
         ...(changes.length ? changes.map(([label, before, next]) => element("span", { class: "chip" }, `${label} ${before} → ${next}`))
           : [element("span", { class: "muted" }, "바뀌는 값 없음")]));
     }
     submit.textContent = entry ? "갱신" : "저장";
   };
 
-  // The entry to pick on its own: the nickname's number in this species, or the pre-evolution it was saved as.
-  const match = individual.code_match?.status === "match" ? individual.code_match : individual.evolution;
+  // The entry to pick on its own: the nickname's number in this species, the species' only entry with
+  // the same IV, or the pre-evolution it was saved as.
+  const match = ["match", "sole"].includes(individual.code_match?.status) ? individual.code_match : individual.evolution;
   const addOption = entry => {
     existing.set(entry.id, entry);
     const same = values.iv && entry.iv && STATS.every(([key]) => entry.iv[key] === values.iv[key]);
     const evolved = values.species && entry.species && entry.species !== values.species;
     target.append(element("option", { value: entry.id },
-      (evolved ? `${entry.species} ${entry.code}번 → ${values.species} 진화 갱신` : `${entry.code}번 갱신`) +
+      (evolved ? `${entryLabel(entry)} → ${values.species} 진화 갱신` : `${entry.code ? `${entry.code}번` : "번호 없는 개체"} 갱신`) +
       ` · CP ${entry.cp ?? "-"}${same ? " · IV 일치" : ""}` +
-      (entry.id === match?.pokemon_id && match?.by !== "iv" ? " · 별명 일치" : "")));
+      (entry.id === match?.pokemon_id && match?.by !== "iv" && match?.status !== "sole" ? " · 별명 일치" : "")));
   };
   const listed = values.species
     ? fetch(`api/pokemon?species=${encodeURIComponent(values.species)}`).then(jsonResponse)
@@ -549,7 +565,7 @@ function candidateRow(individual, index) {
           }),
         }));
       individual.approval = { pokemon_id: saved.id, code: saved.code, species: saved.species, deleted: false, auto: false,
-        change: entry ? "updated" : "created", undoable: !saved.duplicate };
+        change: entry ? "updated" : "created", undoable: !saved.duplicate, numbered: saved.numbered };
       delete row.dataset.edited;
       row.replaceWith(savedRow(individual, index, saved.duplicate));
     } catch (error) {

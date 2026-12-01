@@ -236,7 +236,9 @@ function openAdd() {
   dialog.replaceChildren(panelHead(element("strong", {}, "포켓몬 직접 추가"), null), editForm(null, async (saved, added) => {
     closePanel(true);
     if (saved && added) {
-      status.textContent = `${added.species} ${added.code}번으로 추가했습니다.`;
+      const others = (added.numbered ?? []).filter(item => item.id !== added.id);
+      status.textContent = (added.code ? `${added.species} ${added.code}번으로 추가했습니다.` : `${added.species}을(를) 번호 없이 추가했습니다.`) +
+        (others.length ? ` 같은 종이 둘이 되어 ${others.map(item => `${item.species} ${item.code}번`).join(", ")}에도 번호가 붙었습니다. 게임 별명도 바꿔 주세요.` : "");
       await load();
       const fresh = entries.find(entry => entry.id === added.id);
       if (fresh) openEntry(fresh);

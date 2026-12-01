@@ -356,10 +356,10 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn("저장된 현재 보스 목록이 없습니다", before.text)
         self.client.post("/api/raids/current/refresh")
         text = self.client.get("/api/exports/box-ai.md").text
-        self.assertIn("| 01 | 물몬 |", text)
+        self.assertIn("| - | 물몬 |", text)
         self.assertIn("· 레이드 5성", text)
         self.assertIn("· 맥스배틀", text)
-        self.assertIn("- 추천: 물몬(01번", text)
+        self.assertIn("- 추천: 물몬(Lv40.0)", text)  # the only 물몬: no number
         self.assertNotIn("현재 레이드·맥스배틀 추천", self.client.get("/api/exports/box-ai.md?raids=false").text)
         self.assertEqual(self.calls[3:], [])  # the export never downloads
 

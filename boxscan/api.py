@@ -636,7 +636,7 @@ def create_app(
             individual["approval"] = box.approval(str(scan_id), index)
             individual["code_match"] = _code_match(individual, box)
             individual["evolution"] = None
-            if individual["approval"] is None and (individual["code_match"] or {}).get("status") != "match":
+            if individual["approval"] is None and (individual["code_match"] or {}).get("status") not in ("match", "sole"):
                 # Saved before as the pre-evolution (the nickname still says 미뇽01 on a 신뇽).
                 entries = box.list() if entries is None else entries
                 individual["evolution"] = evolution.find(individual, autosave.raw_values(individual)["iv"],
@@ -690,11 +690,17 @@ def create_app(
 
     def _code_match(individual: dict, box: BoxStore) -> dict | None:
         """Spec 6.3: the management code from the nickname, counted within the species read on screen,
-        suggests the entry to update. A removed entry is shown, not selected."""
+        suggests the entry to update. A removed entry is shown, not selected. Without a number, the
+        box's only entry of the species is selected when the IV is the same (spec 6.3, 2026-12-01)."""
         code = (individual.get("code") or {}).get("value")
-        if not code:
-            return None
         species = (individual.get("species") or {}).get("value")
+        if not code:
+            entry = box.sole(species)
+            iv = autosave.raw_values(individual)["iv"]
+            if entry is None or not iv or entry.get("iv") != iv:
+                return None
+            return {"code": entry.get("code"), "status": "sole", "pokemon_id": entry["id"],
+                    "species": entry.get("species"), "cp": entry.get("cp"), "revision": entry["revision"]}
         if not species:
             return {"code": code, "status": "species_unknown"}
         entry = box.by_code(species, code)

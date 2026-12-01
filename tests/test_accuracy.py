@@ -63,13 +63,14 @@ class AccuracyTests(unittest.TestCase):
         self.approve("s1", 2, [5, 6], values("셋몬", 700, 90, charged=("C",)))
         # Found later in the box: the max HP was wrong too. The edited value is the reference.
         self.box.edit(second["id"], {**self.box.get(second["id"]), "max_hp": 81}, second["revision"])
+        self.box.set_code(first["id"], 1, first["revision"])  # the only 하나몬: numbered by hand
 
         # Rescan of 하나몬 01. The scan was analyzed again since, so its candidate moved to index 1.
         self.write("s2", [
             candidate([1, 2], None, 100, 10),
             candidate([5, 6], "하나몬", 600, 80, code="01"),
         ])
-        self.approve("s2", 0, [5, 6], values("하나몬", 600, 80), target=first["id"], revision=1)
+        self.approve("s2", 0, [5, 6], values("하나몬", 600, 80), target=first["id"], revision=2)
 
         report = accuracy.measure(self.root)
         self.assertEqual((report["scans"], report["candidates"], report["approved"]), (2, 6, 4))

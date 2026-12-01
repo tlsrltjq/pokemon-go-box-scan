@@ -5,10 +5,14 @@ once, so a double click or retry cannot create a second entry. Updating an exist
 its UUID and management code, bumps the revision and stores the previous values. Fields that a
 new observation did not read keep their previous values instead of being cleared.
 
-Management codes count up within each species and are shown with two digits (마기라스 01, 02, 망나뇽
-01; 100 and up use three), so the nickname the user types stays short: 망나뇽01. A number is never given out twice in the same species:
-removed entries keep theirs, and an entry whose species is corrected gets the next number of the
-new species while the old number stays reserved.
+Management codes count up within each species and are shown with two digits (마기라스 01, 02; 100
+and up use three), so the nickname the user types stays short: 마기라스01. A number is never given out
+twice in the same species: removed entries keep theirs, and an entry whose species changes keeps its
+old number reserved.
+
+Numbers are given only where same-species entries must be told apart (spec 6.3, user decision
+2026-12-01): never automatically to a species that evolves further (미뇽, 멜탄), and to the others once
+the box holds two or more of the species, the first one included. Numbers already given are kept.
 """
 import json
 import re
@@ -18,9 +22,13 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import reference as reference_data
 from .forms import display_name
 
 DATABASE = "box.sqlite3"
+# PRAGMA user_version once the numbering rule has been applied to the whole box: 2 = numbers only
+# where needed (2026-12-01). A box or restored backup below it is settled once when opened.
+NUMBERING = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS pokemon (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,  -- insertion order
@@ -148,38 +156,86 @@ def merge(old: dict, new: dict) -> dict:
 
 
 class BoxStore:
-    def __init__(self, data_dir: Path):
+    def __init__(self, data_dir: Path, reference_loader=None):
+        """`reference_loader` returns the game data that tells which species evolve further; by
+        default it is read from this folder or, for a profile's folder, from the data folder above."""
         self.database = data_dir.resolve() / DATABASE
         self.database.parent.mkdir(parents=True, exist_ok=True)
+        self._loader = reference_loader
+        folder = self.database.parent
+        self._reference_roots = [folder] + ([folder.parent.parent] if folder.parent.name == "profiles" else [])
+        self._cached: tuple[object, object] = (None, None)
         # CREATE TABLE IF NOT EXISTS is safe when the server and the worker start together.
         with closing(sqlite3.connect(self.database, timeout=10)) as db:
             db.executescript(SCHEMA)
         self._assign_missing()
 
+    def _reference(self):
+        """The game data for the numbering rule, or None (then no species counts as evolving)."""
+        if self._loader is not None:
+            return self._loader()
+        for base in self._reference_roots:
+            pointer = reference_data.root(base) / "current"
+            try:
+                folder = reference_data.root(base) / pointer.read_text(encoding="utf-8").strip()
+                stamp = (str(folder), (folder / reference_data.DERIVED).stat().st_mtime_ns)
+            except OSError:
+                continue
+            if self._cached[0] != stamp:
+                try:
+                    self._cached = (stamp, reference_data.load(base))
+                except (OSError, ValueError, KeyError):
+                    self._cached = (stamp, None)
+            return self._cached[1]
+        return None
+
     def _assign_missing(self) -> None:
-        """Give codes to entries without one: a box from before per-species codes, or a restored backup."""
+        """Apply the numbering rule once to a box from before it (or a restored older backup)."""
         with closing(sqlite3.connect(self.database, timeout=10)) as db:
             db.executescript(SCHEMA)
-            missing = db.execute("SELECT 1 FROM pokemon p WHERE NOT EXISTS (SELECT 1 FROM codes c "
-                                 "WHERE c.pokemon_id = p.id AND c.current = 1) LIMIT 1").fetchone()
-        if missing:
-            with self._write(assign=False) as db:
-                rows = db.execute("SELECT id, data FROM pokemon p WHERE NOT EXISTS (SELECT 1 FROM codes c "
-                                  "WHERE c.pokemon_id = p.id AND c.current = 1) ORDER BY seq").fetchall()
-                for row in rows:
-                    self._give_code(db, row["id"], json.loads(row["data"]).get("species"))
+            (version,) = db.execute("PRAGMA user_version").fetchone()
+        if version >= NUMBERING:
+            return
+        data = self._reference()
+        with self._write(assign=False) as db:
+            species = [row[0] for row in db.execute(
+                "SELECT DISTINCT json_extract(data, '$.species') FROM pokemon WHERE deleted_at IS NULL")]
+            for name in species:
+                self._settle(db, name, data)
+            db.execute(f"PRAGMA user_version = {NUMBERING}")
 
     @staticmethod
-    def _give_code(db, pokemon_id: str, species: str | None) -> None:
-        """Keep the current code if it is for this species, otherwise take the species' next number."""
-        species = species or ""
+    def _settle(db, species: str | None, data) -> list[str]:
+        """Give numbers where the rule needs them: two or more entries of a species that does not
+        evolve further, each one without a number takes the species' next one (in saving order).
+        Numbers are never taken away. Returns the ids that got one."""
+        if not species:
+            return []
+        rows = db.execute(f"{SELECT} WHERE p.deleted_at IS NULL AND json_extract(p.data, '$.species') = ? "
+                          "ORDER BY p.seq", (species,)).fetchall()
+        counted = [row for row in rows
+                   if not (data is not None and data.can_evolve(species, json.loads(row["data"]).get("form")))]
+        if len(counted) < 2:
+            return []
+        given = []
+        for row in counted:
+            if row["code_number"] is None:
+                (last,) = db.execute("SELECT COALESCE(MAX(number), 0) FROM codes WHERE species = ?",
+                                     (species,)).fetchone()
+                db.execute("INSERT INTO codes VALUES (?, ?, ?, 1)", (species, last + 1, row["id"]))
+                given.append(row["id"])
+        return given
+
+    def _place(self, db, pokemon_id: str, species: str | None) -> list[dict]:
+        """After saving an entry: a number of another species stays reserved, then the rule runs for
+        its species. Returns the entries that got a number (this one or an earlier one)."""
         current = db.execute("SELECT species FROM codes WHERE pokemon_id = ? AND current = 1",
                              (pokemon_id,)).fetchone()
-        if current is not None and current["species"] == species:
-            return
-        db.execute("UPDATE codes SET current = 0 WHERE pokemon_id = ?", (pokemon_id,))
-        (last,) = db.execute("SELECT COALESCE(MAX(number), 0) FROM codes WHERE species = ?", (species,)).fetchone()
-        db.execute("INSERT INTO codes VALUES (?, ?, ?, 1)", (species, last + 1, pokemon_id))
+        if current is not None and current["species"] != (species or ""):
+            db.execute("UPDATE codes SET current = 0 WHERE pokemon_id = ?", (pokemon_id,))
+        given = self._settle(db, species, self._reference())
+        return [{"id": row["id"], "species": json.loads(row["data"]).get("species"), "code": code(row["code_number"])}
+                for row in (db.execute(f"{SELECT} WHERE p.id = ?", (pid,)).fetchone() for pid in given)]
 
     @contextmanager
     def _write(self, assign: bool = True):
@@ -345,7 +401,7 @@ class BoxStore:
             else:
                 db.execute("UPDATE pokemon SET revision = ?, data = ?, updated_at = ? WHERE id = ?",
                            (revision, saved["before"], stamp, row["id"]))
-                self._give_code(db, row["id"], json.loads(saved["before"]).get("species"))
+                self._place(db, row["id"], json.loads(saved["before"]).get("species"))
                 db.execute("INSERT INTO revisions VALUES (?, ?, 'updated', ?, ?, ?, ?)",
                            (row["id"], revision, row["data"], saved["before"], source, stamp))
                 result = "restored"
@@ -353,24 +409,27 @@ class BoxStore:
             return {"pokemon_id": row["id"], "result": result}
 
     def add(self, values: dict, note: str | None = None) -> dict:
-        """A new entry typed in by hand (no scan). It gets the next number of its species."""
+        """A new entry typed in by hand (no scan). It gets a number when the rule needs one;
+        `numbered` lists every entry that got one (an earlier entry of the species too)."""
         stamp = now()
         with self._write() as db:
             pokemon_id = str(uuid.uuid4())
             after = merge({}, values)
             db.execute("INSERT INTO pokemon (id, revision, data, created_at, updated_at) VALUES (?, 1, ?, ?, ?)",
                        (pokemon_id, json.dumps(after, ensure_ascii=False), stamp, stamp))
-            self._give_code(db, pokemon_id, after.get("species"))
+            numbered = self._place(db, pokemon_id, after.get("species"))
             db.execute("INSERT INTO revisions VALUES (?, 1, 'created', NULL, ?, ?, ?)",
                        (pokemon_id, json.dumps(after, ensure_ascii=False),
                         json.dumps({"kind": "manual_add", "note": note}, ensure_ascii=False), stamp))
-            return self._entry(db.execute(f"{SELECT} WHERE p.id = ?", (pokemon_id,)).fetchone())
+            return {**self._entry(db.execute(f"{SELECT} WHERE p.id = ?", (pokemon_id,)).fetchone()),
+                    "numbered": numbered}
 
     def approve(self, scan_id: str, individual: int, values: dict, source: dict,
                 target: str | None = None, expected_revision: int | None = None) -> dict:
         """Create a new entry, or update `target` when given. Returns the stored entry.
 
         Repeating the same (scan_id, individual) returns the earlier result with duplicate=True.
+        `numbered` lists the entries that got a management number with this save.
         """
         stamp = now()
         with self._write() as db:
@@ -380,7 +439,7 @@ class BoxStore:
             ).fetchone()
             if done is not None:
                 row = db.execute(f"{SELECT} WHERE p.id = ?", (done["pokemon_id"],)).fetchone()
-                return {**self._entry(row), "duplicate": True}
+                return {**self._entry(row), "duplicate": True, "numbered": []}
             if target is None:
                 pokemon_id, revision, before = str(uuid.uuid4()), 1, None
                 after = merge({}, values)
@@ -388,7 +447,7 @@ class BoxStore:
                     "INSERT INTO pokemon (id, revision, data, created_at, updated_at) VALUES (?, 1, ?, ?, ?)",
                     (pokemon_id, json.dumps(after, ensure_ascii=False), stamp, stamp),
                 )
-                self._give_code(db, pokemon_id, after.get("species"))
+                numbered = self._place(db, pokemon_id, after.get("species"))
                 change = "created"
             else:
                 row = db.execute(f"{SELECT} WHERE p.id = ?", (target,)).fetchone()
@@ -403,7 +462,7 @@ class BoxStore:
                     "UPDATE pokemon SET revision = ?, data = ?, updated_at = ? WHERE id = ?",
                     (revision, json.dumps(after, ensure_ascii=False), stamp, pokemon_id),
                 )
-                self._give_code(db, pokemon_id, after.get("species"))
+                numbered = self._place(db, pokemon_id, after.get("species"))
                 change = "updated"
             db.execute(
                 "INSERT INTO revisions VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -414,7 +473,13 @@ class BoxStore:
             db.execute("INSERT INTO approvals VALUES (?, ?, ?, ?, ?)",
                        (scan_id, individual, pokemon_id, revision, stamp))
             row = db.execute(f"{SELECT} WHERE p.id = ?", (pokemon_id,)).fetchone()
-            return {**self._entry(row), "duplicate": False}
+            return {**self._entry(row), "duplicate": False, "numbered": numbered}
+
+    def sole(self, species: str | None) -> dict | None:
+        """The box's only entry of this species, if there is exactly one (spec 6.3: an entry without
+        a number is found by its species)."""
+        entries = self.list(species) if species else []
+        return entries[0] if len(entries) == 1 else None
 
     def list(self, species: str | None = None) -> list[dict]:
         with self._read() as db:
@@ -469,7 +534,7 @@ class BoxStore:
             revision = row["revision"] + 1
             db.execute("UPDATE pokemon SET revision = ?, data = ?, updated_at = ? WHERE id = ?",
                        (revision, json.dumps(after, ensure_ascii=False), stamp, pokemon_id))
-            self._give_code(db, pokemon_id, after.get("species"))
+            numbered = self._place(db, pokemon_id, after.get("species"))
             db.execute(
                 "INSERT INTO revisions VALUES (?, ?, 'updated', ?, ?, ?, ?)",
                 (pokemon_id, revision, json.dumps(before, ensure_ascii=False),
@@ -477,7 +542,7 @@ class BoxStore:
                  json.dumps({"kind": "manual_edit", "note": note}, ensure_ascii=False), stamp),
             )
             row = db.execute(f"{SELECT} WHERE p.id = ?", (pokemon_id,)).fetchone()
-            return self._entry(row)
+            return {**self._entry(row), "numbered": numbered}
 
     def set_code(self, pokemon_id: str, number: int, expected_revision: int, swap: bool = False) -> dict:
         """Give the entry another number within its species, chosen by the user.

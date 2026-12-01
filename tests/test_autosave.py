@@ -37,9 +37,13 @@ class AutoSaveTests(unittest.TestCase):
             encoding="utf-8")
 
     def saved_box(self):
-        """둘몬 01 and 셋몬 01 saved from an earlier scan."""
+        """둘몬 01 and 셋몬 01 saved from an earlier scan (the user gave the numbers: one of a species
+        gets none on its own)."""
         self.scan("s0", [candidate([1], "둘몬", 500, 80), candidate([2], "셋몬", 600, 90)])
-        return autosave.run(self.store, self.box, "s0", None)["saved"]
+        saved = autosave.run(self.store, self.box, "s0", None)["saved"]
+        for item in saved:
+            self.box.set_code(item["entry"]["id"], 1, 1)
+        return saved
 
     def test_passing_candidates_are_saved_and_doubtful_ones_held(self):
         first = self.saved_box()
@@ -48,7 +52,7 @@ class AutoSaveTests(unittest.TestCase):
             candidate([1], "하나몬", 500, 80),                         # 0 new
             candidate([2], "하나몬", 349, 81, status="CONFLICT"),      # 1 level does not fit
             candidate([3], "둘몬", 650, 80, code="01"),                # 2 update of 둘몬 01 (powered up)
-            candidate([4], "셋몬", 700, 90),                           # 3 no number, 셋몬 with this IV exists
+            candidate([4], "셋몬", 700, 90),                           # 3 no number, the only 셋몬 has this IV
             candidate([5], "넷몬", 800, 95), candidate([6], "넷몬", 810, 95),  # 4, 5 one Pokémon split in two
             candidate([7], "다섯몬", 900, 99, code="01"),              # 6 number without an entry
             candidate([8], "둘몬", 400, 79, code="01"),                # 7 lower CP than the entry
@@ -56,17 +60,17 @@ class AutoSaveTests(unittest.TestCase):
         ])
         result = autosave.run(self.store, self.box, "s1", None)
         self.assertEqual(result["rule"], autosave.RULE_VERSION)
-        self.assertEqual({item["index"]: item["action"] for item in result["saved"]}, {0: "new", 2: "update", 8: "new"})
+        self.assertEqual({item["index"]: item["action"] for item in result["saved"]},
+                         {0: "new", 2: "update", 3: "update", 8: "new"})
         reasons = {item["index"]: " / ".join(item["reasons"]) for item in result["check"]}
-        self.assertEqual(sorted(reasons), [1, 3, 4, 5, 6, 7])
+        self.assertEqual(sorted(reasons), [1, 4, 5, 6, 7])
         self.assertIn("레벨 CONFLICT", reasons[1])
-        self.assertIn("박스에 같은 종·IV 개체가 있음(01번)", reasons[3])
         self.assertIn("한 마리가 둘로 나뉘었을 수 있음", reasons[4])
         self.assertIn("관리 번호 01에 맞는 다섯몬가 박스에 없음", reasons[6])
         self.assertIn("CP가 낮아졌습니다", reasons[7])
 
         updated = self.box.get(first[0]["entry"]["id"])
-        self.assertEqual((updated["cp"], updated["revision"], updated["code"]), (650, 2, "01"))
+        self.assertEqual((updated["cp"], updated["revision"], updated["code"]), (650, 3, "01"))
         last = updated["revisions"][-1]
         self.assertEqual((last["source"]["kind"], last["source"]["rule"]), ("auto_save", autosave.RULE_VERSION))
         approval = self.box.approval("s1", 2)
@@ -74,7 +78,16 @@ class AutoSaveTests(unittest.TestCase):
         self.assertFalse(self.box.approval("s0", 0)["undoable"])  # updated by a later scan
 
         again = autosave.run(self.store, self.box, "s1", None)  # nothing saved twice
-        self.assertEqual((again["saved"], len(again["check"])), ([], 6))
+        self.assertEqual((again["saved"], len(again["check"])), ([], 5))
+
+    def test_without_a_number_two_of_the_species_with_the_same_iv_are_held(self):
+        self.scan("s0", [candidate([1], "셋몬", 600, 90), candidate([2], "셋몬", 650, 90, iv=OTHER_IV)])
+        autosave.run(self.store, self.box, "s0", None)
+        self.assertEqual([e["code"] for e in self.box.list()], ["01", "02"])  # two of a species: numbered
+        self.scan("s1", [candidate([3], "셋몬", 700, 90)])
+        result = autosave.run(self.store, self.box, "s1", None)
+        self.assertEqual(result["saved"], [])
+        self.assertIn("박스에 같은 종·IV 개체가 있음(01번)", result["check"][0]["reasons"][0])
 
     def test_a_save_can_be_undone_while_the_entry_is_unchanged(self):
         first = self.saved_box()
@@ -82,7 +95,7 @@ class AutoSaveTests(unittest.TestCase):
         saved = autosave.run(self.store, self.box, "s1", None)["saved"]
         self.assertEqual(self.box.undo_approval("s1", 0)["result"], "removed")
         self.assertNotIn(saved[0]["entry"]["id"], [e["id"] for e in self.box.list()])
-        self.assertEqual(self.box.by_code("하나몬", "01")["deleted"], True)  # the number stays reserved
+        self.assertIsNone(self.box.sole("하나몬"))
         self.assertEqual(self.box.undo_approval("s1", 1)["result"], "restored")
         self.assertEqual(self.box.get(first[0]["entry"]["id"])["cp"], 500)
         self.assertIsNone(self.box.approval("s1", 1))

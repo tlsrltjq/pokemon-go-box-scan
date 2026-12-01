@@ -26,7 +26,7 @@ GUIDE = """## 이 파일을 읽는 AI에게
 - 이 파일은 사용자의 포켓몬 GO 박스와, 사용자의 앱(포켓몬 GO 박스 스캔)이 계산한 전투 결과입니다.
 - **숫자는 다시 계산하지 마세요.** 레벨·CP·IV·피해·처치 시간은 앱이 게임 데이터와 전투 계산 엔진으로 낸 값입니다. 답할 때 이 값을 근거로 인용하고, 추측한 숫자를 만들지 마세요.
 - 표에 없는 포켓몬이나 값(`-`)은 "자료에 없음"이라고 답하세요. 빈 값은 0이 아니라 모른다는 뜻입니다.
-- 개체는 `종 + 관리 번호`(예: 마기라스 02)로 부르세요. 사용자는 게임 별명에 이 번호를 붙여 둡니다.
+- 개체는 `종 + 관리 번호`(예: 마기라스 02)로 부르세요. 사용자는 게임 별명에 이 번호를 붙여 둡니다. 번호가 `-`인 개체는 그 종이 한 마리뿐이거나 진화 전이라 번호가 없으니 종 이름(같은 종이 여럿이면 CP도)으로 부르세요.
 - 사용자는 레이드를 주로 **혼자** 합니다. 전투 결과는 혼자 기준이고, 보스를 쓰러뜨리는지 → 처치 시간 → 준 피해 순으로 고른 파티입니다.
 - 계산 가정과 한계는 맨 아래 `계산 기준`에 있습니다. 실전 처치 시간과는 아직 대조하지 않은 계산값입니다.
 - 강화 비용(별의모래·사탕), 기술머신, 최신 메타처럼 이 파일에 없는 정보는 일반 지식으로 답하되 이 파일의 값과 구분해서 말하세요."""
@@ -151,7 +151,7 @@ def _mega_line(comparison: dict | None) -> str | None:
         if not other or not other.get("member") or other == options.get("evolved") and key == "all":
             continue
         result = f"평균 {other['clear_s']:.1f}초에 처치" if other.get("clear_s") else f"평균 피해 {round(other['damage']):,}"
-        parts.append(f"{label} 중 {other['member']}({other.get('code') or '-'}번)을 넣으면 {result}")
+        parts.append(f"{label} 중 {other['member']}{'(' + other['code'] + '번)' if other.get('code') else ''}을 넣으면 {result}")
     if not parts:
         return None
     plain = (f"메가 없이 평균 {base['clear_s']:.1f}초" if base and base.get("clear_s")
@@ -168,7 +168,7 @@ def _battles(raids: list[tuple[dict, dict]]) -> list[str]:
         lines += ["", f"### {boss['label']} · {kind} {boss['tier_name']} · {'/'.join(boss.get('types') or [])}"]
         members = []
         for member in summary.get("party") or []:
-            text = f"{member['name']}({member.get('code') or '-'}번, Lv{member.get('level')})"
+            text = f"{member['name']}({member['code'] + '번, ' if member.get('code') else ''}Lv{member.get('level')})"
             text += f" {member.get('fast')}/{member.get('charged') or '스페셜어택 안 씀'}"
             if member.get("max_move"):
                 text += f", {member['max_move']}"

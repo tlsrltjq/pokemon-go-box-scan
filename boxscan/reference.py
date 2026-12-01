@@ -104,6 +104,23 @@ class Reference:
     # Forms with their own types and moves but another form's stats: "id|form" -> that form
     # ("351|Sunny" -> "Normal"). `stats` keeps one entry per stat line, so they are not listed there.
     type_forms: dict[str, str] | None = None
+    # Forms that evolve into another species (evolutionBranch with `evolution`): pokemon id -> forms
+    # (133 -> ["Normal"], 83 -> ["Galarian"]). Megas are temporary evolutions and are not listed.
+    evolves: dict[int, list[str]] | None = None
+
+    def can_evolve(self, korean_name: str | None, form: str | None = None) -> bool | None:
+        """Whether this species (in this form, the first stat line when none) evolves further.
+        None when the data predates the evolution list or the species is unknown."""
+        pokemon_id = self.korean_names.get((korean_name or "").strip())
+        if self.evolves is None or pokemon_id is None:
+            return None
+        forms = self.evolves.get(pokemon_id) or []
+        if not forms:
+            return False
+        if not form:
+            stats = self.stats.get(pokemon_id) or []
+            form = stats[0].form if stats else "Normal"
+        return form in forms
 
     def form_names(self, korean_name: str) -> list[str]:
         """Every form of a species: the distinct stat lines first, then the type-only forms."""
@@ -187,13 +204,30 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
     max_moves, max_move_by_type, species_max_moves = _max_data(master, files["move_names.csv"])
     temp_boosts = _temp_boosts(master, enum_ids)
     families = _families(master, enum_ids)
+    evolves = _evolves(master)
     upgrades = _upgrades(master)
     if len(type_chart) != 18 or not move_stats or "energyDeltaPerHealthLost" not in battle:
         raise ValueError("전투 계산용 데이터(상성·기술·전투 설정)를 읽지 못했습니다.")
     return Reference(version, fetched_at, stats, cpm, names, notes, move_names, move_power, learnsets,
                      temp_stats, form_changes, mega_moves, types, move_stats, type_chart, weather, battle,
                      max_moves, max_move_by_type, species_max_moves, temp_boosts, families, upgrades,
-                     type_forms)
+                     type_forms, evolves)
+
+
+def _evolves(master: list[dict]) -> dict[int, list[str]]:
+    """Forms with an evolution into another species: the box gives them no management number
+    (spec 6.3, 2026-12-01)."""
+    found: dict[int, set[str]] = {}
+    for item in master:
+        match = TEMPLATE.match(item["templateId"])
+        settings = item.get("data", {}).get("pokemonSettings")
+        if not match or not settings:
+            continue
+        name = settings.get("pokemonId")
+        if any(branch.get("evolution") and branch["evolution"] != name
+               for branch in settings.get("evolutionBranch") or []):
+            found.setdefault(int(match[1]), set()).add(_form_code(name, settings.get("form")))
+    return {pokemon_id: sorted(forms) for pokemon_id, forms in found.items()}
 
 
 def _type_forms(stats: dict[int, list[BaseStats]], lines: dict[str, tuple[int, int, int]],
@@ -588,6 +622,7 @@ def to_json(reference: Reference) -> dict:
         "families": {str(k): v for k, v in (reference.families or {}).items()},
         "upgrades": reference.upgrades,
         "type_forms": reference.type_forms,
+        "evolves": None if reference.evolves is None else {str(k): v for k, v in reference.evolves.items()},
     }
 
 
@@ -609,7 +644,8 @@ def from_json(data: dict) -> Reference:
                      data.get("weather"), data.get("battle"), data.get("max_moves"),
                      data.get("max_move_by_type"), data.get("species_max_moves"), data.get("temp_boosts"),
                      {int(k): v for k, v in (data.get("families") or {}).items()}, data.get("upgrades"),
-                     data.get("type_forms"))
+                     data.get("type_forms"),
+                     None if data.get("evolves") is None else {int(k): v for k, v in data["evolves"].items()})
 
 
 def rebuild(data_dir: Path) -> dict:
@@ -635,7 +671,15 @@ def load(data_dir: Path) -> Reference | None:
     if not pointer.is_file():
         return None
     folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
-    return from_json(json.loads((folder / DERIVED).read_text(encoding="utf-8")))
+    data = json.loads((folder / DERIVED).read_text(encoding="utf-8"))
+    if "evolves" not in data:
+        # Derived before the evolution list (2026-12-01): add it from the raw files kept with it.
+        try:
+            rebuild(data_dir)
+            data = json.loads((folder / DERIVED).read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError):
+            pass
+    return from_json(data)
 
 
 def update(data_dir: Path, fetch=None) -> dict:

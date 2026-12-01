@@ -6,8 +6,8 @@ looked like a new Pokémon and the 미뇽 entry stayed behind. Evolution never c
 whole family shares one candy, so the entry is found by
 1. the nickname: another species of the same family followed by its number (미뇽01 -> 미뇽 01), or
 2. the IV: the only entry of another species in the family with the same IV and no higher level.
-Updating that entry changes its species; the box then gives it the evolved species' next number
-and keeps its history (box.BoxStore._give_code).
+Updating that entry changes its species and keeps its history; its old number stays reserved, and
+the evolved species gives it a number only when the rule needs one (box.BoxStore._place, spec 6.3).
 """
 import re
 
