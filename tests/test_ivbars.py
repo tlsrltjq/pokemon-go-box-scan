@@ -79,6 +79,23 @@ class IvBarTests(unittest.TestCase):
         self.assertIsNone(first["evidence_seconds"])
         self.assertEqual(second["iv"], {"attack": 5, "defense": 0, "stamina": 15})
 
+    def test_swiping_with_the_appraisal_open_gives_one_window_per_pokemon(self):
+        # 2026-12-01 recording: the appraisal stayed open while swiping through six 개구마르; the bars
+        # only animated to the next values. Each settled value is its own window.
+        fps = 24
+        frames = [synthetic_frame((v, v, v)) for v in range(0, 4)]
+        frames += [synthetic_frame((1, 2, 3))] * fps * 2
+        frames += [synthetic_frame((v, min(v + 4, 15), v)) for v in range(4, 10)]  # animation
+        frames += [synthetic_frame((9, 15, 10))] * fps * 3
+        frames += [synthetic_frame((14, 10, 15))] * 6  # a short wobble is not a Pokémon
+        frames += [synthetic_frame((9, 15, 10))] * fps
+        frames += [synthetic_frame((14, 10, 15))] * fps * 3
+        windows = find_windows(frames, fps)
+        self.assertEqual([w["iv"] for w in windows], [
+            {"attack": 1, "defense": 2, "stamina": 3}, {"attack": 9, "defense": 15, "stamina": 10},
+            {"attack": 14, "defense": 10, "stamina": 15}])
+        self.assertTrue(windows[0]["end_seconds"] <= windows[1]["start_seconds"] < windows[1]["evidence_seconds"])
+
     def test_ppm_stream_parser_reads_consecutive_images(self):
         frames = [synthetic_frame((1, 2, 3)), synthetic_frame(None)]
         parsed = list(read_ppm_stream(io.BytesIO(b"".join(map(to_ppm, frames)))))

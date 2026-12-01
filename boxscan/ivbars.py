@@ -139,7 +139,27 @@ def group_windows(readings: Iterable[tuple[int, list[dict]]], fps: float = FPS) 
             windows[-1].append((index, bars))
         else:
             windows.append([(index, bars)])
-    return [_settle(window, fps) for window in windows]
+    return [_settle(part, fps) for window in windows for part in _split(window, fps)]
+
+
+def _split(window: list[tuple[int, list[dict]]], fps: float) -> list[list[tuple[int, list[dict]]]]:
+    """One open appraisal can show several Pokémon: swiping to the next one with the appraisal open
+    animates the bars to its values without closing them (2026-12-01 recording: six 개구마르 in a
+    row, all read as one window and five IVs lost). Every value that stays MIN_STABLE_SECONDS is
+    its own window; the animation before a value belongs to it."""
+    need = MIN_STABLE_SECONDS * fps
+    values = [[bar["iv"] for bar in bars] for _, bars in window]
+    runs, start = [], 0
+    for i in range(1, len(window) + 1):
+        if i == len(window) or values[i] != values[i - 1] or window[i][0] - window[i - 1][0] != 1:
+            runs.append((start, i))
+            start = i
+    stable = [run for run in runs if run[1] - run[0] >= need]
+    # A value back after a short wobble is still the same Pokémon: cut only where the value changes.
+    cuts = [a[1] for a, b in zip(stable, stable[1:]) if values[a[0]] != values[b[0]]]
+    if not cuts:
+        return [window]
+    return [window[a:b] for a, b in zip([0] + cuts, cuts + [len(window)])]
 
 
 def _settle(window: list[tuple[int, list[dict]]], fps: float) -> dict:

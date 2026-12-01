@@ -13,7 +13,9 @@ CP_LONG = re.compile(r"[cC][pP]\s*(\d{4})\d\b")
 CP_ALONE = re.compile(r"^(\d{3,4})$")
 HP = re.compile(r"(\d{1,3})\s*/\s*(\d{1,3})\s*[Hh][Pp]")
 # Appraisal caption: "이 마기라스(을)를 잡은 날과 장소는 ..." names the species, not the nickname.
-SPECIES = re.compile(r"이\s+(\S.*?)\s*\((?:을|를)\)(?:를|을)?\s*잡은")
+# The appraisal caption names the species: "이 개구마르(을)를 잡은 날과 장소는 …" for a catch, and
+# "이 개구마르(은)는 2026-11-01에 … 근처" for one from an egg, research or a trade (2026-12-01 recording).
+SPECIES = re.compile(r"이\s+(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)")
 APPRAISAL_LABELS = {"공격", "방어", "방에", "HP", "Hp"}
 # "반짝반짝 포켓몬" under the name marks a lucky Pokémon; OCR sometimes garbles the last word.
 LUCKY = re.compile(r"반짝반짝\s*포")
