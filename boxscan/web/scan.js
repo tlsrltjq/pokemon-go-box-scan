@@ -704,13 +704,14 @@ function showAnalysis(analysis, autoSave = null) {
 
 // The game's box list searched for 이로치 (or 반짝반짝, 그림자, 배경): mark every Pokémon on it at once.
 const BOX_LIST_STATUS = {
-  match: "찾음", cp_mismatch: "박스와 CP가 다름", ambiguous: "고를 수 없음", not_in_box: "박스에 없음",
+  match: "찾음", duplicate: "같은 칸 중복", cp_mismatch: "박스와 CP가 다름", ambiguous: "고를 수 없음",
+  not_in_box: "박스에 없음",
 };
 
 async function showBoxList(scanId) {
   const section = document.querySelector("#box-list-section");
   const holder = document.querySelector("#box-list");
-  const { tiles, flags } = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(scanId)}/box-list`));
+  const { tiles, flags, search_count: searchCount } = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(scanId)}/box-list`));
   section.hidden = !tiles.length;
   if (!tiles.length) return holder.replaceChildren();
   // Nothing is chosen until the user says what the search was: a normal scan may open on the box list.
@@ -744,7 +745,9 @@ async function showBoxList(scanId) {
       .filter(([, n]) => n).map(([key, n]) => `${BOX_LIST_STATUS[key]} ${n}`);
     const flag = flagSelect.value;
     const already = flag ? rows.filter(({ tile }) => tile.status === "match" && tile.flags?.[flag]).length : 0;
-    message.textContent = `칸 ${tiles.length}개 · ${counts.join(" · ")}` + (already ? ` · 이미 표시됨 ${already}` : "");
+    const found = new Set(tiles.filter(t => t.status === "match").map(t => t.pokemon_id)).size;
+    const total = searchCount ? `게임 검색 결과 ${searchCount}마리 중 ${found}마리를 박스에서 찾음 · ` : "";
+    message.textContent = `${total}읽은 칸 ${tiles.length}개 · ${counts.join(" · ")}` + (already ? ` · 이미 표시됨 ${already}` : "");
     button.textContent = flag ? `선택한 ${chosen}마리에 ${flags[flag]} 표시` : "게임에서 검색한 항목을 먼저 고르세요";
     button.disabled = !flag || !chosen;
   };

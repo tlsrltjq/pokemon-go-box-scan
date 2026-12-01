@@ -53,7 +53,7 @@ class BoxListTests(unittest.TestCase):
                  {"name": "그란돈10", "cp": 2885}]
         result = boxlist.match(tiles, entries, SPECIES | {"피카츄"})
         by = {(r["name"], r["cp"]): r for r in result}
-        self.assertEqual(by[("그란돈10", 2835)]["status"], "ambiguous")  # see below
+        self.assertEqual(by[("그란돈10", 2835)]["status"], "match")  # see below
         self.assertEqual((by[("그란돈11", 2351)]["pokemon_id"], by[("그란돈11", 2351)]["note"]), ("b", "박스 CP 2300"))
         self.assertEqual(by[("근육몬", 1133)]["status"], "ambiguous")
         self.assertEqual(by[("그란돈", 999)]["status"], "cp_mismatch")
@@ -61,8 +61,41 @@ class BoxListTests(unittest.TestCase):
         self.assertTrue(by[("그랑블루01", 1524)]["flags"]["shiny"])
         # One letter off in a short name is not guessed as another species.
         self.assertEqual((by[("깜놀버슬", 447)]["pokemon_id"], by[("깜놀버술", 447)]["status"]), ("c", "not_in_box"))
-        # A misread CP (2885) makes two tiles point at 그란돈 10: neither is certain.
-        self.assertEqual(by[("그란돈10", 2885)]["status"], "ambiguous")
+        # A misread CP (2885) makes two tiles point at 그란돈 10: the one with the box CP is the tile.
+        self.assertEqual((by[("그란돈10", 2885)]["status"], by[("그란돈10", 2885)]["note"]),
+                         ("duplicate", "그란돈10 칸을 잘못 읽은 것"))
+        # Two readings and neither has the box CP: nothing is guessed.
+        two = boxlist.match([{"name": "그란돈11", "cp": 2351}, {"name": "그란돈11", "cp": 2357}], entries, SPECIES)
+        self.assertEqual([r["status"] for r in two], ["ambiguous", "ambiguous"])
+
+    def test_shiny_search_frame_misreads(self):
+        """2026-12-01 '색이 다른' search (94 found): the sparkles beside CP garble its first letters."""
+        frame = [line("09:41", 56, 33), line("Q(94)", 320, 158, 60, 27), line("색이 다른 X", 205, 260),
+                 line("P100", 80, 402, 70, 20), line("마그마그", 85, 553),  # cut under the search bar
+                 line("P2372", 70, 645, 120, 36), line("또 2300", 296, 645, 120, 36), line("5579", 530, 645, 100, 70),
+                 line("가이오가03", 70, 810), line("가이오가06", 296, 810), line("거북왕03", 530, 810),
+                 line("5P604", 300, 900, 100, 52), line("$p66>", 530, 902, 100, 70), line("cP446", 80, 905),
+                 line("누리공", 85, 1074), line("꾸꾸리", 310, 1074), line("대도각참02", 520, 1074)]
+        self.assertEqual([(t["name"], t["cp"]) for t in boxlist.tiles(frame, 720)], [
+            ("가이오가03", 2372), ("가이오가06", 2300), ("꾸꾸리", 604), ("대도각참02", 66), ("누리공", 446)])
+        self.assertEqual(boxlist.search_count([{"frame": 1, "ocr": frame}]), 94)
+
+    def test_a_tile_read_badly_while_scrolling_is_its_clean_reading(self):
+        entries = [entry("a", "리자몽", 799, "05"), entry("b", "테일로", 145), entry("c", "블루", 922)]
+        tiles = [{"name": "리자몽05", "cp": 799, "column": 0, "frame": 17},
+                 {"name": "리지", "cp": 799, "column": 0, "frame": 14},  # a letter lost
+                 {"name": "테일로", "cp": 145, "column": 1, "frame": 52},
+                 {"name": "테일로", "cp": 745, "column": 1, "frame": 56},  # one digit off
+                 {"name": "블루", "cp": 922, "column": 2, "frame": 32},
+                 {"name": "브르", "cp": 8922, "column": 2, "frame": 30},  # the sparkles as a digit
+                 {"name": "분이벌레 황야", "cp": 197, "column": 2, "frame": 26},  # really not in the box
+                 {"name": "리지", "cp": 799, "column": 1, "frame": 15},  # another column: another tile
+                 {"name": "테일로", "cp": 745, "column": 1, "frame": 90}]  # far away: another tile
+        result = boxlist.match(tiles, entries, {"리자몽", "테일로", "블루", "분이벌레"})
+        self.assertEqual([r["status"] for r in result], [
+            "match", "duplicate", "match", "duplicate", "match", "duplicate", "not_in_box", "not_in_box",
+            "cp_mismatch"])
+        self.assertEqual(result[1]["note"], "리자몽05 칸을 잘못 읽은 것")
 
 
 class BoxListApiTests(unittest.TestCase):

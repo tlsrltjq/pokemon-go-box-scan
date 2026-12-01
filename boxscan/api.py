@@ -669,7 +669,7 @@ def create_app(
         tiles = boxlist.read_frames(frames)
         box = scan_box(scan_id)
         return {"tiles": boxlist.match(tiles, box.list(), set(data.korean_names) if data else set()),
-                "flags": boxlist.FLAGS}
+                "flags": boxlist.FLAGS, "search_count": boxlist.search_count(frames)}
 
     @app.post("/api/scans/{scan_id}/box-list/apply")
     async def scan_box_list_apply(scan_id: UUID, request: Request):
