@@ -229,8 +229,8 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
         "form": resolved["form"],
         "fusion": species.fusion_options(data, resolved["species"]),
     }
-    ivs = [a["iv"] for a in individual.get("appraisals", []) if a["iv"]]
-    iv, max_hp = (ivs[-1] if ivs else None), (individual["max_hp"] or {}).get("value")
+    max_hp = (individual["max_hp"] or {}).get("value")
+    iv = _choose_iv(individual, data, resolved, temp, max_hp)
     individual["level"] = level.estimate(data, resolved["species"], iv, (individual["cp"] or {}).get("value"),
                                          max_hp, temp, resolved["form"])
     if individual["level"]["status"] in (level.CONFLICT, level.MISSING_INPUT) and iv and max_hp:
@@ -260,6 +260,17 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     move_dictionary.annotate(individual["moves"], data, resolved["species"],
                              resolved["form"] or individual["level"].get("form"))
     individual["max_moves"] = known_max_moves(individual.get("max_moves") or [], data)
+    # Two readings of one move ("러스터캐뇐" and "러스터캐논") become the same move once corrected: keep
+    # one, with both readings' votes (2026-12-01: 메타그로스 saved with 러스터캐논 twice).
+    merged: dict = {}
+    for move in individual["moves"].get("charged") or []:
+        key = move.get("move_id") or move.get("name") or move.get("value")
+        if key in merged:
+            merged[key]["votes"] = merged[key].get("votes", 0) + move.get("votes", 0)
+        else:
+            merged[key] = move
+    if individual["moves"].get("charged"):
+        individual["moves"]["charged"] = list(merged.values())
     # A charged move the species cannot learn, or a name not in the dictionary ("히푸이"), is usually
     # a misread or a neighbouring Pokémon's move; drop it when a valid one was read at least as often.
     # A mega evolution requirement (레쿠쟈의 화룡점정) is shown locked on the moves screen whether or not
@@ -282,6 +293,28 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     if any(m and m.get("marker_kind") == "shadow" for m in [moves.get("fast"), *moves.get("charged", [])]):
         evidence.append("그림자 전용 기술")
     individual["shadow"] = {"value": True if evidence else None, "evidence": evidence}
+
+
+def _choose_iv(individual: dict, data, resolved: dict, temp, max_hp) -> dict | None:
+    """The IV of this individual when several appraisal windows were attached. Swiping to the next
+    Pokémon with the appraisal open shows its bars while this one's frames still run (2026-12-01 live
+    captures: 묘두기 15/15/13 for 3.7 s, then the next one's for 1.4 s, and the last one was used).
+    Prefer the one IV that fits the CP and max HP for a level, otherwise the one held longest. The
+    chosen window goes last (the form and the save read the last one); the others are marked."""
+    windows = [a for a in individual.get("appraisals", []) if a["iv"]]
+    if len({tuple(sorted(w["iv"].items())) for w in windows}) <= 1:
+        return windows[-1]["iv"] if windows else None
+    cp = (individual.get("cp") or {}).get("value")
+    fits = [w for w in windows if level.estimate(data, resolved["species"], w["iv"], cp, max_hp, temp,
+                                                 resolved["form"])["status"] == level.RESOLVED]
+    if len({tuple(sorted(w["iv"].items())) for w in fits}) == 1:
+        chosen = max(fits, key=lambda w: w.get("stable_seconds") or 0)
+    else:
+        chosen = max(windows, key=lambda w: w.get("stable_seconds") or 0)
+    for window in windows:
+        window["other_pokemon"] = window["iv"] != chosen["iv"]
+    individual["appraisals"] = [a for a in individual["appraisals"] if a is not chosen] + [chosen]
+    return chosen["iv"]
 
 
 def form_from_types(data: reference.Reference | None, species_name: str | None, read: str | None) -> str | None:

@@ -453,12 +453,21 @@ def _cp_vote(values: list[int]) -> dict | None:
     return vote(whole or values)
 
 
+def _same_move_name(a: str, b: str) -> bool:
+    """One normal attack read twice: a letter or so misread ("아다리걸기" for 안다리걸기). The shadow
+    근육몬's last frame joined the next 글레이시아 and made it shadow (2026-12-01 capture). Different
+    moves still split Pokémon with the same CP and HP (several 근육몬 CP1133 in the same capture)."""
+    return difflib.SequenceMatcher(None, a, b).ratio() >= 0.75
+
+
 def _conflicts(group: list[dict], frame: dict) -> bool:
     for key in ("cp", "max_hp", "fast"):
         value = _value(frame, key)
         seen = vote([v for f in group if (v := _value(f, key)) is not None])
         if value is not None and seen and seen["votes"] >= 2 and value != seen["value"]:
             if key == "cp" and _cropped_cp(value, seen["value"]):
+                continue
+            if key == "fast" and _same_move_name(value, seen["value"]):
                 continue
             return True
     for key in ("species", "code"):  # a different management code is a different individual

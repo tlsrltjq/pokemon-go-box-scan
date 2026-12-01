@@ -80,7 +80,7 @@ def normalize(raw: dict, reference: Reference | None) -> dict:
     charged_raw = raw.get("charged_moves") or []
     if not isinstance(charged_raw, list) or len(charged_raw) > 2:
         raise ValueError("스페셜어택은 최대 2개입니다.")
-    charged = [name for value in charged_raw if (name := _text(value, "스페셜어택"))]
+    charged = list(dict.fromkeys(name for value in charged_raw if (name := _text(value, "스페셜어택"))))
     # Lucky (반짝반짝 포켓몬) is prefilled from OCR; shiny (이로치) and special background (배경)
     # are checked by the user because they are not read from video yet.
     shiny = _flag(raw.get("shiny"), "이로치")

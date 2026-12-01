@@ -110,3 +110,45 @@ class EvolvesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NeighbourAppraisalTests(unittest.TestCase):
+    """2026-12-01 live captures: swiping with the appraisal open attached the next Pokémon's bars too."""
+
+    def test_the_iv_that_fits_the_level_is_chosen_and_the_other_marked(self):
+        from boxscan import accuracy, analysis, level
+        own = {"iv": {"attack": 15, "defense": 15, "stamina": 13}, "stable_seconds": 3.7}
+        neighbour = {"iv": {"attack": 13, "defense": 14, "stamina": 13}, "stable_seconds": 1.4}
+        individual = {"appraisals": [own, neighbour], "cp": {"value": 1071}}
+        resolved = {"species": "묘두기", "form": None}
+        fits = lambda data, species, iv, cp, hp, temp, form: {
+            "status": level.RESOLVED if iv == own["iv"] else level.CONFLICT}
+        with mock.patch.object(analysis.level, "estimate", side_effect=fits):
+            chosen = analysis._choose_iv(individual, None, resolved, None, 97)
+        self.assertEqual(chosen, own["iv"])
+        self.assertIs(individual["appraisals"][-1], own)  # the form and the save read the last one
+        self.assertTrue(neighbour["other_pokemon"])
+        self.assertFalse(any("IV가 여러 개" in r for r in accuracy.gate({**individual, "species": {"value": "묘두기"}})))
+        # Nothing fits (a misread CP): the one held longest, not the last.
+        both = {"appraisals": [dict(own), dict(neighbour)], "cp": {"value": 1}}
+        with mock.patch.object(analysis.level, "estimate", return_value={"status": level.CONFLICT}):
+            self.assertEqual(analysis._choose_iv(both, None, resolved, None, 97), own["iv"])
+
+    def test_a_misread_move_on_a_frame_with_cp_and_hp_does_not_start_a_new_pokemon(self):
+        from boxscan.fields import group_frames
+        def frame(n, cp, hp, fast):
+            return {"frame": n, "seconds": n, "duration": 1, "cp": cp, "hp": {"current": hp, "max": hp},
+                    "moves": [{"name": fast, "role": "fast", "power": 5, "boost": None, "boost_kind": None}] if fast else []}
+        frames = [frame(1, 1133, 120, "안다리걸기"), frame(2, 1133, 120, "안다리걸기"), frame(3, 1133, 120, "아다리걸기"),
+                  frame(4, 3119, 140, None), frame(5, 3119, 140, None)]
+        first, second = group_frames(frames)
+        self.assertEqual((first["frames"], second["frames"]), ([1, 2, 3], [4, 5]))
+        # Another move on the same CP and HP is another Pokémon (several 근육몬 CP1133 in a row).
+        others = [frame(1, 1133, 120, "안다리걸기"), frame(2, 1133, 120, "안다리걸기"),
+                  frame(3, 1133, 120, "기합구슬"), frame(4, 1133, 120, "기합구슬")]
+        self.assertEqual(len(group_frames(others)), 2)
+
+    def test_the_same_charged_move_is_saved_once(self):
+        from boxscan import review
+        values = review.normalize({"species": "메타그로스", "charged_moves": ["러스터캐논", "러스터캐논"]}, None)
+        self.assertEqual([m["name"] for m in values["moves"]["charged"]], ["러스터캐논"])

@@ -56,7 +56,9 @@ function ivBlock(appraisals) {
       element("span", { class: "iv-label" }, label), bar, element("strong", {}, String(value)));
   });
   const note = `${last.stable_seconds.toFixed(1)}초 동안 같은 값` +
-    (read.length > 1 ? ` · 조사 화면 ${read.length}회 중 마지막` : "");
+    (read.some(item => item.other_pokemon)
+      ? ` · 옆 포켓몬 막대 ${read.filter(item => item.other_pokemon).length}회 제외(CP·HP와 레벨이 맞는 값)`
+      : read.length > 1 ? ` · 조사 화면 ${read.length}회 중 마지막` : "");
   return element("div", { class: "iv" },
     element("h4", {}, `IV ${total}/45 (${Math.round((total / 45) * 100)}%)`),
     ...rows,

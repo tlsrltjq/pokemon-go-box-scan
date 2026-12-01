@@ -126,7 +126,8 @@ def gate(individual: dict) -> list[str]:
         reasons.append("CP를 HP·IV·강화 비용으로 고침")
     if read["iv"] is None:
         reasons.append("IV 없음")
-    ivs = {tuple(sorted(a["iv"].items())) for a in individual.get("appraisals", []) if a.get("iv")}
+    ivs = {tuple(sorted(a["iv"].items())) for a in individual.get("appraisals", [])
+           if a.get("iv") and not a.get("other_pokemon")}
     if len(ivs) > 1:
         reasons.append("한 개체에 IV가 여러 개 (두 마리가 합쳐졌을 수 있음)")
     moves = individual.get("moves") or {}

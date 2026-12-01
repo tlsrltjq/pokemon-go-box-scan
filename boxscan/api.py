@@ -1047,6 +1047,7 @@ def _analysis(folder: Path, scan_id: str, status: str | None, error: str | None)
         return {
             "iv": window["iv"],
             "stable_seconds": window["stable_seconds"],
+            "other_pokemon": bool(window.get("other_pokemon")),
             "start_seconds": window["start_seconds"],
             "evidence": f"{base}/evidence/{int(evidence[3:-4])}" if evidence else None,
         }
