@@ -118,6 +118,12 @@ class AccuracyTests(unittest.TestCase):
         both["level"] = {"status": "AMBIGUOUS", "form": "Normal", "other_forms": {"히스이의 모습": [20.0]}}
         self.assertEqual(accuracy.gate(both), ["다른 모습으로도 맞음(히스이의 모습): 모습 확인"])
 
+    def test_moves_are_needed_only_once_the_user_scrolled_to_them(self):
+        """README "IV만 보고 넘기기": no move read means CP and IV only; one move read means both."""
+        self.assertEqual(accuracy.gate(candidate([1], "하나몬", 500, 80, fast=None, charged=())), [])
+        self.assertEqual(accuracy.gate(candidate([1], "하나몬", 500, 80, charged=())), ["스페셜어택 없음"])
+        self.assertEqual(accuracy.gate(candidate([1], "하나몬", 500, 80, fast=None)), ["노말어택 없음"])
+
     def test_compare_separates_missing_from_wrong(self):
         saved = accuracy.saved_values(values("하나몬", 500, 80, charged=("B", "C")), mega=False)
         read_values = accuracy.candidate_values(candidate([1], "하나몬", 500, None, charged=("B",)))

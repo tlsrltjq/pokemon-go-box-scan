@@ -89,10 +89,11 @@ class SessionTests(Fixture):
         status = manager.status()
         self.assertEqual((status["running"], status["frames"], status["appraisals"], status["seconds"]),
                          (False, 7, 1, 7.0))
-        # The checklist for the Pokémon on screen: detail and appraisal read, no move lines shown.
-        self.assertEqual(status["current"]["has"], {"detail": True, "moves": False, "appraisal": True})
+        # The checklist for the Pokémon on screen: detail and appraisal read, no move lines shown, so it
+        # was looked at for its CP and IV only and is complete (README "IV만 보고 넘기기").
+        self.assertEqual(status["current"]["has"], {"detail": True, "appraisal": True})
         self.assertEqual((status["current"]["number"], status["current"]["species"], status["current"]["complete"]),
-                         (1, "물몬", False))
+                         (1, "물몬", True))
         result = json.loads((self.root / "data" / scan_id / analysis.RESULT).read_text(encoding="utf-8"))
         (individual,) = result["individuals"]
         self.assertEqual((individual["cp"]["value"], individual["species"]["value"]), (1234, "물몬"))
@@ -185,6 +186,17 @@ class ProgressTests(Fixture):
         self.assertEqual((state["has"]["max_moves"], state["complete"]), (False, False))
         self.assertTrue(live.progress([{**dynamax, "max_moves": [{"name": "다이스트림", "level": 1}]}])["complete"])
         self.assertNotIn("max_moves", live.progress([done])["has"])  # not asked for other Pokémon
+
+    def test_a_pokemon_passed_with_cp_and_iv_only_is_complete(self):
+        """README "IV만 보고 넘기기": not scrolled to the moves, so they are not asked for, and the
+        Pokémon after it does not warn about them. Once a move is read, both are needed again."""
+        iv = {"attack": 15, "defense": 14, "stamina": 13}
+        light = {**self.individual(1234, 120, iv=iv), "max_state": {"value": "dynamax"}, "max_moves": []}
+        state = live.progress([light])
+        self.assertEqual((state["has"], state["complete"]), ({"detail": True, "appraisal": True}, True))
+        self.assertTrue(live.progress([light, self.individual(987)])["previous"]["complete"])
+        scrolled = self.individual(1234, 120, "물튀기기", (), iv)
+        self.assertEqual(live.progress([scrolled])["has"]["moves"], False)
 
     def test_settled_bars_count_while_the_appraisal_is_still_open(self):
         (self.root / "data" / "s").mkdir()

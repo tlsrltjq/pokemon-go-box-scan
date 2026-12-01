@@ -10,7 +10,8 @@ rules are saved on their own, and only doubtful ones are listed for a check. The
   such entries usually have no number, spec 6.3); with more entries of the species, one of the same
   IV holds it for a check (an update or a second Pokémon cannot be told apart); otherwise it is
   saved as a new entry;
-- two candidates of one scan with the same species, IV and HP are held (one Pokémon split in two).
+- two candidates of one scan with the same species, IV and HP are held (one Pokémon split in two);
+- a candidate with no move read at all (passed with only its CP and IV) needs none (auto-save/3).
 
 Saving goes through the same `BoxStore.approve` as a manual save, with `kind: auto_save` and the
 rule version in the history, and can be undone while the entry is unchanged
@@ -25,7 +26,7 @@ from pathlib import Path
 from . import accuracy, evolution, review
 from .analysis import RESULT
 
-RULE_VERSION = "auto-save/2"
+RULE_VERSION = "auto-save/3"
 SETTINGS = "settings.json"
 
 

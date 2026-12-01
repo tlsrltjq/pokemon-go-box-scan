@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import analysis, autosave, ivbars, ocr
+from . import accuracy, analysis, autosave, ivbars, ocr
 from .platforms import mac
 from .store import JobStore
 
@@ -77,10 +77,11 @@ def list_windows(tool: Path) -> list[dict]:
 
 def progress(individuals: list[dict]) -> dict | None:
     """Which screens of the Pokémon on screen now (the last individual) have been read, so the page
-    can tell the user when to move on: detail (CP and max HP), moves (fast and a charged attack),
-    appraisal (settled IV bars), and for Max Pokémon the 맥스기술. `previous` is the same for the
-    Pokémon just before it, so the page can warn when the user moved on before all of its screens
-    were read."""
+    can tell the user when to move on: detail (CP and max HP), appraisal (settled IV bars) and, once
+    the user scrolled to them, the moves (fast and a charged attack) and for Max Pokémon the 맥스기술.
+    A Pokémon passed with only the detail top and the appraisal is complete without moves (README
+    "IV만 보고 넘기기"). `previous` is the same for the Pokémon just before it, so the page can warn
+    when the user moved on before all of its screens were read."""
     if not individuals:
         return None
     state = _checklist(individuals[-1], len(individuals))
@@ -99,6 +100,9 @@ def _checklist(individual: dict, number: int) -> dict:
     # on 자시안·자마젠타), which a quick scroll to the moves can miss.
     if (individual.get("max_state") or {}).get("value"):
         has["max_moves"] = bool(individual.get("max_moves"))
+    if not accuracy.moves_shown(individual):  # not scrolled down: looked at for the IV only
+        has.pop("moves")
+        has.pop("max_moves", None)
     return {"number": number, "species":(individual.get("species") or {}).get("value"),
             "nickname": (individual.get("nickname") or {}).get("value"),
             "cp": (individual.get("cp") or {}).get("value"), "start_seconds": individual.get("start_seconds"),

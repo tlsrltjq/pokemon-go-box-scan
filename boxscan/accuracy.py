@@ -97,11 +97,20 @@ def _doubtful(item: dict | None) -> bool:
     return observations > 1 and item.get("votes", 0) / observations < MIN_AGREEMENT
 
 
+def moves_shown(individual: dict) -> bool:
+    """Whether the user scrolled down to the moves: any move was read. A Pokémon passed with only
+    the top of its detail screen and the appraisal has none, and needs none (README "IV만 보고
+    넘기기", user decision 2026-12-01: no mode to switch, the screens shown tell it)."""
+    moves = individual.get("moves") or {}
+    return bool(moves.get("fast") or moves.get("charged"))
+
+
 def gate(individual: dict) -> list[str]:
     """Reasons a candidate would be listed for a check instead of being saved automatically.
 
     Proposed rule: the species, CP, max HP and IV must fix one level (the strongest cross-check of
-    four readings), both move slots must hold moves the species can learn, and the votes must agree.
+    four readings), the votes must agree, and the moves read must be moves the species can learn.
+    Moves may be left out altogether (IV only); once the moves were shown, both slots must be read.
     """
     reasons = []
     read = candidate_values(individual)
@@ -121,10 +130,11 @@ def gate(individual: dict) -> list[str]:
     if len(ivs) > 1:
         reasons.append("한 개체에 IV가 여러 개 (두 마리가 합쳐졌을 수 있음)")
     moves = individual.get("moves") or {}
-    if not read["fast"]:
-        reasons.append("노말어택 없음")
-    if not read["charged"]:
-        reasons.append("스페셜어택 없음")
+    if moves_shown(individual):
+        if not read["fast"]:
+            reasons.append("노말어택 없음")
+        if not read["charged"]:
+            reasons.append("스페셜어택 없음")
     if any(suspect_move(move) for move in [moves.get("fast"), *(moves.get("charged") or [])]):
         reasons.append("배울 수 없거나 사전에 없는 기술")
     for key in ("species", "cp", "max_hp"):
