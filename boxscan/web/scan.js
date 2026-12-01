@@ -702,7 +702,80 @@ function showAnalysis(analysis, autoSave = null) {
   applyFilter(analysis);
 }
 
+// The game's box list searched for 이로치 (or 반짝반짝, 그림자, 배경): mark every Pokémon on it at once.
+const BOX_LIST_STATUS = {
+  match: "찾음", cp_mismatch: "박스와 CP가 다름", ambiguous: "고를 수 없음", not_in_box: "박스에 없음",
+};
+
+async function showBoxList(scanId) {
+  const section = document.querySelector("#box-list-section");
+  const holder = document.querySelector("#box-list");
+  const { tiles, flags } = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(scanId)}/box-list`));
+  section.hidden = !tiles.length;
+  if (!tiles.length) return holder.replaceChildren();
+  // Nothing is chosen until the user says what the search was: a normal scan may open on the box list.
+  const flagSelect = element("select", { "aria-label": "표시할 항목" },
+    element("option", { value: "" }, "검색한 항목 고르기"),
+    ...Object.entries(flags).map(([key, name]) => element("option", { value: key }, name)));
+  const message = element("p", { class: "muted", role: "status" });
+  const button = element("button", { type: "button" });
+  const rows = tiles.map(tile => {
+    const box = element("input", { type: "checkbox", "aria-label": `${tile.name} 표시` });
+    box.disabled = true;
+    const target = tile.pokemon_id ? `${tile.species ?? ""} ${tile.code ?? ""}`.trim() : "";
+    const row = element("tr", { class: tile.status === "match" ? "" : "muted" },
+      element("td", {}, box), element("td", {}, tile.name), element("td", {}, `CP ${tile.cp}`),
+      element("td", {}, BOX_LIST_STATUS[tile.status] ?? tile.status),
+      element("td", {}, [target, tile.note].filter(Boolean).join(" · ")));
+    return { tile, box, row };
+  });
+  const refresh = () => {
+    const flag = flagSelect.value;
+    for (const { tile, box } of rows) {
+      if (tile.status !== "match") continue;
+      box.disabled = !flag;
+      box.checked = Boolean(flag) && !tile.flags?.[flag];
+    }
+    update();
+  };
+  const update = () => {
+    const chosen = rows.filter(({ box }) => box.checked).length;
+    const counts = Object.keys(BOX_LIST_STATUS).map(key => [key, tiles.filter(t => t.status === key).length])
+      .filter(([, n]) => n).map(([key, n]) => `${BOX_LIST_STATUS[key]} ${n}`);
+    const flag = flagSelect.value;
+    const already = flag ? rows.filter(({ tile }) => tile.status === "match" && tile.flags?.[flag]).length : 0;
+    message.textContent = `칸 ${tiles.length}개 · ${counts.join(" · ")}` + (already ? ` · 이미 표시됨 ${already}` : "");
+    button.textContent = flag ? `선택한 ${chosen}마리에 ${flags[flag]} 표시` : "게임에서 검색한 항목을 먼저 고르세요";
+    button.disabled = !flag || !chosen;
+  };
+  flagSelect.addEventListener("change", refresh);
+  rows.forEach(({ box }) => box.addEventListener("change", update));
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const ids = rows.filter(({ box }) => box.checked).map(({ tile }) => tile.pokemon_id);
+      const { changed } = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(scanId)}/box-list/apply`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ flag: flagSelect.value, pokemon_ids: ids }),
+      }));
+      await showBoxList(scanId);
+      document.querySelector("#box-list-section p[role=status]").textContent =
+        `${changed.length}마리에 ${flags[flagSelect.value]} 표시를 했습니다. 내 박스의 이력에서 되돌릴 수 있습니다.`;
+    } catch (error) {
+      message.textContent = error.message;
+      button.disabled = false;
+    }
+  });
+  holder.replaceChildren(
+    element("div", { class: "actions" }, flagSelect, button), message,
+    element("div", { class: "table-wrap" }, element("table", { class: "compare" },
+      element("thead", {}, element("tr", {}, ...["", "이름", "CP", "상태", "박스 개체"].map(h => element("th", { scope: "col" }, h)))),
+      element("tbody", {}, ...rows.map(({ row }) => row)))));
+  refresh();
+}
+
 async function monitor(id) {
+  document.querySelector("#box-list-section").hidden = true;  // shown again once this scan is read
   while (true) {
     const scan = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(id)}`));
     if (scan.status === "failed") {
@@ -723,6 +796,7 @@ async function monitor(id) {
       showLive(scan.live);
       if (!["queued", "running", "live"].includes(scan.analysis.status)) {
         loadScans();
+        showBoxList(scan.id).catch(() => {});
         return;
       }
     } else {

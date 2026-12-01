@@ -572,6 +572,31 @@ class BoxStore:
             row = db.execute(f"{SELECT} WHERE p.id = ?", (pokemon_id,)).fetchone()
             return {**self._entry(row), "numbered": numbered}
 
+    def set_flags(self, pokemon_ids: "list[str]", flag: str, value: bool, source: dict) -> "list[dict]":
+        """Set one yes/no mark (이로치, 반짝반짝, 그림자, 배경) on several entries at once, as read from
+        the game's box list searched for it. Entries already marked are left alone; every change is a
+        revision with `source`, so it shows in the history and can be put back by hand."""
+        if flag not in ("shiny", "lucky", "shadow", "background") or not isinstance(value, bool):
+            raise ValueError("표시할 항목이 올바르지 않습니다.")
+        stamp, changed = now(), []
+        with self._write() as db:
+            for pokemon_id in dict.fromkeys(pokemon_ids):
+                row = db.execute(f"{SELECT} WHERE p.id = ?", (pokemon_id,)).fetchone()
+                if row is None or row["deleted_at"] is not None:
+                    continue
+                before = json.loads(row["data"])
+                if bool(before.get(flag)) == value:
+                    continue
+                after = {**before, flag: value}
+                revision = row["revision"] + 1
+                db.execute("UPDATE pokemon SET revision = ?, data = ?, updated_at = ? WHERE id = ?",
+                           (revision, json.dumps(after, ensure_ascii=False), stamp, pokemon_id))
+                db.execute("INSERT INTO revisions VALUES (?, ?, 'updated', ?, ?, ?, ?)",
+                           (pokemon_id, revision, json.dumps(before, ensure_ascii=False),
+                            json.dumps(after, ensure_ascii=False), json.dumps(source, ensure_ascii=False), stamp))
+                changed.append(self._entry(db.execute(f"{SELECT} WHERE p.id = ?", (pokemon_id,)).fetchone()))
+        return changed
+
     def set_code(self, pokemon_id: str, number: int, expected_revision: int, swap: bool = False) -> dict:
         """Give the entry another number within its species, chosen by the user.
 

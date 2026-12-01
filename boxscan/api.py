@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, backup, cleanup, events, evolution, export, live, profiles, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, backup, boxlist, cleanup, events, evolution, export, live, profiles, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
 from . import species as species_names
 from .species import TEMP_NAMES
@@ -653,6 +653,40 @@ def create_app(
                                 "rule": autosave.RULE_VERSION,
                                 "reference": data is not None}
         return job
+
+    @app.get("/api/scans/{scan_id}/box-list")
+    def scan_box_list(scan_id: UUID):
+        """Tiles of the game's box list (searched for 이로치 …) in this scan, matched to box entries."""
+        job = store.get(str(scan_id))
+        result_path = store.root / str(scan_id) / RESULT
+        if job is None or not result_path.is_file():
+            raise HTTPException(404, "분석을 마친 스캔을 찾을 수 없습니다.")
+        frames = json.loads(result_path.read_text(encoding="utf-8")).get("frames") or []
+        try:
+            data = reference.load(store.root)
+        except (OSError, ValueError, KeyError):
+            data = None
+        tiles = boxlist.read_frames(frames)
+        box = scan_box(scan_id)
+        return {"tiles": boxlist.match(tiles, box.list(), set(data.korean_names) if data else set()),
+                "flags": boxlist.FLAGS}
+
+    @app.post("/api/scans/{scan_id}/box-list/apply")
+    async def scan_box_list_apply(scan_id: UUID, request: Request):
+        payload = await _json_body(request)
+        ids, flag = payload.get("pokemon_ids"), payload.get("flag")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not ids:
+            raise HTTPException(422, "표시할 개체를 고르세요.")
+        if flag not in boxlist.FLAGS:
+            raise HTTPException(422, "표시할 항목이 올바르지 않습니다.")
+        if store.get(str(scan_id)) is None:
+            raise HTTPException(404, "스캔을 찾을 수 없습니다.")
+        source = {"kind": "box_list", "scan_id": str(scan_id), "flag": flag}
+        try:
+            changed = scan_box(scan_id).set_flags(ids, flag, True, source)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        return {"changed": [{"id": e["id"], "species": e.get("species"), "code": e.get("code")} for e in changed]}
 
     @app.get("/api/settings")
     def settings_read():
