@@ -83,7 +83,10 @@ function detailParams(boss) {
   const options = readOptions();
   if (options.weather) params.set("weather", options.weather);
   if (options.trainers && options.trainers !== "1") params.set("trainers", options.trainers);
-  if (KIND === "raid" && options.mega !== "off") params.set("mega", options.mega);
+  if (KIND === "raid") {  // always sent: the calculator's defaults (mega, rejoin) are not "off"
+    params.set("mega", options.mega);
+    params.set("rejoin", options.rejoin_delay_s == null ? "off" : String(options.rejoin_delay_s));
+  }
   return params;
 }
 
@@ -285,6 +288,9 @@ function detailLines(boss, result) {
         ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치`)
       : element("p", {}, element("strong", {}, `${outcome(result, boss).text}`), ` · 예상 피해 ${range(s.damage)} / 보스 HP ${s.boss_hp.toLocaleString()}` +
         (s.defeated_scenarios ? ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치` : "")),
+    s.rejoin_delay_s != null
+      ? element("p", { class: "muted" }, `6마리가 모두 기절하면 ${s.rejoin_delay_s}초 뒤 같은 파티로 재입장` +
+        (s.rejoins?.avg ? ` · 평균 ${s.rejoins.avg}번 재입장` : " · 재입장 없이 끝남")) : null,
     element("h3", {}, "출전 순서"),
     element("ol", { class: "party-list" }, ...s.party.map(m => element("li", {},
       avatar({ dex: m.dex, form: m.form, temp: m.temp, shiny: m.shiny, name: m.name }, "xs"),
@@ -396,8 +402,11 @@ function showResult(boss, result) {
 }
 
 function readOptions() {
+  // Raids: by default a mega that has been evolved before and, when all six faint, the same party again
+  // 10 s later (docs/growth-analysis.md). Max Battles have neither setting.
+  const rejoin = form.elements.rejoin?.value;
   return { weather: form.elements.weather.value, trainers: form.elements.trainers.value.trim() || "1",
-           mega: form.elements.mega?.value ?? "off" };
+           mega: form.elements.mega?.value ?? "off", rejoin_delay_s: rejoin ? Number(rejoin) : null };
 }
 
 // Calculates the bosses of the tab on screen first, then the rest.

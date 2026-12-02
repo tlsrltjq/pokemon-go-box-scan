@@ -28,8 +28,11 @@
       <label class="field"><span>함께하는 트레이너</span><input name="trainers" inputmode="numeric" value="1"></label>
       <label class="field"><span>카드에 보일 파티</span><select name="mega">
         <option value="off">메가 없이</option>
-        <option value="evolved">메가진화해 본 개체 포함</option>
+        <option value="evolved" selected>메가진화해 본 개체 포함</option>
         <option value="all">메가 되는 개체 모두 포함</option></select></label>
+      <label class="field"><span>6마리 모두 기절하면</span><select name="rejoin">
+        <option value="10" selected>10초 뒤 같은 파티로 재입장</option>
+        <option value="">재입장 없음</option></select></label>
     </form>
     <div class="source-line">
       <span id="source">보스 목록을 불러오는 중입니다.</span>
@@ -68,12 +71,12 @@
         <label class="field"><span>함께하는 트레이너</span><input name="trainers" inputmode="numeric" value="1"></label>
         <label class="field"><span>메가진화</span><select name="mega">
           <option value="off">안 씀 (차이만 비교)</option>
-          <option value="evolved">메가진화해 본 개체만</option>
+          <option value="evolved" selected>메가진화해 본 개체만</option>
           <option value="all">메가 되는 개체 모두</option></select></label>
       </div>
       <p id="boss-moves" class="muted" hidden></p>
       <div class="checks">
-        <label class="check"><input type="checkbox" name="rejoin"><span>모두 기절하면 같은 파티로 재입장</span></label>
+        <label class="check"><input type="checkbox" name="rejoin" checked><span>모두 기절하면 같은 파티로 재입장</span></label>
         <label class="field inline"><span>재입장 지연(초)</span><input name="rejoin_delay_s" inputmode="numeric" value="10"></label>
         <label class="check"><input type="checkbox" name="compare_weather"><span>모든 날씨와 비교</span></label>
         <label class="check"><input type="checkbox" name="shadow"><span>그림자 레이드</span></label>

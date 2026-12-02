@@ -226,7 +226,11 @@ async function prefill(params = new URLSearchParams(location.search)) {
   }
   if (params.get("weather")) form.elements.weather.value = params.get("weather");
   if (params.get("trainers")) form.elements.trainers.value = params.get("trainers");
-  form.elements.mega.value = MEGA_MODE_NAMES[params.get("mega")] ? params.get("mega") : "off";
+  // Defaults follow docs/growth-analysis.md: a mega that has been evolved before, and rejoin after 10 s.
+  form.elements.mega.value = MEGA_MODE_NAMES[params.get("mega")] ? params.get("mega") : "evolved";
+  const rejoin = params.get("rejoin");
+  form.elements.rejoin.checked = rejoin !== "off";
+  if (rejoin && rejoin !== "off") form.elements.rejoin_delay_s.value = rejoin;
   form.elements.shadow.checked = params.get("shadow") === "1";
   document.querySelector("#shadow-fields").hidden = !form.elements.shadow.checked;
   await loadBoss();

@@ -449,6 +449,13 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertLess(raid_page.text.index('id="boss-list"'), raid_page.text.index('id="raid-form"'))
         self.assertLess(raid_page.text.index('id="manual-dialog"'), raid_page.text.index('id="raid-form"'))
         self.assertLess(raid_page.text.index("/assets/raids.js"), raid_page.text.index("/assets/raid.js"))
+        # Defaults follow docs/growth-analysis.md: a mega evolved before, and the same party again 10 s later.
+        bar = raid_page.text[raid_page.text.index('id="raids-form"'):raid_page.text.index("</form>")]
+        self.assertIn('<option value="evolved" selected>', bar)
+        self.assertIn('<option value="10" selected>', bar)
+        manual = raid_page.text[raid_page.text.index('id="raid-form"'):]
+        self.assertIn('<option value="evolved" selected>', manual)
+        self.assertIn('name="rejoin" checked', manual)
         events_page = self.client.get("/events")  # the calendar has its own page
         self.assertEqual(events_page.status_code, 200)
         for text in ("/assets/events.js", "/assets/calendar.js", 'id="calendar-now"', 'id="refresh"'):
