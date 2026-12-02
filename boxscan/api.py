@@ -900,8 +900,9 @@ def create_app(
             for boss in listing["raids"] + listing["max_battles"]:
                 if boss["status"] != "ok":
                     continue
-                try:  # cached per boss, box and options, like the current bosses on the 레이드 추천 page
-                    battles.append((boss, raid_bosses.recommend(store.root, data, entries, boss, {})["summary"]))
+                try:  # cached per boss, box and options; raids follow the growth rules (mega, rejoin)
+                    options = ai_export.RAID_OPTIONS if boss["kind"] == "raid" else {}
+                    battles.append((boss, raid_bosses.recommend(store.root, data, entries, boss, options)["summary"]))
                 except raid.RaidError:
                     continue
         content = ai_export.markdown(entries, data, box_of().candies(), export.app_version(), battles,

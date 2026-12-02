@@ -40,7 +40,7 @@ SOURCES = {
 USER_AGENT = "boxscan-raid-bosses/0.1"
 KEEP_VERSIONS = 20
 KEEP_CACHE = 300
-SUMMARY_VERSION = 4  # bump when summary() gains fields or names change (3: 테오키스 (어택폼), 4: mega parties), so saved results are computed again
+SUMMARY_VERSION = 5  # bump when summary() gains fields or names change (3: 테오키스 (어택폼), 4: mega parties, 5: rejoins), so saved results are computed again
 CATCH_LEVEL = 20.0  # raid and max battle catch CP is shown at level 20
 
 # Source level -> (raid tier in raid.RULESET, shadow raid)
@@ -546,7 +546,13 @@ def _options(kind: str, raw: dict) -> dict:
         raise raid.RaidError("함께하는 트레이너는 1~20명으로 입력하세요.")
     if kind == "max":
         return {"weather": weather, "trainers": min(trainers, 4)}
-    return {"weather": weather, "trainers": trainers, "mega": mega_mode(raw)}
+    options = {"weather": weather, "trainers": trainers, "mega": mega_mode(raw)}
+    rejoin = raw.get("rejoin_delay_s")
+    if rejoin is not None:  # only when asked, so the cache keys of the 레이드 추천 cards stay as they were
+        if isinstance(rejoin, bool) or not isinstance(rejoin, (int, float)) or not 0 <= rejoin <= 120:
+            raise raid.RaidError("재입장 지연은 0~120초 사이로 입력하세요.")
+        options["rejoin_delay_s"] = rejoin
+    return options
 
 
 def mega_mode(raw: dict) -> str:
@@ -581,7 +587,8 @@ def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: d
     if kind == "raid":
         report = raid.recommend(reference, entries, boss["species"], boss["tier"], form=boss["form"],
                                 temp=boss["temp"], weather=options["weather"], mega=options["mega"],
-                                shadow={} if boss["shadow"] else None, trainers=options["trainers"])
+                                shadow={} if boss["shadow"] else None, trainers=options["trainers"],
+                                rejoin_delay_s=options.get("rejoin_delay_s"))
     else:
         report = max_battle.recommend(reference, entries, boss["species"], boss["tier"], form=boss["form"],
                                       weather=options["weather"], trainers=options["trainers"])
@@ -631,6 +638,8 @@ def summary(kind: str, report: dict) -> dict:
         "engine": report["engine"], "ruleset": report["ruleset"], "reference": report["reference"],
         "weather_name": report.get("weather_name"), "trainers": report.get("trainers"),
         "dodge_comparison": report.get("dodge_comparison"),
+        "rejoin_delay_s": report.get("rejoin_delay_s"),
+        "rejoins": result.get("rejoins") if result else None,
     }
     if kind == "raid":
         out["mega_comparison"] = report.get("mega_comparison")

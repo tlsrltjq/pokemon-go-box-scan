@@ -337,6 +337,20 @@ class RecommendCacheTests(unittest.TestCase):
             raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"weather": "SUNNY"})
         with self.assertRaises(raid.RaidError):
             raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"trainers": 0})
+        with self.assertRaises(raid.RaidError):
+            raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"rejoin_delay_s": 121})
+
+    def test_rejoin_option_is_its_own_saved_result(self):
+        boss = self.boss("lvl5")
+        plain = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
+        self.assertNotIn("rejoin_delay_s", plain["options"])  # the cards' cache keys stay as they were
+        self.assertIsNone(plain["summary"]["rejoin_delay_s"])
+        rejoin = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"rejoin_delay_s": 10})
+        self.assertFalse(rejoin["cached"])
+        self.assertEqual(rejoin["options"]["rejoin_delay_s"], 10)
+        self.assertEqual(rejoin["summary"]["rejoin_delay_s"], 10)
+        self.assertIn("avg", rejoin["summary"]["rejoins"])
+        self.assertGreaterEqual(rejoin["summary"]["damage"]["avg"], plain["summary"]["damage"]["avg"])
 
 
 class CurrentRaidApiTests(unittest.TestCase):
