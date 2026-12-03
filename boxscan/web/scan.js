@@ -30,6 +30,7 @@ function reading(label, item, unit = "") {
   const value = item ? `${item.value}${unit}` : "읽지 못함";
   const votes = !item ? "원본 프레임 확인 필요"
     : "corrected_from" in item ? `가장 많이 읽힌 ${item.corrected_from ?? "값"} 대신 HP·IV와 맞는 값`
+    : "read_as" in item ? readAsText(item)
     : `${item.observations}장 중 ${item.votes}장 일치`;
   return element("div", { class: "reading" },
     element("dt", {}, label),
@@ -276,12 +277,19 @@ const CODE_NOTES = {
 // One row per candidate: the values to save are inputs on a single line, with the save button at the end.
 // Flags, nickname and differences sit on a thin second line; vote counts and explanations open on demand.
 function doubtful(item) {
-  return !item || "corrected_from" in item || (item.observations > 1 && item.votes / item.observations < 0.6);
+  return !item || "corrected_from" in item || "read_as" in item
+    || (item.observations > 1 && item.votes / item.observations < 0.6);
+}
+
+// A species read a letter off (유츠, 상텔라) and replaced by the closest game name.
+function readAsText(item) {
+  return `${item.read_as.join(", ")}(으)로 읽어 가장 비슷한 이름으로 고침`;
 }
 
 function readingTitle(item) {
   if (!item) return "읽지 못했습니다. 원본 프레임을 확인하세요.";
   if ("corrected_from" in item) return `가장 많이 읽힌 ${item.corrected_from ?? "값"} 대신 HP·IV와 맞는 값`;
+  if ("read_as" in item) return readAsText(item);
   return `${item.observations}장 중 ${item.votes}장 일치`;
 }
 

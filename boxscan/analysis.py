@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import ivbars, level, ocr, reference, species
+from . import hangul, ivbars, level, ocr, reference, species
 from . import moves as move_dictionary
 from .fields import CODE as CODE_PK, fill_moves, group_frames, needs_moves, nickname_code, parse_frame
 from .store import JobStore
@@ -120,6 +120,7 @@ def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: refere
     """Group frames into individuals, attach appraisal windows, and resolve species and level.
     With `recover`, moves missing from the one-per-second frames are read again from the video.
     With `all_shiny` (the user filmed the box searched for 이로치), every candidate is shiny."""
+    correct_species_names(frames, windows, data)
     # Drop stretches without a Pokémon of their own: transitions, other screens, and the box list,
     # whose grid shows many CPs but no HP or species. A detail screen always shows the max HP.
     individuals = [group for group in group_frames(frames) if group["max_hp"] or group["species"]]
@@ -134,7 +135,14 @@ def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: refere
         target = _overlapping(individuals, window)
         if target is not None:
             target.setdefault("appraisals", []).append(window)
+    by_number = {frame["frame"]: frame for frame in frames}
     for individual in individuals:
+        # A species no frame read as written is a guess from similar letters: kept for the check.
+        group = [by_number[n] for n in individual["frames"] if n in by_number]
+        read_as = sorted({f["species_read_as"] for f in group if "species_read_as" in f})
+        if read_as and individual["species"] and not any(
+                f.get("species") == individual["species"]["value"] and "species_read_as" not in f for f in group):
+            individual["species"]["read_as"] = read_as
         apply_reference(individual, data)
         if all_shiny:
             individual["shiny"] = {"value": True, "source": "all_shiny"}
@@ -153,6 +161,38 @@ def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: refere
             w in individual.get("appraisals", []) for individual in individuals)],
         "frames": frames,
     }
+
+
+def species_name(name: str | None, data: reference.Reference | None) -> str | None:
+    """A species name read on screen, or the game name it is one or two letters (자모) away from:
+    Windows OCR read 뮤츠 as 유츠 and 샹델라 as 상텔라 (2026-12-03). Names the game knows, with their
+    메가·원시 prefix or fused name, are kept as read, and so is a name with no single close game name
+    (a species newer than the reference data stays visible as 종 미확인)."""
+    if not name or data is None:
+        return name
+    if species.resolve(name, data)["species"] in data.korean_names:
+        return name
+    if found := hangul.closest(name, data.korean_names):
+        return found
+    for prefix in ("메가", "원시"):
+        if name.startswith(prefix) and (found := hangul.closest(name[len(prefix):], data.korean_names)):
+            return prefix + found
+    return name
+
+
+def correct_species_names(frames: list[dict], windows: list[dict], data: reference.Reference | None) -> None:
+    """Replace species names misread by a letter on each frame and IV evidence frame, before frames are
+    grouped (one Pokémon read as 상텔라 and 상델라 would otherwise split) and appraisals attached.
+    The frame keeps what was read in `species_read_as`."""
+    for frame in frames:
+        read = frame.get("species")
+        if read and (fixed := species_name(read, data)) != read:
+            frame["species_read_as"] = read
+            frame["species"] = fixed
+    for window in windows:
+        reading = window.get("evidence_reading") or {}
+        if reading.get("species"):
+            reading["species"] = species_name(reading["species"], data)
 
 
 def detail_frame(individual: dict, readings: dict[int, dict]) -> int:

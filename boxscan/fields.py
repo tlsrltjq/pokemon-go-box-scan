@@ -6,6 +6,8 @@ import difflib
 import re
 from collections import Counter
 
+from . import hangul
+
 CP =re.compile(r"[cC][pP]\s*(\d{3,4})\b")
 # Other readings of the CP line kept as candidates (spec 5.3): a fifth digit stuck on ("CP34921"), or
 # the number alone when "CP" was read as a separate word ("3492" big and centred near the top).
@@ -228,7 +230,10 @@ def nickname_code(nickname: str, species: str | None = None) -> int | None:
     so a name that ends in a digit (폴리곤2) is not mistaken for a number."""
     text = re.sub(r"^[^가-힣A-Za-z0-9]*R?(?=[가-힣])", "", nickname.strip())  # icon read as "R" or a symbol
     if species:
-        if not text.startswith(species):
+        # The nickname may be misread by a letter where the species was read right or corrected
+        # (샹델라01 read as 상델라01, 2026-12-03 Windows OCR).
+        head = text[:len(species)]
+        if head != species and hangul.similarity(head, species) < hangul.NAME_SIMILARITY:
             return None
         text = text[len(species):]
         match = re.fullmatch(r"\s*(\d{2,3})", text)

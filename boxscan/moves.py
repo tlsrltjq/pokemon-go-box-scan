@@ -8,6 +8,7 @@ them share one marker. User-facing words follow the Korean Pokémon GO client.
 """
 import difflib
 
+from . import hangul
 from .reference import Reference
 
 MIN_SIMILARITY = 0.7
@@ -116,6 +117,10 @@ def _match(item: dict, reference: Reference, learnset: dict[str, list[str]], spe
         how = "exact"
     elif pool and (close := difflib.get_close_matches(text, list(pool), n=1, cutoff=MIN_SIMILARITY)):
         move_id, how = pool[close[0]], "corrected"
+    elif pool and (close := hangul.closest(text, pool)):
+        # A letter off inside a syllable (병상청병 for 병상첨병, 하이드로개는 for 하이드로캐논, 2026-12-03
+        # Windows OCR): too far apart syllable by syllable, close letter by letter.
+        move_id, how = pool[close], "corrected"
     if move_id is None:
         return {"move_id": None, "match": "none", "marker": "", "reason": "기술 사전에서 찾지 못했습니다."}
 

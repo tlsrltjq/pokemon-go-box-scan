@@ -124,6 +124,8 @@ def gate(individual: dict) -> list[str]:
         reasons.append(f"레벨 {status or '없음'}")
     if "corrected_from" in (individual.get("cp") or {}):
         reasons.append("CP를 HP·IV·강화 비용으로 고침")
+    if read_as := (individual.get("species") or {}).get("read_as"):
+        reasons.append(f"종 이름을 비슷한 이름으로 고침(읽은 값: {', '.join(read_as)})")
     if read["iv"] is None:
         reasons.append("IV 없음")
     ivs = {tuple(sorted(a["iv"].items())) for a in individual.get("appraisals", [])
