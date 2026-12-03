@@ -441,6 +441,9 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 .profile-list a:hover { background: var(--surface-2); }
 .profile-list a[aria-current="true"] { background: var(--accent-soft); font-weight: 700; }
 .profile-panel .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.first-profile { max-width: 28rem; margin: 2rem auto; display: grid; gap: .75rem; }
+.first-profile h1 { margin: 0; }
+.first-profile .field { display: grid; gap: .3rem; }
 .profile-target { display: flex; align-items: center; }
 .palette-backdrop { position: fixed; inset: 0; z-index: 100; background: rgb(20 18 16 / .38); display: flex; justify-content: center; align-items: flex-start;
   padding: 12vh 1rem 1rem; }

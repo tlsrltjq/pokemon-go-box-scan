@@ -41,10 +41,13 @@ async def _json_body(request: Request) -> dict:
         raise HTTPException(400, "요청 형식이 올바르지 않습니다.")
     return payload
 WEB = Path(__file__).with_name("web")
-# The profile of the request: /p/<id>/... picks it (the prefix is taken off before routing), any
-# other path is 기본. Pages use relative links, so a tab opened on one profile stays on it.
+# The profile of the request: /p/<id>/... picks it (the prefix is taken off before routing). Other
+# requests use the data folder's own box (DEFAULT, as the command line does); pages without a profile
+# go to the first profile, so the screens always show one the user added (there is no 기본 profile).
+# Pages use relative links, so a tab opened on one profile stays on it.
 CURRENT_PROFILE: contextvars.ContextVar[str] = contextvars.ContextVar("boxscan_profile", default=profiles.DEFAULT)
 PROFILE_PATH = re.compile(r"^/p/([^/]+)(/.*)?$")
+PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids"}
 
 
 class ProfilePath:
@@ -54,7 +57,15 @@ class ProfilePath:
         self.app, self.root = app, root
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not (match := PROFILE_PATH.match(scope["path"])):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if scope["path"] in PAGES and scope["method"] in ("GET", "HEAD") and (first := profiles.first(self.root)):
+            query = scope.get("query_string", b"").decode()
+            target = f"/p/{first}{scope['path']}" + (f"?{query}" if query else "")
+            await RedirectResponse(target, status_code=307)(scope, receive, send)
+            return
+        if not (match := PROFILE_PATH.match(scope["path"])):
             await self.app(scope, receive, send)
             return
         profile_id, rest = match[1], match[2]
@@ -90,7 +101,8 @@ def create_app(
         return CURRENT_PROFILE.get()
 
     def current_profile() -> dict:
-        return profiles.get(store.root, profile_id()) or {"id": profile_id(), "name": profile_id()}
+        return profiles.get(store.root, profile_id()) or {"id": profile_id(), "name": "프로필 없음",
+                                                          "color": profiles.COLORS[-1]}
 
     def profile_root(pid: str | None = None) -> Path:
         return profiles.folder(store.root, pid or profile_id())

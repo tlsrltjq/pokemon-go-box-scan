@@ -72,6 +72,10 @@ def main() -> None:
             password = getpass.getpass("iPhone에서 입력할 임시 접속 암호(12자 이상): ")
             if len(password) < 12:
                 serve.error("접속 암호는 12자 이상이어야 합니다.")
+        from . import profiles
+        adopted = profiles.adopt_root(args.data_dir)  # an older version's 기본 box becomes a profile
+        if adopted:
+            print(f"데이터 폴더의 박스를 '{adopted['name']}' 프로필({adopted['id']})로 옮겼습니다.")
         uvicorn.run(create_app(args.data_dir, host, password, auto_backup=True), host=host, port=args.port,
                     proxy_headers=False)
         return

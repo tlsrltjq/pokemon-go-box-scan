@@ -1,11 +1,6 @@
 {
   "profiles": [
     {
-      "id": "default",
-      "name": "기본",
-      "color": "#2f6fde"
-    },
-    {
       "id": "p-ee8849",
       "name": "aphids",
       "color": "#d0492f"

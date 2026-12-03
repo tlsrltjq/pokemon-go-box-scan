@@ -471,10 +471,32 @@ function spriteDownloader(holder) {
 }
 
 // Profiles: one user's game accounts, each with its own box (docs/profiles.md). The page address
-// carries the profile (/p/<id>/box; 기본 has none) and every link and request on the page is relative,
-// so each browser tab stays on its own profile.
+// carries the profile (/p/<id>/box) and every link and request on the page is relative, so each
+// browser tab stays on its own profile. There is no built-in profile: the user adds them one by one,
+// and until the first one exists the page asks for it instead of showing a box.
 function profileBase(id) {
-  return id === "default" ? "/" : `/p/${id}/`;
+  return id ? `/p/${id}/` : "/";
+}
+
+// No profile yet: the page's own content is hidden behind one question, the first profile's name.
+function firstProfilePrompt(send, go) {
+  const main = document.querySelector("main");
+  if (!main) return;
+  for (const child of main.children) child.hidden = true;
+  const status = element("p", { class: "muted", role: "status" });
+  const name = element("input", { type: "text", maxlength: "20", placeholder: "예: 본계", "aria-label": "프로필 이름" });
+  const form = element("form", { class: "first-profile" },
+    element("h1", {}, "프로필을 먼저 만드세요"),
+    element("p", { class: "muted" }, "게임 계정마다 박스를 따로 둡니다. 이 컴퓨터에만 있는 이름표이며 로그인이 아닙니다. 계정이 여럿이면 나중에 위쪽 프로필 메뉴의 '새 프로필'로 하나씩 더합니다."),
+    element("label", { class: "field" }, element("span", {}, "프로필 이름"), name),
+    element("div", { class: "actions" }, element("button", { type: "submit" }, "만들기")),
+    status);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    try { go((await send("api/profiles", "POST", { name: name.value })).id); } catch (error) { status.textContent = error.message; }
+  });
+  main.prepend(form);
+  name.focus();
 }
 
 function pageInProfile() {
@@ -486,16 +508,23 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (!bar) return;
   let info;
   try { info = await jsonResponse(await fetch("api/profiles")); } catch { return; }
+  const send = (url, method, body) => fetch(url, {
+    method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
+  }).then(jsonResponse);
+  const go = id => { location.href = profileBase(id) + pageInProfile(); };
+  if (!info.profiles.length) {
+    firstProfilePrompt(send, go);
+    return;
+  }
   const current = info.profiles.find(p => p.id === info.current) ?? info.profiles[0];
   const several = info.profiles.length > 1;
-  if (several || current.id !== "default") document.title = `${current.name} · ${document.title}`;
+  document.title = `${current.name} · ${document.title}`;
   for (const note of document.querySelectorAll(".profile-target")) {
     note.replaceChildren(element("span", { class: "profile-dot", style: `background:${current.color}` }),
       `${current.name} 프로필의 박스에 저장합니다.`);
     note.hidden = !several;
   }
   const status = element("p", { class: "muted profile-status", role: "status" });
-  const go = id => { location.href = profileBase(id) + pageInProfile(); };
   const action = (label, handler, extra = {}) => {
     const button = element("button", { type: "button", class: "secondary", ...extra }, label);
     button.addEventListener("click", async () => {
@@ -503,9 +532,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
     return button;
   };
-  const send = (url, method, body) => fetch(url, {
-    method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
-  }).then(jsonResponse);
   const list = element("ul", { class: "profile-list" }, ...info.profiles.map(p => element("li", {},
     element("a", { href: profileBase(p.id) + pageInProfile(), "aria-current": p.id === current.id ? "true" : null },
       element("span", { class: "profile-dot", style: `background:${p.color}` }), p.name))));
@@ -528,10 +554,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           await send(`api/profiles/${current.id}`, "PATCH", { name });
           location.reload();
         }),
-        current.id === "default" ? null : action("이 프로필 지우기", async () => {
+        action("이 프로필 지우기", async () => {
           if (!confirm(`'${current.name}' 프로필을 목록에서 지울까요? 박스 파일은 data/profiles/.removed/로 옮겨 두며 지우지 않습니다.`)) return;
           await send(`api/profiles/${current.id}`, "DELETE");
-          go("default");
+          go(info.profiles.find(p => p.id !== current.id)?.id ?? null);
         }, { class: "danger" })),
       status));
   bar.append(menu);

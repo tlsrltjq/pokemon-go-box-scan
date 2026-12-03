@@ -24,9 +24,40 @@ class RegistryTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
-    def test_default_profile_is_the_data_folder_itself(self):
-        self.assertEqual(profiles.listing(self.root), [{"id": "default", "name": "기본", "color": profiles.COLORS[0]}])
-        self.assertEqual(profiles.folder(self.root, "default"), self.root)  # a box made before profiles stays put
+    def test_there_is_no_built_in_profile(self):
+        """2026-12-03: 기본 (the data folder itself) is gone; the user adds profiles one by one."""
+        self.assertEqual(profiles.listing(self.root), [])
+        self.assertIsNone(profiles.first(self.root))
+        self.assertEqual(profiles.folder(self.root, "default"), self.root)  # still the command line's box
+        (self.root / "profiles.json").write_text(json.dumps({"profiles": [
+            {"id": "default", "name": "본계", "color": profiles.COLORS[0]}]}), encoding="utf-8")
+        self.assertEqual(profiles.listing(self.root), [])  # an old 기본 entry is not listed
+        made = profiles.create(self.root, "부계")
+        self.assertEqual(profiles.first(self.root), made["id"])
+        self.assertEqual([p["id"] for p in json.loads((self.root / "profiles.json").read_text(encoding="utf-8"))["profiles"]],
+                         [made["id"]])
+
+    def test_an_older_box_in_the_data_folder_becomes_a_profile(self):
+        BoxStore(self.root).list()  # an empty box stays where it is, unseen
+        self.assertIsNone(profiles.adopt_root(self.root))
+        store = JobStore(self.root)
+        store.create("old", "예전.mp4")
+        store.create("other", "부계.mp4", profile="p-abcdef")
+        box = BoxStore(self.root)
+        box.add(VALUES)
+        (self.root / "settings.json").write_text('{"auto_save": true}', encoding="utf-8")
+        (self.root / "profiles.json").write_text(json.dumps({"profiles": [
+            {"id": "default", "name": "본계", "color": profiles.COLORS[2]}]}), encoding="utf-8")
+        adopted = profiles.adopt_root(self.root)
+        self.assertEqual((adopted["name"], adopted["color"]), ("본계", profiles.COLORS[2]))  # its old name and color
+        folder = self.root / "profiles" / adopted["id"]
+        self.assertEqual(len(BoxStore(folder).list()), 1)
+        self.assertTrue(autosave.enabled(folder))
+        self.assertFalse((self.root / "box.sqlite3").exists())
+        self.assertEqual(store.get("old")["profile"], adopted["id"])  # its scans go along
+        self.assertEqual(store.get("other")["profile"], "p-abcdef")
+        self.assertEqual(profiles.listing(self.root), [adopted])
+        self.assertIsNone(profiles.adopt_root(self.root))  # once
 
     def test_create_rename_and_remove(self):
         made = profiles.create(self.root, " 부계 ")
@@ -37,7 +68,8 @@ class RegistryTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(profiles.ProfileError):
                 profiles.create(self.root, bad)
         self.assertEqual(profiles.update(self.root, made["id"], name="셋째")["name"], "셋째")
-        self.assertEqual(profiles.update(self.root, "default", name="본계")["name"], "본계")
+        with self.assertRaises(profiles.ProfileError):
+            profiles.update(self.root, "default", name="본계")
         with self.assertRaises(profiles.ProfileError):
             profiles.update(self.root, made["id"], color="#000000")
         (self.root / "profiles" / made["id"] / "marker").write_text("x")
@@ -93,10 +125,23 @@ class ProfileApiTests(unittest.TestCase):
         self.assertEqual((bare.status_code, bare.headers["location"]), (307, f"{self.prefix}/"))
         self.assertEqual(self.client.get("/p/p-000000/api/pokemon").status_code, 404)
         self.assertEqual(self.client.get("/p/부계/api/pokemon").status_code, 404)  # the id, not the name
-        self.assertEqual(self.client.get("/p/default/api/pokemon").status_code, 200)
+        self.assertEqual(self.client.get("/p/default/api/pokemon").status_code, 404)  # no 기본 profile
         listed = self.client.get(f"{self.prefix}/api/profiles").json()
         self.assertEqual(listed["current"], self.other["id"])
-        self.assertEqual([p["name"] for p in listed["profiles"]], ["기본", "부계"])
+        self.assertEqual([p["name"] for p in listed["profiles"]], ["부계"])
+        # a page without a profile opens the first one the user added
+        for page in ("/", "/box", "/raid?species=x", "/events"):
+            moved = self.client.get(page, follow_redirects=False)
+            self.assertEqual((moved.status_code, moved.headers["location"]), (307, self.prefix + page), page)
+        self.assertEqual(self.client.get("/api/pokemon").status_code, 200)  # requests keep the data folder's box
+
+    def test_pages_ask_for_a_profile_until_there_is_one(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        with TestClient(create_app(Path(temporary.name)), base_url="http://localhost") as fresh:
+            page = fresh.get("/box", follow_redirects=False)
+            self.assertEqual(page.status_code, 200)  # common.js shows the first-profile form
+            self.assertEqual(fresh.get("/api/profiles").json()["profiles"], [])
 
     def test_profile_changes_are_checked(self):
         self.assertEqual(self.client.post("/api/profiles", json={"name": ""}).status_code, 422)
@@ -163,7 +208,7 @@ class ProfileApiTests(unittest.TestCase):
         with zipfile.ZipFile(path) as archive:
             self.assertEqual(json.loads(archive.read("manifest.json"))["profile"],
                              {"id": self.other["id"], "name": "부계"})
-        # Restoring it into 기본 replaces only 기본's box.
+        # Restoring it without a profile replaces only the data folder's own box.
         restored = self.client.post("/api/backups/preview", content=path.read_bytes(),
                                     headers={"Content-Type": "application/octet-stream"}).json()
         self.assertEqual(restored["summary"]["profile"]["name"], "부계")
@@ -177,12 +222,12 @@ class ProfileApiTests(unittest.TestCase):
         self.add(self.prefix)
         for profile in profiles.listing(self.root):
             backup.ensure_recent(self.root, box_dir=profiles.folder(self.root, profile["id"]), profile=profile)
-        self.assertEqual(len(list((self.root / "backups").glob("boxscan-auto-*.zip"))), 1)
+        self.assertEqual(list((self.root / "backups").glob("boxscan-auto-*.zip")), [])  # not a profile
         self.assertEqual(len(list((self.root / "profiles" / self.other["id"] / "backups").glob("boxscan-auto-*.zip"))), 1)
 
     def test_worker_auto_save_goes_to_the_scans_profile(self):
         scan_id = self.scan(self.other["id"])
-        autosave.set_enabled(self.root, True)  # 기본 on, 부계 off: nothing is saved
+        autosave.set_enabled(self.root, True)  # the data folder's box on, 부계 off: nothing is saved
         autosave.after_analysis(self.store, scan_id)
         self.assertEqual(BoxStore(self.root / "profiles" / self.other["id"]).list(), [])
         self.assertEqual(BoxStore(self.root).list(), [])

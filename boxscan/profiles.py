@@ -1,13 +1,20 @@
 """Profiles: one user's several game accounts, each with its own box (docs/profiles.md).
 
-A profile is a local label, not a login. The data folder itself is the 기본 profile, so a box made
-before profiles existed stays where it is. Every other profile keeps its box, auto-save setting and
-backups in data/profiles/<id>/. Game data, the raid and event lists, Pokémon images and the scan
-queue are shared; each scan records the profile it belongs to.
+A profile is a local label, not a login. The user adds profiles one by one; each keeps its box,
+auto-save setting and backups in data/profiles/<id>/. Game data, the raid and event lists, Pokémon
+images and the scan queue are shared; each scan records the profile it belongs to.
+
+There is no built-in profile (2026-12-03: the 기본 profile, the data folder itself, was removed).
+The data folder's own box is still what the command line and requests without /p/<id>/ use; pages
+never show it. A box left there by an older version is moved into a profile named 기본 when the
+server starts (adopt_root).
 """
 import json
 import re
+import shutil
+import sqlite3
 import secrets
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -30,15 +37,17 @@ def _path(root: Path) -> Path:
     return root / FILE
 
 
-def _read(root: Path) -> list[dict]:
+def _stored(root: Path) -> list[dict]:
     try:
         stored = json.loads(_path(root).read_text(encoding="utf-8")).get("profiles", [])
     except (OSError, ValueError, AttributeError):
         stored = []
-    profiles = [p for p in stored if isinstance(p, dict) and ID.match(str(p.get("id", ""))) and p["id"] != DEFAULT]
-    default = next((p for p in stored if isinstance(p, dict) and p.get("id") == DEFAULT), {})
-    return [{"id": DEFAULT, "name": default.get("name") or DEFAULT_NAME, "color": default.get("color") or COLORS[0]},
-            *profiles]
+    return [p for p in stored if isinstance(p, dict)]
+
+
+def _read(root: Path) -> list[dict]:
+    """The profiles the user added, in order. An old 기본 entry (the data folder) is not one."""
+    return [p for p in _stored(root) if ID.match(str(p.get("id", ""))) and p["id"] != DEFAULT]
 
 
 def _write(root: Path, profiles: list[dict]) -> None:
@@ -56,8 +65,15 @@ def get(root: Path, profile_id: str) -> dict | None:
     return next((p for p in _read(root) if p["id"] == profile_id), None)
 
 
+def first(root: Path) -> str | None:
+    """The profile a page without /p/<id>/ opens, or None when the user has not added one yet."""
+    profiles = _read(root)
+    return profiles[0]["id"] if profiles else None
+
+
 def folder(root: Path, profile_id: str) -> Path:
-    """Where the profile's box lives. The data folder itself for 기본."""
+    """Where the profile's box lives. DEFAULT (no profile: the command line, requests without
+    /p/<id>/) is the data folder itself."""
     if profile_id == DEFAULT:
         return root
     if not ID.match(profile_id):
@@ -110,9 +126,7 @@ def update(root: Path, profile_id: str, name=None, color=None) -> dict:
 
 def remove(root: Path, profile_id: str) -> str:
     """Take a profile off the list. Its folder is moved aside, not deleted, so it can be brought
-    back by hand; returns where it went. 기본 cannot be removed."""
-    if profile_id == DEFAULT:
-        raise ProfileError("기본 프로필은 지울 수 없습니다.")
+    back by hand; returns where it went."""
     profiles = _read(root)
     if not any(p["id"] == profile_id for p in profiles):
         raise ProfileError("알 수 없는 프로필입니다.")
@@ -126,5 +140,47 @@ def remove(root: Path, profile_id: str) -> str:
 
 
 def of_job(job: dict | None) -> str:
-    """The profile a scan belongs to. Scans made before profiles belong to 기본."""
+    """The profile a scan belongs to. Scans made without one (before profiles, or from the command
+    line) belong to the data folder's own box (DEFAULT)."""
     return (job or {}).get("profile") or DEFAULT
+
+
+ROOT_FILES = ("box.sqlite3", "box.sqlite3-wal", "box.sqlite3-shm", "settings.json", "backups")
+
+
+def _root_has_box(root: Path) -> bool:
+    """True when the data folder's own box holds Pokémon or backups (an older version's 기본 box)."""
+    backups = root / "backups"
+    if backups.is_dir() and any(backups.iterdir()):
+        return True
+    database = root / "box.sqlite3"
+    if not database.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as db:
+            return db.execute("SELECT COUNT(*) FROM pokemon").fetchone()[0] > 0
+    except sqlite3.Error:
+        return True  # unreadable: keep it in a profile rather than leave it hidden
+
+
+def adopt_root(root: Path) -> dict | None:
+    """Move a box left in the data folder by an older version (its 기본 profile) into a new profile
+    named like it, so nothing the user saved disappears with 기본. The scans made for it go along.
+    An empty box stays (unseen). Returns the new profile, or None when there was nothing to move."""
+    if not _root_has_box(root):
+        return None
+    old = next((p for p in _stored(root) if p.get("id") == DEFAULT), {})
+    taken = {p["name"] for p in _read(root)}
+    name = next(n for n in (old.get("name") or DEFAULT_NAME, f"{DEFAULT_NAME} 박스", *(f"{DEFAULT_NAME} {i}" for i in range(2, 99)))
+                if n not in taken)
+    profile = create(root, name, old.get("color"))
+    target = folder(root, profile["id"])
+    for item in ROOT_FILES:
+        if (root / item).exists():
+            shutil.move(str(root / item), str(target / item))
+    scans = root / "scans.sqlite3"
+    if scans.is_file():
+        with closing(sqlite3.connect(scans)) as db, db:
+            if "profile" in {row[1] for row in db.execute("PRAGMA table_info(scans)")}:
+                db.execute("UPDATE scans SET profile = ? WHERE profile IS NULL", (profile["id"],))
+    return profile

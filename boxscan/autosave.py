@@ -216,7 +216,7 @@ def after_analysis(store, scan_id: str) -> None:
     from . import profiles
 
     profile = profiles.of_job(store.get(scan_id))
-    if profiles.get(store.root, profile) is None:  # the profile was removed meanwhile
+    if profile != profiles.DEFAULT and profiles.get(store.root, profile) is None:  # removed meanwhile
         return
     root = profiles.folder(store.root, profile)
     if not enabled(root):
