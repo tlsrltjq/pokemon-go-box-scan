@@ -372,6 +372,16 @@ class MoveParserTests(unittest.TestCase):
         lines = [line for line in MOVE_SCREEN if line["text"] not in ("테스트펀치", "12")]
         self.assertEqual([m["role"] for m in parse_frame(lines, 332)["moves"]], ["charged"])
 
+    def test_field_effect_use_button_is_not_a_move(self):
+        # 필드 효과 panel below the moves: "사용한다" with its mega energy and candy cost on one row.
+        panel = boxed(("테스트예지+", 34, 573, 58, 13), ("사용한다", 73, 617, 46, 12),
+                      ("0 75", 172, 617, 35, 12), ("5", 262, 618, 6, 10))
+        self.assertEqual([m["name"] for m in parse_frame(MOVE_SCREEN + panel, 332)["moves"]],
+                         ["테스트펀치", "합성빔"])
+        # A garbled label is still skipped by the cost in the middle of the row.
+        garbled = boxed(("시옹한다", 73, 617, 46, 12), ("0 75", 172, 617, 35, 12), ("5", 262, 618, 6, 10))
+        self.assertEqual(len(parse_frame(MOVE_SCREEN + garbled, 332)["moves"]), 2)
+
     def test_scrolled_screen_without_header_marks_role_unknown(self):
         lines = [line for line in MOVE_SCREEN if "배틀" not in line["text"]]
         self.assertEqual({m["role"] for m in parse_frame(lines, 332)["moves"]}, {"unknown"})

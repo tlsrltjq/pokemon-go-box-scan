@@ -65,7 +65,13 @@ MOVE_NAME = re.compile(r"^(?:10)?[가-힣]{2,12}$")  # 10만볼트 and 10만마�
 COST = re.compile(r"\d{1,3}(?:,\d{3})+")
 # Button labels on a move-like row (a label, then a cost on the right). 진화 is the evolve button with
 # its candy cost ("진화 ● 50"), read as a move on 2026-11-29 recordings.
-BUTTONS = {"해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화"}
+BUTTONS = {"해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화",
+           "사용한다", "사용하다"}
+# The 필드 효과 panel under the moves (메가뮤츠의 "미래예지+"): a "사용한다" button with its mega energy and
+# candy cost, "사용한다  ● 75  ● 5". The candy count at the right looked like a move's power (2026-12-03
+# Windows OCR read it as a move "사용한다" with power 5). A number in the middle of the row is a cost:
+# move rows show only the power at the right.
+MIDDLE_COST = re.compile(r"^[^가-힣]{0,3}\d{1,3}$")
 # The 강화 button row: the next power-up's stardust on the left and candy (or XL) on the right,
 # "강화  ₩ 4,000  • 3". OCR often turns the icons into ₩ or •.
 POWER_UP_BUTTON = re.compile(r"^(?:강화|강차|감화)$")
@@ -95,6 +101,9 @@ def parse_moves(lines: list[dict], width: int | None) -> list[dict]:
         same_row = [other for other in lines if other is not line
                     and abs(centre(other) - centre(line)) <= max(8, h * 0.6)]
         if any(COST.search(other["text"]) for other in same_row):
+            continue
+        if any(0.3 * width < other["box"][0] and other["box"][0] + other["box"][2] < 0.7 * width
+               and MIDDLE_COST.match(other["text"].strip()) for other in same_row):
             continue
         powers = [match for other in same_row
                   if other["box"][0] > 0.7 * width and (match := POWER.match(other["text"].strip()))]
