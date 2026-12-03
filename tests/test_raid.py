@@ -141,6 +141,24 @@ class SimulationTests(unittest.TestCase):
         self.assertGreater(again["rejoins"], 0)
         self.assertGreater(again["damage"], once["damage"])
 
+    def test_the_last_one_flees_before_it_can_faint(self):
+        fighter = self.fighter(1, "풀몬", iv=(0, 0, 0), level=15.0, fast="LEAF_FAST", charged=("BLADE",))
+        foe = {**self.foe, "hp": 1_000_000}
+        args = (foe, raid._move(self.data, "EMBER_FAST"), raid._move(self.data, "BLAST"), 180)
+        fainting = raid.simulate(self.data, [(fighter, 0)], *args, rejoin_delay_s=10)
+        fleeing = raid.simulate(self.data, [(fighter, 0)], *args, rejoin_delay_s=10, flee=True)
+        self.assertGreater(fainting["faints"], 0)
+        self.assertEqual(fainting["flees"], 0)
+        self.assertGreater(fleeing["flees"], 0)
+        self.assertEqual(fleeing["rejoins"], fleeing["flees"] + fleeing["faints"])
+        # No fleeing without a way back in, and none in the last 15 s: there it fights to the end.
+        alone = raid.simulate(self.data, [(fighter, 0)], *args, flee=True)
+        self.assertEqual((alone["flees"], alone["faints"]), (0, 1))
+        # With two, only the last one flees; the first one fights until it faints.
+        pair = raid.simulate(self.data, [(fighter, 0), (fighter, 0)], *args, rejoin_delay_s=10, flee=True)
+        self.assertEqual(pair["members"][1]["faints"], 0)
+        self.assertGreater(pair["members"][0]["faints"], 0)
+
 
 class ShadowAndWeatherTests(unittest.TestCase):
     def setUp(self):
@@ -225,6 +243,36 @@ class RecommendTests(unittest.TestCase):
                 # may fall slightly short of the exhaustive best; it must stay within 5 %.
                 self.assertGreaterEqual(result["result"]["damage"]["avg"], best * 0.95)
                 self.assertLessEqual(result["result"]["damage"]["avg"], best + 1e-9)
+
+
+class LoopTests(unittest.TestCase):
+    """One or two strong ones going in and out (style "loop") next to the six-Pokémon party."""
+
+    def setUp(self):
+        self.data = reference()
+        self.box = [entry(1, "물몬", level=50.0), entry(2, "물몬", iv=(5, 5, 5), level=30.0),
+                    entry(3, "풀몬", fast="LEAF_FAST", charged=("BLADE",)),
+                    entry(4, "불꽃몬", fast="EMBER_FAST", charged=("BLAST", "PUNCH"), level=35.0)]
+
+    def test_loop_recommendation_and_comparison(self):
+        party = raid.recommend(self.data, self.box, "불꽃몬", "5", rejoin_delay_s=10)
+        self.assertEqual(party["style"], "party")
+        loop = party["loop_comparison"]
+        self.assertLessEqual(len(loop["party"]), 2)
+        self.assertEqual(loop["style"], "loop")
+        self.assertEqual(loop["rejoin_delay_s"], 10)
+        self.assertIn("flees", loop)
+        alone = raid.recommend(self.data, self.box, "불꽃몬", "5", style="loop")
+        self.assertEqual(alone["style"], "loop")
+        self.assertEqual(alone["rejoin_delay_s"], raid.LOOP_REJOIN_DEFAULT_S)  # going in again needs a delay
+        self.assertLessEqual(len(alone["party"]), 2)
+        self.assertIn("avg", alone["result"]["flees"])
+        self.assertIn("1~2마리 반복", " ".join(alone["assumptions"]))
+        self.assertIsNone(alone["shortfall"])
+        self.assertEqual(alone["loop_comparison"]["party"], [m["name"] for m in alone["party"]])
+        self.assertNotIn("loop_comparison", raid.recommend(self.data, self.box, "불꽃몬", "5", compare_loop=False))
+        with self.assertRaises(raid.RaidError):
+            raid.recommend(self.data, self.box, "불꽃몬", "5", style="swarm")
 
 
 class SoloRaidTests(unittest.TestCase):

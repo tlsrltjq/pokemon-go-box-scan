@@ -268,7 +268,10 @@ def create_app(
             mega = raid_bosses.mega_mode(payload)
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
-        extra = {"trainers": trainers, "shadow": shadow, "dodge": dodge, "mega": mega}
+        style = text("style") or "party"
+        if style not in raid.PARTY_STYLES:
+            raise HTTPException(422, "파티 방식을 다시 선택하세요.")
+        extra = {"trainers": trainers, "shadow": shadow, "dodge": dodge, "mega": mega, "style": style}
         try:
             result = raid.recommend(
                 data, box_of().list(), species, text("tier") or "5", form=text("form"), temp=text("temp"),

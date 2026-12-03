@@ -395,6 +395,24 @@ class RecommendCacheTests(unittest.TestCase):
         self.assertIn("avg", rejoin["summary"]["rejoins"])
         self.assertGreaterEqual(rejoin["summary"]["damage"]["avg"], plain["summary"]["damage"]["avg"])
 
+    def test_loop_option_is_its_own_saved_result(self):
+        boss = self.boss("lvl5")
+        party = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"rejoin_delay_s": 10})
+        self.assertNotIn("style", party["options"])
+        self.assertEqual(party["summary"]["style"], "party")
+        self.assertLessEqual(len(party["summary"]["loop_comparison"]["party"]), 2)  # every card has the loop too
+        loop = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss,
+                                     {"rejoin_delay_s": 10, "style": "loop", "mega": "evolved"})
+        self.assertFalse(loop["cached"])
+        self.assertEqual(loop["options"]["style"], "loop")
+        self.assertEqual(loop["summary"]["style"], "loop")
+        self.assertLessEqual(len(loop["summary"]["party"]), 2)
+        self.assertIn("avg", loop["summary"]["flees"])
+        self.assertIsNotNone(loop["summary"]["mega_comparison"]["options"]["off"])  # six, for comparison
+        from boxscan import raid
+        with self.assertRaises(raid.RaidError):
+            raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"style": "swarm"})
+
 
 class CurrentRaidApiTests(unittest.TestCase):
     def setUp(self):
@@ -494,12 +512,16 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertLess(raid_page.text.index('id="boss-list"'), raid_page.text.index('id="raid-form"'))
         self.assertLess(raid_page.text.index('id="manual-dialog"'), raid_page.text.index('id="raid-form"'))
         self.assertLess(raid_page.text.index("/assets/raids.js"), raid_page.text.index("/assets/raid.js"))
-        # Defaults follow docs/growth-analysis.md: a mega evolved before, and the same party again 10 s later.
+        # Defaults (the user's choice, 2026-12-03): six without a mega, the same party again 10 s later;
+        # the cards can also show six with a mega or one or two strong ones going in and out.
         bar = raid_page.text[raid_page.text.index('id="raids-form"'):raid_page.text.index("</form>")]
-        self.assertIn('<option value="evolved" selected>', bar)
+        self.assertIn('<option value="off" selected>', bar)
+        for value in ("evolved", "loop"):
+            self.assertIn(f'<option value="{value}">', bar)
         self.assertIn('<option value="10" selected>', bar)
         manual = raid_page.text[raid_page.text.index('id="raid-form"'):]
-        self.assertIn('<option value="evolved" selected>', manual)
+        self.assertIn('<option value="off" selected>', manual)
+        self.assertIn('<option value="party" selected>', manual)
         self.assertIn('name="rejoin" checked', manual)
         events_page = self.client.get("/events")  # the calendar has its own page
         self.assertEqual(events_page.status_code, 200)

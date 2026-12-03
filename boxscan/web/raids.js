@@ -85,6 +85,7 @@ function detailParams(boss) {
   if (options.trainers && options.trainers !== "1") params.set("trainers", options.trainers);
   if (KIND === "raid") {  // always sent: the calculator's defaults (mega, rejoin) are not "off"
     params.set("mega", options.mega);
+    if (options.style) params.set("style", options.style);
     params.set("rejoin", options.rejoin_delay_s == null ? "off" : String(options.rejoin_delay_s));
   }
   return params;
@@ -130,46 +131,64 @@ function bossSchedule(boss) {
     : end ? `${event.type_name} · ${remaining(end, new Date())} · ${shortDate(end)} ${clock(end)}까지` : event.type_name;
 }
 
-const MEGA_TITLES = { off: "메가 없이", evolved: "메가진화해 본 개체 포함", all: "메가 되는 개체 모두 포함" };
+// The three ways to play a raid that the card can show (the 카드에 보일 파티 setting).
+const PARTY_CHOICES = ["off", "evolved", "loop"];
+const PARTY_TITLES = { off: "메가 없이 6마리", evolved: "메가 포함 6마리", all: "메가 되는 개체 모두 포함", loop: "강한 1~2마리 반복" };
+const PARTY_ALT = { off: "메가 없이", evolved: "메가 넣으면", all: "메가 넣으면", loop: "1~2마리 반복이면" };
 
 function optionOutcome(option, bossHp) {
   if (!option) return "";
   return option.clear_s ? `혼자 ${Math.round(option.clear_s)}초 처치` : `혼자 ${Math.round((option.damage / bossHp) * 100)}%`;
 }
 
-// The other way of playing it, on the card: "메가 넣으면 혼자 144초 처치" / "메가 없이 혼자 194초 처치".
-function megaAlternative(s) {
-  const options = s?.mega_comparison?.options;
-  if (!options) return null;
-  const mode = s.mega_comparison.mode;
-  if (mode === "off") {
-    const best = [options.evolved, options.all].find(o => o?.member);
-    if (!best || best.party.join() === options.off?.party.join()) return null;
-    return `메가 넣으면 ${optionOutcome(best, s.boss_hp)}`;
-  }
-  return options.off && options.off.party.join() !== options[mode]?.party.join() ? `메가 없이 ${optionOutcome(options.off, s.boss_hp)}` : null;
+// Each way of playing it as a short result ({ choice: brief }), and which one the card shows. A mega
+// party without a mega member is the plain party, so it is left out.
+function partyChoices(s) {
+  const megas = s?.mega_comparison?.options ?? {};
+  const shown = s?.style === "loop" ? "loop" : s?.mega_comparison?.mode ?? "off";
+  const options = { off: megas.off, evolved: megas.evolved?.member ? megas.evolved : null, loop: s?.loop_comparison };
+  if (shown === "all") options.all = megas.all;  // an older link that asked for every mega
+  return { options, shown };
 }
 
-// Every mega choice that gives a different party, each with its result and members (in order).
-function megaParties(s) {
-  const options = s?.mega_comparison?.options;
-  if (!options) return [];
-  const seen = new Set();
+// The other ways of playing it, on the card: "메가 넣으면 혼자 144초 처치", "1~2마리 반복이면 혼자 52%".
+function alternatives(s) {
+  if (!s) return [];
+  const { options, shown } = partyChoices(s);
+  const current = (s.party ?? []).map(m => m.name).join("|");
+  return PARTY_CHOICES.filter(choice => choice !== shown && options[choice] && options[choice].party.join("|") !== current)
+    .map(choice => `${PARTY_ALT[choice]} ${optionOutcome(options[choice], s.boss_hp)}`);
+}
+
+// "도망 평균 3번 · 기절 0번 · 10초 뒤 재입장": how often the loop goes out and comes back.
+function loopText(option) {
+  return `도망 평균 ${option.flees}번 · 기절 ${option.faints}번 · ${option.rejoin_delay_s}초 뒤 재입장`;
+}
+
+// Revives and potions the run would use, roughly: a fainted one needs both, one that fled a potion.
+function itemLine(faints, flees) {
+  const revives = Math.round(faints);
+  const potions = Math.round(faints + flees);
+  return element("p", { class: "muted" }, `회복 아이템 어림: 기력의조각 ${revives}개 · 상처약 ${potions}개 (추천 순위에는 안 씀)`);
+}
+
+// The parties side by side, each with its result and members (in order).
+function partyBlocks(s) {
+  const { options, shown } = partyChoices(s);
   const blocks = [];
-  for (const mode of ["off", "evolved", "all"]) {
-    const option = options[mode];
+  for (const choice of [...PARTY_CHOICES, "all"]) {
+    const option = options[choice];
     if (!option?.members) continue;
-    const signature = option.party.join("|");
-    if (seen.has(signature)) continue;
-    seen.add(signature);
-    blocks.push(element("div", { class: `mega-party${mode === s.mega_comparison.mode ? " chosen" : ""}` },
-      element("p", {}, element("strong", {}, MEGA_TITLES[mode]), ` · ${optionOutcome(option, s.boss_hp)}` +
+    blocks.push(element("div", { class: `mega-party${choice === shown ? " chosen" : ""}` },
+      element("p", {}, element("strong", {}, PARTY_TITLES[choice]), ` · ${optionOutcome(option, s.boss_hp)}` +
         (option.member ? ` · ${option.member}${option.code ? ` ${option.code}` : ""}${option.evolved === false ? " (아직 메가진화 안 함)" : ""}` : "") +
-        (mode === s.mega_comparison.mode ? " · 카드에 보이는 파티" : "")),
+        (choice === "loop" ? ` · ${loopText(option)}` : "") +
+        (choice === shown ? " · 카드에 보이는 파티" : "")),
       element("div", { class: "boss-party" }, ...option.members.map(memberChip))));
   }
-  return blocks.length > 1 ? [element("h3", {}, "메가진화 있을 때와 없을 때"),
-    element("p", { class: "muted" }, "메가는 한 파티에 하나만 넣습니다. 다른 개체를 메가진화하면 앞의 메가가 풀리기 때문입니다."),
+  return blocks.length > 1 ? [element("h3", {}, "파티 고르기"),
+    element("p", { class: "muted" }, "메가는 한 파티에 하나만 넣습니다(다른 개체를 메가진화하면 앞의 메가가 풀림). " +
+      "1~2마리 반복은 메가진화해 본 개체도 후보에 넣고, 마지막 개체가 한 번 더 맞으면 쓰러질 만큼 체력이 줄면 도망쳐 회복하고 다시 들어갑니다."),
     ...blocks] : [];
 }
 
@@ -196,7 +215,7 @@ function bossRow(group) {
   const ended = endedRotation(group);
   const schedule = ended ? null : bossSchedule(boss);
   const party = result?.summary?.party ?? [];
-  const alternative = megaAlternative(result?.summary);
+  const others = alternatives(result?.summary);
   const row = element("article", { class: `boss-row t-${typeCode(boss.types?.[0])}${ended ? " ended" : ""}`, id: `boss-row-${key(boss)}`, tabindex: "0",
     role: "button", "aria-haspopup": "dialog" },
     avatar({ dex: boss.pokemon_id, form: boss.form, temp: boss.temp, types: boss.types, name: boss.species ?? boss.label }, "lg"),
@@ -205,7 +224,7 @@ function bossRow(group) {
       element("span", { class: "boss-meta" }, [boss.tier_name, boss.kind === "max" && !boss.calendar_event ? "맥스배틀" : null, schedule]
         .filter(Boolean).join(" · "), ended ? element("span", { class: "warn-text" }, ` · ${endedText(ended)}`) : "")),
     element("span", { class: `boss-outcome ${kind}` }, text,
-      alternative ? element("span", { class: "boss-alt" }, alternative) : null),
+      ...others.map(text => element("span", { class: "boss-alt" }, text))),
     element("div", { class: "boss-party" }, ...party.map(memberChip)));
   row.addEventListener("click", () => openBoss(group));
   row.addEventListener("keydown", event => { if (event.key === "Enter") openBoss(group); });
@@ -288,9 +307,13 @@ function detailLines(boss, result) {
         ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치`)
       : element("p", {}, element("strong", {}, `${outcome(result, boss).text}`), ` · 예상 피해 ${range(s.damage)} / 보스 HP ${s.boss_hp.toLocaleString()}` +
         (s.defeated_scenarios ? ` · ${s.defeated_scenarios}/${s.scenarios}가지 기술 조합에서 처치` : "")),
-    s.rejoin_delay_s != null
+    s.style === "loop"
+      ? element("p", { class: "muted" }, `마지막 개체가 한 번 더 맞으면 쓰러질 만큼 체력이 줄면 도망 → 회복 → ${s.rejoin_delay_s}초 뒤 재입장` +
+        ` · 평균 도망 ${s.flees?.avg ?? 0}번 · 기절 ${s.faints?.avg ?? 0}번`)
+      : s.rejoin_delay_s != null
       ? element("p", { class: "muted" }, `6마리가 모두 기절하면 ${s.rejoin_delay_s}초 뒤 같은 파티로 재입장` +
         (s.rejoins?.avg ? ` · 평균 ${s.rejoins.avg}번 재입장` : " · 재입장 없이 끝남")) : null,
+    boss.kind === "raid" && s.faints ? itemLine(s.faints.avg, s.flees?.avg ?? 0) : null,
     element("h3", {}, "출전 순서"),
     element("ol", { class: "party-list" }, ...s.party.map(m => element("li", {},
       avatar({ dex: m.dex, form: m.form, temp: m.temp, shiny: m.shiny, name: m.name }, "xs"),
@@ -303,8 +326,8 @@ function detailLines(boss, result) {
         ? "다 맞으면서 하기 추천: 스페셜어택을 피하면 시간 안에 덜 깎습니다."
         : "다 맞으면서 하기 추천: 노림 공격을 피하면 시간 안에 덜 깎습니다.") : null,
   ];
-  if (s.mega_comparison?.options) {
-    const parties = megaParties(s);
+  if (s.mega_comparison?.options || s.loop_comparison) {
+    const parties = partyBlocks(s);
     lines.push(...(parties.length ? parties : megaLines(s.mega_comparison)));
   }
   if (s.shadow) {
@@ -402,11 +425,14 @@ function showResult(boss, result) {
 }
 
 function readOptions() {
-  // Raids: by default a mega that has been evolved before and, when all six faint, the same party again
-  // 10 s later (docs/growth-analysis.md). Max Battles have neither setting.
+  // Raids: by default six without a mega (the user's choice, 2026-12-03) and, when all six faint, the
+  // same party again 10 s later. "loop" is one or two strong ones (megas evolved before allowed) going in
+  // and out. Max Battles have neither setting.
   const rejoin = form.elements.rejoin?.value;
+  const party = form.elements.party?.value ?? "off";
   return { weather: form.elements.weather.value, trainers: form.elements.trainers.value.trim() || "1",
-           mega: form.elements.mega?.value ?? "off", rejoin_delay_s: rejoin ? Number(rejoin) : null };
+           mega: party === "loop" ? "evolved" : party, ...(party === "loop" ? { style: "loop" } : {}),
+           rejoin_delay_s: rejoin ? Number(rejoin) : null };
 }
 
 // Calculates the bosses of the tab on screen first, then the rest.

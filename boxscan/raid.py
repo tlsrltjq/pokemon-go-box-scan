@@ -46,12 +46,18 @@ from .forms import display_name
 from .reference import Reference
 from .species import TEMP_NAMES, evolved_kinds, mega_evolved
 
-ENGINE_VERSION = "raid-sim/4"
+ENGINE_VERSION = "raid-sim/5"
 PARTY_SIZE = 6
 CANDIDATE_LIMIT = 12  # best by each measure (damage per second, total damage)
 SHORTLIST_LIMIT = 18  # at most this many are combined (18 choose 6 = 18,564 parties)
 MEGA_CANDIDATE_LIMIT = 4
 FULL_SIM_PARTIES = 8
+# "1~2마리 반복": one or two strong Pokémon go in, the last one flees before it can faint, is healed and
+# rejoins. Fleeing is not possible in the last seconds of a raid (community reports, about 15 s).
+LOOP_SIZES = (1, 2)
+FLEE_LOCK_MS = 15_000
+LOOP_REJOIN_DEFAULT_S = 10
+PARTY_STYLES = ("party", "loop")
 BOSS_EXTRA_DELAY_MS = 500
 # Game master battleSettings values, used when the saved reference predates reading them.
 DODGE_REDUCTION_DEFAULT = 0.75
@@ -301,12 +307,14 @@ def dodge_settings(reference: Reference) -> tuple[float, int, bool]:
 
 def simulate(reference: Reference, party: list[tuple[Fighter, int]], foe: dict, boss_fast: Move,
              boss_charged: Move, time_limit_s: float, weather: str = "", rejoin_delay_s: float | None = None,
-             trainers: int = 1, dodge: bool = False) -> dict:
+             trainers: int = 1, dodge: bool = False, flee: bool = False) -> dict:
     """Run one battle. party = [(fighter, index of the charged attack to use)], in order.
 
     With trainers > 1 the others are assumed to deal as much as I do at the same moments, so the boss
     loses HP that many times faster; only my share is counted as my damage. With dodge, every boss
-    charged attack is dodged: only the dodged share lands and my next action waits the dodge time."""
+    charged attack is dodged: only the dodged share lands and my next action waits the dodge time.
+    With flee (and a rejoin delay), the last Pokémon still standing flees once one more boss attack could
+    knock it out, unless less than FLEE_LOCK_MS is left; the party is healed and rejoins after the delay."""
     weather_types = (reference.weather or {}).get(weather, []) if weather else []
     settings = reference.battle
     limit = int(time_limit_s * 1000)
@@ -336,7 +344,7 @@ def simulate(reference: Reference, party: list[tuple[Fighter, int]], foe: dict, 
     boss_hp, boss_energy, boss_charge_turn = foe["hp"], 0, False
     current, hp, energy, entered = 0, party[0][0].hp, 0, 0
     alive_hp = [f.hp for f, _ in party]
-    rejoins, generation = 0, 0
+    rejoins, flees, generation = 0, 0, 0
     events: list = []
     order = itertools.count()
 
@@ -406,6 +414,19 @@ def simulate(reference: Reference, party: list[tuple[Fighter, int]], foe: dict, 
                 dodge_wait += dodge_ms
             hp -= dealt
             energy = min(max_energy, energy + math.ceil(dealt * settings["energyDeltaPerHealthLost"]))
+            if hp > 0 and flee and rejoin_delay_s is not None and limit - time > FLEE_LOCK_MS:
+                table = (angry if enraged else normal)[2][current]
+                charged_hit = max(1, math.floor(table[1] * dodged_share)) if dodge else table[1]
+                last = all(alive_hp[i] <= 0 for i in range(current + 1, len(party)))
+                if last and hp <= max(table[0], charged_hit):
+                    stats[current]["time_ms"] += time - entered
+                    flees += 1
+                    generation += 1
+                    alive_hp = [f.hp for f, _ in party]
+                    start = time + int(rejoin_delay_s * 1000)
+                    current, hp, energy, entered, dodge_wait = 0, party[0][0].hp, 0, start, 0
+                    push(start, "attacker_move", generation)
+                    continue
             if hp <= 0:
                 stats[current]["time_ms"] += time - entered
                 stats[current]["faints"] += 1
@@ -429,7 +450,7 @@ def simulate(reference: Reference, party: list[tuple[Fighter, int]], foe: dict, 
         s["damage"] = round(s["damage"])
     total = sum(s["damage"] for s in stats)
     return {"damage": total, "defeated": defeated, "end_ms": min(end_time, limit),
-            "faints": sum(s["faints"] for s in stats), "rejoins": rejoins, "members": stats,
+            "faints": sum(s["faints"] for s in stats), "rejoins": rejoins + flees, "flees": flees, "members": stats,
             "enraged_ms": enraged_ms, "calmed_ms": calmed_ms}
 
 
@@ -488,7 +509,12 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
               rejoin_delay_s: float | None = None, boss_fast: str | None = None,
               boss_charged: str | None = None, mega: str = "off",
               shadow: dict | None = None, compare_shadow: bool = True, trainers: int = 1,
-              dodge: bool = True) -> dict:
+              dodge: bool = True, style: str = "party") -> dict:
+    """style "party": six Pokémon, and with a rejoin delay the same six again once all have fainted.
+    style "loop": one or two Pokémon; the last one flees before it can faint and they rejoin healed."""
+    if style not in PARTY_STYLES:
+        raise RaidError("파티 방식을 다시 선택하세요.")
+    loop = style == "loop"
     if mega != "off" and not reference.temp_boosts:
         raise RaidError("기준 데이터에 메가진화 보너스가 없습니다. `python -m boxscan reference rebuild`를 실행하세요.")
     if weather not in WEATHER_NAMES:
@@ -503,6 +529,8 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
         raise RaidError("함께하는 트레이너는 1~20명으로 입력하세요.")
     if rejoin_delay_s is not None and not 0 <= rejoin_delay_s <= 120:
         raise RaidError("재입장 지연은 0~120초 사이로 입력하세요.")
+    if loop and rejoin_delay_s is None:
+        rejoin_delay_s = LOOP_REJOIN_DEFAULT_S
     scenarios = _scenarios(foe, boss_fast, boss_charged)
 
     def candidate(fighter):
@@ -538,12 +566,13 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     if not candidates:
         return _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, [], [], excluded,
                        {"candidates": 0, "considered": 0, "combinations": 0, "approximate": False,
-                        "mega_candidates": 0}, mega=mega)
+                        "mega_candidates": 0}, mega=mega, style=style)
 
     candidates.sort(key=lambda c: c["dps"], reverse=True)
     megas.sort(key=lambda c: c["dps"], reverse=True)
     considered = _shortlist(candidates) + _shortlist(megas, MEGA_CANDIDATE_LIMIT, MEGA_CANDIDATE_LIMIT)
-    size = min(PARTY_SIZE, len({c["fighter"].key for c in considered}))
+    distinct = len({c["fighter"].key for c in considered})
+    sizes = [n for n in LOOP_SIZES if n <= distinct] if loop else [min(PARTY_SIZE, distinct)]
     swap = reference.battle["swapDurationMs"]
     rejoin_ms = None if rejoin_delay_s is None else int(rejoin_delay_s * 1000)
 
@@ -556,7 +585,7 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
 
     estimates = []
     target = foe["hp"] / trainers  # my share of the boss's HP
-    combos = [team for team in itertools.combinations(considered, size) if allowed(team)]
+    combos = [team for size in sizes for team in itertools.combinations(considered, size) if allowed(team)]
     for team in combos:
         team = ordered(team)
         score = rank([_estimate([c["solo"][s] for c in team], int(limit_s * 1000), swap, rejoin_ms, target)
@@ -565,19 +594,22 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     estimates.sort(key=lambda item: item[0], reverse=True)
 
     best = None
-    for _, team in estimates[:FULL_SIM_PARTIES]:
+    teams = [team for _, team in estimates[:FULL_SIM_PARTIES]]
+    if loop:  # with two, the first one faints and the second flees: try both orders
+        teams += [team[::-1] for team in teams if len(team) == 2]
+    for team in teams:
         runs = [simulate(reference, [(c["fighter"], c["choice"]) for c in team], foe, f, ch, limit_s, weather,
-                         rejoin_delay_s, trainers, dodge) for f, ch in scenarios]
+                         rejoin_delay_s, trainers, dodge, loop) for f, ch in scenarios]
         score = _run_rank(runs)
         if best is None or score > best[0]:
             best = (score, team, runs)
     _, team, runs = best
     search = {"candidates": len(candidates), "considered": len(considered), "combinations": len(combos),
-              "fully_simulated": min(FULL_SIM_PARTIES, len(estimates)), "mega_candidates": len(megas),
+              "fully_simulated": len(teams), "mega_candidates": len(megas),
               "approximate": len(candidates) > len(considered) - len([c for c in considered if c in megas])
               or len(megas) > MEGA_CANDIDATE_LIMIT}
     report = _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, runs, excluded, search,
-                     shortfall=len(candidates) < PARTY_SIZE, mega=mega, dodge=dodge)
+                     shortfall=not loop and len(candidates) < PARTY_SIZE, mega=mega, dodge=dodge, style=style)
     report["trainers"] = trainers
     if trainers > 1:
         report["assumptions"].insert(0, f"함께하는 트레이너 {trainers}명: 다른 트레이너도 나와 같은 피해를 같은 때 준다고 보고 "
@@ -592,7 +624,7 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
             other = {**settings, "calm_after_ms": 0 if settings.get("calm_after_ms") is None else None}
             other_foe = {**foe, "shadow": other}
             other_runs = [simulate(reference, [(c["fighter"], c["choice"]) for c in team], other_foe, f, ch, limit_s,
-                                   weather, rejoin_delay_s, trainers, dodge) for f, ch in scenarios]
+                                   weather, rejoin_delay_s, trainers, dodge, loop) for f, ch in scenarios]
             cleared = [r["end_ms"] / 1000 for r in other_runs if r["defeated"]]
             report["shadow"]["comparison"] = {
                 "calm_after_s": None if other["calm_after_ms"] is None else other["calm_after_ms"] / 1000,
@@ -607,20 +639,35 @@ MEGA_MODES = ("off", "evolved", "all")
 
 def recommend(reference: Reference, entries: list[dict], species: str, tier: str, *args,
               dodge: str | bool = "auto", mega: str = "off", include_mega: bool | None = None,
-              compare_mega: bool = True, **kwargs) -> dict:
+              compare_mega: bool = True, style: str = "party", compare_loop: bool = True, **kwargs) -> dict:
     """The solo raid recommendation with the dodge choice, and how mega evolution would change it.
 
     mega: "off" (no mega), "evolved" (one individual that has mega evolved before may join as its mega)
     or "all" (any individual that can). include_mega=True is the older name for "all". With
-    compare_mega the other modes are calculated too and reported in mega_comparison."""
+    compare_mega the other modes are calculated too and reported in mega_comparison.
+    style: "party" (six) or "loop" (one or two going in and out, see _recommend). With compare_loop a
+    party recommendation also reports the loop in loop_comparison (megas that have evolved before allowed)."""
     if include_mega and mega == "off":
         mega = "all"
     if mega not in MEGA_MODES:
         raise RaidError("메가진화 방식을 다시 선택하세요.")
-    report = _recommend_dodge(reference, entries, species, tier, *args, dodge=dodge, mega=mega, **kwargs)
+    if style not in PARTY_STYLES:
+        raise RaidError("파티 방식을 다시 선택하세요.")
+    report = _recommend_dodge(reference, entries, species, tier, *args, dodge=dodge, mega=mega, style=style, **kwargs)
     report["mega_mode"] = mega
-    if compare_mega and report["result"] and reference.temp_boosts:
-        report["mega_comparison"] = _mega_comparison(reference, entries, species, tier, args, kwargs, mega, report)
+    if not report["result"]:
+        return report
+    if compare_mega and reference.temp_boosts:
+        report["mega_comparison"] = _mega_comparison(reference, entries, species, tier, args, kwargs, mega,
+                                                     report if style == "party" else None, report["dodge"])
+    if style == "loop":
+        report["loop_comparison"] = _brief(report)
+    elif compare_loop:
+        loop_mega = "evolved" if reference.temp_boosts else "off"
+        loop = _recommend(reference, entries, species, tier, *args,
+                          **{**kwargs, "mega": loop_mega, "dodge": report["dodge"], "compare_shadow": False,
+                             "style": "loop"})
+        report["loop_comparison"] = _brief(loop)
     return report
 
 
@@ -638,23 +685,45 @@ def _mega_pool(reference: Reference, entries: list[dict]) -> list[dict]:
     return pool
 
 
-def _mega_comparison(reference, entries, species, tier, args, kwargs, mode, chosen) -> dict:
+def _brief(report: dict | None) -> dict | None:
+    """One recommendation in a few fields: its result, its mega member and the party in order."""
+    if report is None or not report["result"]:
+        return None
+    r, member = report["result"], _mega_member(report)
+    info = (member or {}).get("mega") or {}
+    return {"member": member["name"] if member else None, "code": (member or {}).get("code"),
+            "evolved": info.get("evolved"),
+            "level": info.get("level"), "plus_move": info.get("plus_move"),
+            "plus_confirmed": info.get("plus_confirmed"), "damage": r["damage"]["avg"],
+            "clear_s": (r.get("clear_s") or {}).get("avg"), "defeated_scenarios": r["defeated_scenarios"],
+            "style": report.get("style", "party"), "rejoin_delay_s": report.get("rejoin_delay_s"),
+            "faints": r["faints"]["avg"], "flees": (r.get("flees") or {}).get("avg", 0),
+            "rejoins": r["rejoins"]["avg"],
+            "party": [m["name"] for m in report["party"]],
+            # Enough of each member to show the party itself (with and without a mega side by side).
+            "members": [{"order": m.get("order"), "name": m["name"], "code": m.get("code"), "dex": m.get("dex"),
+                         "form": m.get("form"), "shiny": m.get("shiny"), "temp": (m.get("mega") or {}).get("kind")}
+                        for m in report["party"]]}
+
+
+def _mega_comparison(reference, entries, species, tier, args, kwargs, mode, chosen, dodge) -> dict:
     """The recommendation in every mega mode, with the same dodge choice. Runs that cannot differ are
     reused: when the best party with any mega uses one that has mega evolved before (or none), it is
-    also the best with mega-evolved individuals only, and with no mega member it is the plain party."""
+    also the best with mega-evolved individuals only, and with no mega member it is the plain party.
+    chosen is the six-Pokémon report already calculated in mode, or None (a loop was asked for)."""
     pool = _mega_pool(reference, entries)
     def kinds(entry):
         return list((reference.temp_stats or {}).get(reference.korean_names.get((entry.get("species") or "").strip()), {}))
     counts = {"all": len(pool), "evolved": sum(1 for entry in pool if evolved_kinds(entry, kinds(entry)))}
-    outcomes = {mode: chosen}
+    outcomes = {} if chosen is None else {mode: chosen}
 
     def run(mega):
         return _recommend(reference, entries, species, tier, *args,
-                          **{**kwargs, "mega": mega, "dodge": chosen["dodge"], "compare_shadow": False})
+                          **{**kwargs, "mega": mega, "dodge": dodge, "compare_shadow": False, "style": "party"})
 
     if counts["all"]:
         if "all" not in outcomes:
-            same = mode == "evolved" and counts["all"] == counts["evolved"]
+            same = mode == "evolved" and counts["all"] == counts["evolved"] and "evolved" in outcomes
             outcomes["all"] = outcomes["evolved"] if same else run("all")
         member = _mega_member(outcomes["all"])
         if "evolved" not in outcomes:
@@ -662,26 +731,10 @@ def _mega_comparison(reference, entries, species, tier, args, kwargs, mode, chos
                                    else run("evolved") if counts["evolved"] else None)
         if "off" not in outcomes:
             outcomes["off"] = outcomes["all"] if member is None else run("off")
-    else:
-        outcomes.setdefault("off", chosen)
+    elif "off" not in outcomes:  # no mega in the box: every mode gives the same party
+        outcomes["off"] = chosen if chosen is not None else run("off")
 
-    def brief(report):
-        if report is None or not report["result"]:
-            return None
-        r, member = report["result"], _mega_member(report)
-        info = (member or {}).get("mega") or {}
-        return {"member": member["name"] if member else None, "code": (member or {}).get("code"),
-                "evolved": info.get("evolved"),
-                "level": info.get("level"), "plus_move": info.get("plus_move"),
-                "plus_confirmed": info.get("plus_confirmed"), "damage": r["damage"]["avg"],
-                "clear_s": (r.get("clear_s") or {}).get("avg"), "defeated_scenarios": r["defeated_scenarios"],
-                "party": [m["name"] for m in report["party"]],
-                # Enough of each member to show the party itself (with and without a mega side by side).
-                "members": [{"order": m.get("order"), "name": m["name"], "code": m.get("code"), "dex": m.get("dex"),
-                             "form": m.get("form"), "shiny": m.get("shiny"), "temp": (m.get("mega") or {}).get("kind")}
-                            for m in report["party"]]}
-
-    return {"mode": mode, "candidates": counts, "options": {m: brief(outcomes.get(m)) for m in MEGA_MODES}}
+    return {"mode": mode, "candidates": counts, "options": {m: _brief(outcomes.get(m)) for m in MEGA_MODES}}
 
 
 def _recommend_dodge(reference: Reference, entries: list[dict], species: str, tier: str, *args,
@@ -771,7 +824,7 @@ def compare_weather(reference: Reference, entries: list[dict], species: str, tie
     rows = []
     for weather, name in WEATHER_NAMES.items():
         result = recommend(reference, entries, species, tier,
-                           **{**options, "weather": weather, "compare_mega": False, "compare_shadow": False})
+                           **{**options, "weather": weather, "compare_mega": False, "compare_loop": False, "compare_shadow": False})
         if result["result"]:
             r = result["result"]
             rows.append({"weather": weather, "name": name, "damage": r["damage"], "clear_s": r["clear_s"],
@@ -831,7 +884,7 @@ def _charged_note(fighter: Fighter, options: list[dict]) -> str | None:
 
 
 def _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, runs, excluded, search,
-            shortfall=False, mega="off", dodge=True) -> dict:
+            shortfall=False, mega="off", dodge=True, style="party") -> dict:
     shadow = foe.get("shadow")
     shadow_notes = [] if not shadow else [
         f"그림자 레이드: 보스 HP가 {shadow['enrage_at'] * 100:.0f}% 남으면 격앙해 공격 ×{shadow['attack']:g}, 방어 ×{shadow['defense']:g}가 됩니다. "
@@ -870,6 +923,7 @@ def _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, r
             "battle_s": _summary([r["end_ms"] / 1000 for r in runs]),
             "faints": _summary([r["faints"] for r in runs]),
             "rejoins": _summary([r["rejoins"] for r in runs]),
+            "flees": _summary([r.get("flees", 0) for r in runs]),
             "dps": _summary([r["damage"] / max(r["end_ms"] / 1000, 1) for r in runs]),
         }
     return {
@@ -879,7 +933,7 @@ def _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, r
         | {"types": [TYPE_NAMES.get(t, t) for t in foe["types"]],
            "attack": round(foe["attack"], 1), "defense": round(foe["defense"], 1), "moves": _boss_moves(foe)},
         "weather": weather, "weather_name": WEATHER_NAMES[weather],
-        "time_limit_s": limit_s, "rejoin_delay_s": rejoin_delay_s, "dodge": dodge,
+        "time_limit_s": limit_s, "rejoin_delay_s": rejoin_delay_s, "dodge": dodge, "style": style,
         "scenarios": [{"fast": f.name, "charged": c.name} for f, c in scenarios],
         "by_scenario": [{"fast": f.name, "charged": c.name, "damage": r["damage"], "defeated": r["defeated"],
                          "battle_s": r["end_ms"] / 1000} for (f, c), r in zip(scenarios, runs)],
@@ -893,8 +947,9 @@ def _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, r
             "스페셜어택은 에너지가 모이면 바로 씁니다. 두 스페셜어택 중 한 가지만 계속 씁니다.",
             "보스는 기술 사이에 평균 2초를 쉬고, 스페셜어택은 쓸 수 있을 때 약 절반만 씁니다(번갈아 사용으로 근사).",
             "보스 기술을 정하지 않으면 가능한 조합을 모두 계산해 같은 비중으로 평균합니다. 실제 확률이 아닙니다.",
-            ("재입장 없음: 6마리가 모두 기절하면 내 피해는 거기서 끝납니다." if rejoin_delay_s is None
-             else f"재입장: 모두 기절하면 {rejoin_delay_s:g}초 뒤 같은 파티로 다시 들어갑니다(사용자가 정한 값)."),
+            *(_loop_notes(rejoin_delay_s) if style == "loop" else [
+                "재입장 없음: 6마리가 모두 기절하면 내 피해는 거기서 끝납니다." if rejoin_delay_s is None
+                else f"재입장: 모두 기절하면 {rejoin_delay_s:g}초 뒤 같은 파티로 다시 들어갑니다(사용자가 정한 값)."]),
             "날씨 보너스는 내 기술과 보스 기술 모두에 같은 규칙(해당 타입 ×1.2)으로 적용합니다.",
             "박스에 그림자로 표시한 개체는 공격 ×1.2, 방어 ×0.833(게임 전투 설정 값)을 적용합니다. 표시하지 않은 개체는 일반 개체로 계산합니다.",
             *shadow_notes,
@@ -903,6 +958,16 @@ def _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, r
             f"보스 HP·CP 배율은 {RULESET['version']} 표를 쓰고, 제한 시간 기본값은 앱이 정한 시나리오 값입니다.",
         ],
     }
+
+
+def _loop_notes(rejoin_delay_s):
+    return [
+        "1~2마리 반복: 강한 포켓몬 1~2마리만 넣습니다. 두 마리면 앞의 개체는 기절할 때까지 싸우고, 마지막 개체는 보스 공격 "
+        f"한 번에 쓰러질 수 있을 만큼 체력이 줄면 도망칩니다. 회복하고 {rejoin_delay_s:g}초 뒤 체력 가득으로 다시 들어갑니다"
+        "(나가서 다시 싸우기까지 걸리는 시간, 사용자가 정한 값).",
+        f"남은 시간이 {FLEE_LOCK_MS // 1000}초 이하면 도망치지 못한다는 커뮤니티 제보에 따라 그때는 끝까지 싸웁니다.",
+        "회복 아이템(기력의조각·상처약) 수는 기절·도망 횟수로 어림하며 추천 순위에는 쓰지 않습니다.",
+    ]
 
 
 _MEGA_MODE_NOTES = {

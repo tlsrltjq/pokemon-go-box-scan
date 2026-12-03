@@ -40,7 +40,7 @@ SOURCES = {
 USER_AGENT = "boxscan-raid-bosses/0.1"
 KEEP_VERSIONS = 20
 KEEP_CACHE = 300
-SUMMARY_VERSION = 5  # bump when summary() gains fields or names change (3: 테오키스 (어택폼), 4: mega parties, 5: rejoins), so saved results are computed again
+SUMMARY_VERSION = 6  # bump when summary() gains fields or names change (3: 테오키스 (어택폼), 4: mega parties, 5: rejoins, 6: 1~2마리 반복), so saved results are computed again
 CATCH_LEVEL = 20.0  # raid and max battle catch CP is shown at level 20
 
 # Source level -> (raid tier in raid.RULESET, shadow raid)
@@ -624,6 +624,11 @@ def _options(kind: str, raw: dict) -> dict:
         if isinstance(rejoin, bool) or not isinstance(rejoin, (int, float)) or not 0 <= rejoin <= 120:
             raise raid.RaidError("재입장 지연은 0~120초 사이로 입력하세요.")
         options["rejoin_delay_s"] = rejoin
+    style = raw.get("style") or "party"
+    if style not in raid.PARTY_STYLES:
+        raise raid.RaidError("파티 방식을 다시 선택하세요.")
+    if style != "party":  # only when asked, like the rejoin delay
+        options["style"] = style
     return options
 
 
@@ -660,7 +665,7 @@ def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: d
         report = raid.recommend(reference, entries, boss["species"], boss["tier"], form=boss["form"],
                                 temp=boss["temp"], weather=options["weather"], mega=options["mega"],
                                 shadow={} if boss["shadow"] else None, trainers=options["trainers"],
-                                rejoin_delay_s=options.get("rejoin_delay_s"))
+                                rejoin_delay_s=options.get("rejoin_delay_s"), style=options.get("style", "party"))
     else:
         report = max_battle.recommend(reference, entries, boss["species"], boss["tier"], form=boss["form"],
                                       weather=options["weather"], trainers=options["trainers"])
@@ -712,9 +717,13 @@ def summary(kind: str, report: dict) -> dict:
         "dodge_comparison": report.get("dodge_comparison"),
         "rejoin_delay_s": report.get("rejoin_delay_s"),
         "rejoins": result.get("rejoins") if result else None,
+        "flees": result.get("flees") if result else None,
+        "faints": result.get("faints") if result else None,
+        "style": report.get("style"),
     }
     if kind == "raid":
         out["mega_comparison"] = report.get("mega_comparison")
+        out["loop_comparison"] = report.get("loop_comparison")
         shadow = report.get("shadow")
         out["shadow"] = None if not shadow else {k: shadow.get(k) for k in (
             "enrage_at", "attack", "defense", "enraged_s", "enraged_runs", "runs", "comparison")}

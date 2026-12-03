@@ -92,6 +92,30 @@ function outcomeText(o) {
   return o.clear_s ? `평균 ${o.clear_s.avg}초에 처치` : `피해 ${Math.round(o.damage.avg).toLocaleString()} (처치 못 함)`;
 }
 
+// A short result (a brief from mega_comparison or loop_comparison): "평균 52초에 처치" / "피해 6,979 (처치 못 함)".
+function briefText(o) {
+  return o.clear_s ? `평균 ${o.clear_s}초에 처치` : `피해 ${Math.round(o.damage).toLocaleString()} (처치 못 함)`;
+}
+
+// The other way to play it: one or two strong ones going in and out, or six.
+function styleLines(result) {
+  const r = result.result;
+  const items = `회복 아이템 어림: 기력의조각 ${Math.round(r.faints.avg)}개 · 상처약 ${Math.round(r.faints.avg + (r.flees?.avg ?? 0))}개 (추천 순위에는 안 씀)`;
+  if (result.style === "loop") {
+    const options = result.mega_comparison?.options ?? {};
+    const six = [["메가 없이", options.off], ["메가 포함", options.evolved?.member ? options.evolved : null]]
+      .filter(([, o]) => o).map(([name, o]) => `${name} ${briefText(o)}`);
+    return [element("p", { class: "mega-note" }, `강한 1~2마리 반복: 마지막 개체가 한 번 더 맞으면 쓰러질 만큼 체력이 줄면 도망쳐 회복하고 ` +
+        `${result.rejoin_delay_s}초 뒤 다시 들어갑니다. 남은 시간 15초 이하에는 도망치지 않습니다.`),
+      six.length ? element("p", { class: "muted" }, `6마리 파티면: ${six.join(" · ")}`) : null,
+      element("p", { class: "muted" }, items)];
+  }
+  const loop = result.loop_comparison;
+  return [loop ? element("p", { class: "muted" }, `강한 1~2마리 반복(${loop.party.join(" → ")}, 도망쳐 회복하고 ${loop.rejoin_delay_s}초 뒤 재입장)이면 ` +
+      `${briefText(loop)} · 도망 평균 ${loop.flees}번`) : null,
+    element("p", { class: "muted" }, items)];
+}
+
 function dodgeLine(result) {
   const comparison = result.dodge_comparison;
   if (!comparison) return element("p", { class: "muted" }, `회피: ${DODGE_NAMES[result.dodge ? "dodge" : "tank"]}.`);
@@ -133,11 +157,14 @@ function showResult(result) {
           element("span", {}, `보스 기술 ${result.scenarios.length}가지 조합 중 ${r.defeated_scenarios}가지에서 처치`))),
         element("div", {}, element("dt", {}, "예상 누적 피해"), element("dd", {}, element("strong", {}, range(r.damage)),
           element("span", {}, `보스 HP의 ${Math.round((r.damage.avg / r.boss_hp) * 100)}%`))),
-        element("div", {}, element("dt", {}, "기절 · 재입장"), element("dd", {}, element("strong", {}, `${range(r.faints)} · ${range(r.rejoins)}`)))),
+        result.style === "loop"
+          ? element("div", {}, element("dt", {}, "도망 · 기절"), element("dd", {}, element("strong", {}, `${range(r.flees)} · ${range(r.faints)}`)))
+          : element("div", {}, element("dt", {}, "기절 · 재입장"), element("dd", {}, element("strong", {}, `${range(r.faints)} · ${range(r.rejoins)}`)))),
       element("p", { class: "muted" }, `보스 기술 조합 평균(괄호는 가장 낮은~높은 결과). 유효 전투 시간 ${range(r.battle_s, "초", 1)} · 평균 DPS ${r.dps.avg}.`),
       bossMovesLine(boss.moves),
       dodgeLine(result),
-      ...megaLines(result.mega_comparison),
+      ...(result.style === "loop" ? [] : megaLines(result.mega_comparison)),
+      ...styleLines(result),
       shadowLine(result.shadow),
       result.shortfall ? element("p", { class: "warn-text" }, result.shortfall) : null,
     ].filter(Boolean));
@@ -196,6 +223,7 @@ form.addEventListener("submit", async event => {
         dodge: form.elements.dodge.value,
         compare_weather: form.elements.compare_weather.checked,
         mega: form.elements.mega.value,
+        style: form.elements.style.value,
         trainers: form.elements.trainers.value,
         shadow: form.elements.shadow.checked ? {
           enrage_at: Number(form.elements.enrage_at.value) / 100,
@@ -226,8 +254,9 @@ async function prefill(params = new URLSearchParams(location.search)) {
   }
   if (params.get("weather")) form.elements.weather.value = params.get("weather");
   if (params.get("trainers")) form.elements.trainers.value = params.get("trainers");
-  // Defaults follow docs/growth-analysis.md: a mega that has been evolved before, and rejoin after 10 s.
-  form.elements.mega.value = MEGA_MODE_NAMES[params.get("mega")] ? params.get("mega") : "evolved";
+  // Defaults: no mega (the user's choice, 2026-12-03), six Pokémon, and rejoin after 10 s.
+  form.elements.mega.value = MEGA_MODE_NAMES[params.get("mega")] ? params.get("mega") : "off";
+  form.elements.style.value = params.get("style") === "loop" ? "loop" : "party";
   const rejoin = params.get("rejoin");
   form.elements.rejoin.checked = rejoin !== "off";
   if (rejoin && rejoin !== "off") form.elements.rejoin_delay_s.value = rejoin;
