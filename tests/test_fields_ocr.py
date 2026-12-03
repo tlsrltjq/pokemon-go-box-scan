@@ -428,6 +428,20 @@ class SpecialStateParserTests(unittest.TestCase):
         dynamax = parse_frame(boxed(("CP1000", 120, 10, 60, 20), ("다이맥스", 150, 225, 50, 12)), 332)
         self.assertEqual(dynamax["max_state"], "dynamax")
 
+    def test_max_moves_alone_make_it_dynamax(self):
+        # 2026-12-03: 무한다이노 and the crowned 자시안·자마젠타 look like their usual selves, so the label
+        # is missed; the 맥스기술 panel is only shown for 다이맥스 / 거다이맥스 Pokémon.
+        moves = [{"slot": 1, "name": "다이맥스포", "level": 1, "locked": False},
+                 {"slot": 2, "name": "다이월", "level": None, "locked": True}]
+        (group,) = group_frames([{"frame": 1, "seconds": 0, "duration": 1, "cp": 1874, "max_moves": moves}])
+        self.assertEqual(group["max_state"], {"value": "dynamax", "votes": 0, "from_max_moves": True})
+        gmax = [{"slot": 1, "name": "거다이감쇠", "level": 1, "locked": False}]
+        (group,) = group_frames([{"frame": 1, "seconds": 0, "duration": 1, "cp": 1714, "max_moves": gmax,
+                                  "max_state": "dynamax"}])
+        self.assertEqual(group["max_state"]["value"], "gigantamax")  # a G-Max move outranks a misread label
+        (group,) = group_frames([{"frame": 1, "seconds": 0, "duration": 1, "cp": 700}])
+        self.assertEqual(group["max_state"], {"value": None, "votes": 0})  # no label, no panel: unknown
+
     def test_max_at_the_top_level_reads_as_level_3(self):
         # 2026-11-30 QuickTime capture (720 px): 거수참 shows MAX! instead of 레벨 3.
         lines = boxed(("맥스기술", 310, 520, 100, 30),

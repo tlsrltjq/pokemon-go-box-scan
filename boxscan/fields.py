@@ -547,9 +547,17 @@ def _seen(group: list[dict], key: str) -> dict:
 
 
 def _max_state(group: list[dict]) -> dict:
+    """다이맥스 / 거다이맥스 from the screen label, or from the 맥스기술 panel, which the game shows only
+    for those: crowned 자시안·자마젠타 and 무한다이노 look like their usual selves and the label is easy
+    to miss (2026-12-03). A G-Max move (거다이…) makes it 거다이맥스."""
     states = [frame["max_state"] for frame in group if frame.get("max_state")]
-    value = "gigantamax" if "gigantamax" in states else "dynamax" if states else None
-    return {"value": value, "votes": len(states)}
+    moves = _max_moves(group)
+    gmax_move = any((move["name"] or "").startswith("거다이") for move in moves)
+    value = "gigantamax" if "gigantamax" in states or gmax_move else "dynamax" if states or moves else None
+    found = {"value": value, "votes": len(states)}
+    if value and not states:
+        found["from_max_moves"] = True
+    return found
 
 
 def _max_slot(move: dict) -> int:
