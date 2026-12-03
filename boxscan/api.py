@@ -282,9 +282,16 @@ def create_app(
         if listing is None:
             return {"version": None, "raids": [], "max_battles": [], "failed": 0, "errors": {}}
         result = raid_bosses.mapped(data, listing)
+        try:
+            saved = events.current(store.root)
+        except (OSError, ValueError, KeyError):
+            saved = None
+        # The raids on now in this computer's local time: the source list lags a rotation in Korea, so
+        # the saved event calendar drops bosses that ended and adds the new ones. Never downloads.
+        raid_bosses.with_calendar(result, saved, data)
         # Max battles the source does not list (its list can be empty) come from the event calendar.
         try:
-            calendar = events.view(events.current(store.root), data)
+            calendar = events.view(saved, data) if saved is not None else None
         except (OSError, ValueError, KeyError):
             calendar = None
         result["max_battles"] += raid_bosses.calendar_max(data, calendar, result["max_battles"],
@@ -292,12 +299,8 @@ def create_app(
         return result
 
     def with_calendar_check(listing: dict, data) -> dict:
-        """The saved list compared with the saved calendar; never downloads."""
-        try:
-            calendar = events.current(store.root)
-        except (OSError, ValueError, KeyError):
-            calendar = None
-        listing["calendar_check"] = raid_bosses.calendar_check(listing, calendar, data)
+        """The list with its comparison against the saved calendar (made in raid_listing); never downloads."""
+        listing.setdefault("calendar_check", None)
         return listing
 
     @app.get("/api/raids/current")

@@ -204,6 +204,7 @@ def pokemon(name: str, reference: Reference | None, english: dict[str, int] | No
             temp = f"MEGA_{words[-1]}"
             words = words[:-1]
     region = REGIONAL.get(words[0]) if words else None
+    form = REGION_FORMS.get(words[0]) if region else None
     words = words[1:] if region else words
     key = re.sub(r"[^a-z]", "", " ".join(words).lower())
     pokemon_id = english.get(key)
@@ -211,7 +212,8 @@ def pokemon(name: str, reference: Reference | None, english: dict[str, int] | No
     if pokemon_id is not None and reference is not None:
         korean = next((k for k, v in reference.korean_names.items() if v == pokemon_id), None)
     if korean is None:
-        return {"name": name, "species": None, "dex": None, "temp": temp, "shadow": shadow, "mapped": False}
+        return {"name": name, "species": None, "dex": None, "temp": temp, "shadow": shadow, "form": form,
+                "mapped": False}
     label = korean
     if temp == "PRIMAL":
         label = f"원시{korean}"
@@ -220,7 +222,7 @@ def pokemon(name: str, reference: Reference | None, english: dict[str, int] | No
     if region:
         label = f"{label} ({region})"
     return {"name": ("그림자 " if shadow else "") + label, "species": korean, "dex": pokemon_id, "temp": temp,
-            "shadow": shadow, "mapped": True}
+            "shadow": shadow, "form": form, "mapped": True}
 
 
 PREFIXES = {"Mega", "Primal", "Shadow", *REGIONAL}

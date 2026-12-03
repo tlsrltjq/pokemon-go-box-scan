@@ -290,6 +290,13 @@ def map_boss(reference: Reference, entry: dict, kind: str = "raid") -> dict:
     }
 
 
+def _order(boss: dict) -> tuple:
+    """Raid tabs order: regular bosses before shadow ones, highest tier first, then the list's order."""
+    tier = boss.get("tier")
+    return (boss.get("shadow", False), TIER_ORDER.index(tier) if tier in TIER_ORDER else len(TIER_ORDER),
+            boss["index"])
+
+
 def _form_code(name: str, form: str | None) -> str:
     form = str(form or "Normal")
     form = form.removeprefix(f"{name}_") if form.startswith(f"{name}_") else form
@@ -307,17 +314,12 @@ def mapped(reference: Reference, listing: dict) -> dict:
     for index, boss in enumerate(max_list):
         boss["index"] = index
 
-    def order(boss):
-        tier = boss.get("tier")
-        return (boss.get("shadow", False), TIER_ORDER.index(tier) if tier in TIER_ORDER else len(TIER_ORDER),
-                boss["index"])
-
     manifest = listing["manifest"]
     return {
         "version": manifest["version"], "source": manifest["source"], "source_home": manifest.get("source_home"),
         "fetched_at": manifest["fetched_at"], "urls": {k: v["url"] for k, v in manifest["files"].items()},
         "errors": manifest.get("errors") or {},
-        "raids": sorted(raids, key=order),
+        "raids": sorted(raids, key=_order),
         "max_battles": sorted(max_list, key=lambda b: (-list(MAX_LEVELS.values()).index(b["tier"])
                                                      if b.get("tier") in MAX_LEVELS.values() else 1, b["index"])),
         "failed": sum(1 for b in raids + max_list if b["status"] != "ok"),
@@ -490,7 +492,9 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
                 names.append(boss["name"])
             if key not in listed and all(m["name"] != boss["name"] for m in missing):
                 missing.append({"name": boss["name"], "dex": boss["dex"], "temp": boss["temp"], "event": event["name"],
-                                "start": _minutes(event["start"]), "end": _minutes(event["end"])})
+                                "start": _minutes(event["start"]), "end": _minutes(event["end"]),
+                                "species": boss["species"], "shadow": boss["shadow"], "form": boss.get("form"),
+                                "link": event.get("link")})
         if event["start"] is not None and event["start"] > fetched:
             started.append({"name": event["name"], "bosses": names or [b["name"] for b in bosses],
                             "start": _minutes(event["start"]), "end": _minutes(event["end"])})
@@ -518,6 +522,74 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
         "live_rotations": sum(1 for e in rotations if live(e)),
         "started_after_fetch": started, "missing": missing, "not_in_calendar": extra, "unmapped": unmapped,
     }
+
+
+MEGA_LEGENDARY_DEX = {150, 380, 381, 384, 719}  # 뮤츠, 라티아스, 라티오스, 레쿠쟈, 디안시: mega legendary raids
+
+
+def _calendar_tier(event_name: str, pokemon_id: int, temp: str | None, shadow: bool) -> str:
+    """The raid tier of a calendar rotation's boss: the rotation name says the kind ("in 5-star Raid
+    Battles", "in Mega Raids", "in Shadow Raids"); shadow rotations are 5-star."""
+    if temp:
+        return "mega_legendary" if temp == "PRIMAL" or pokemon_id in MEGA_LEGENDARY_DEX else "mega"
+    star = re.search(r"\b([135])-star\b", event_name)
+    return star[1] if star and not shadow else "5"
+
+
+def _calendar_raid(reference: Reference, missing: dict, index: int) -> dict | None:
+    """A boss that a raid rotation on now names but the source list lacks, in the list's own shape."""
+    pokemon_id, species, temp, shadow = missing["dex"], missing["species"], missing["temp"], bool(missing["shadow"])
+    if not pokemon_id or not species or (temp and shadow):
+        return None
+    if temp and temp not in (reference.temp_stats or {}).get(pokemon_id, {}):
+        return None
+    form = missing.get("form") if missing.get("form") and _known_form(reference, pokemon_id, missing["form"]) else None
+    tier = _calendar_tier(missing["event"], pokemon_id, temp, shadow)
+    form_name = display_name(pokemon_id, form)
+    name = (raid.temp_name(species, temp) if temp else species) + (f" ({form_name})" if form_name else "")
+    return {
+        "kind": "raid", "status": "ok", "reason": None, "index": index,
+        "source": {"level": "calendar", "id": species, "form": form, "cp_range": None, "name_en": missing["event"]},
+        "notes": [f"이벤트 달력의 '{missing['event']}' 일정에서 가져온 보스입니다. 출처 목록은 아직 바뀌지 않았습니다."],
+        "label": ("그림자 " if shadow else "") + name,
+        "species": species, "pokemon_id": pokemon_id, "form": form, "form_name": form_name,
+        "temp": temp, "temp_name": TEMP_NAMES.get(temp) if temp else None, "variant": None,
+        "tier": tier, "tier_name": raid.RULESET["tiers"][tier]["name"], "shadow": shadow,
+        "types": [raid.TYPE_NAMES.get(t, t) for t in raid._types(reference, pokemon_id, form, temp)],
+        "calendar_event": {"name": missing["event"], "type_name": events.TYPE_NAMES["raid-battles"],
+                           "start": missing["start"], "end": missing["end"], "status": "live", "link": missing.get("link")},
+    }
+
+
+def with_calendar(listing: dict, calendar: dict | None, reference: Reference | None,
+                  now: datetime | None = None, tz: tzinfo | None = None) -> dict:
+    """The source list (mapped()) made to match the raids on now in this computer's local time, which is
+    the time zone the calendar's local times are meant in (Seoul for the user).
+
+    The source (pokemon-go-api, from LeekDuck) follows the Americas and its scheduled builds can be a
+    day apart, so after a rotation in Korea it still lists the bosses that ended and lacks the new ones
+    (2026-12-02: 테오키스·메가메타그로스 instead of 레지드래고·메가야도란 until evening). The event calendar
+    has each rotation's local start and end, so:
+    - bosses of 5-star, mega and shadow rotations that ended are left out (ended_raids keeps them);
+    - bosses of rotations on now that the list lacks are added (calendar_added), from CALENDAR_INDEX.
+    1- and 3-star bosses still come only from the source: the calendar does not list them.
+    The comparison stays in calendar_check (taken before these changes)."""
+    check = calendar_check(listing, calendar, reference, now, tz)
+    listing["calendar_check"] = check
+    listing["ended_raids"], listing["calendar_added"] = [], []
+    if not check or reference is None:
+        return listing
+    ended = {b["label"]: b["ended"] for b in check["not_in_calendar"] if b["ended"]}
+    listing["ended_raids"] = [{"label": b["label"], "ended": ended[b["label"]]}
+                              for b in listing["raids"] if b["label"] in ended]
+    added = []
+    for missing in check["missing"]:
+        boss = _calendar_raid(reference, missing, CALENDAR_INDEX + len(added))
+        if boss is not None:
+            added.append(boss)
+    listing["calendar_added"] = [b["label"] for b in added]
+    listing["raids"] = sorted([b for b in listing["raids"] if b["label"] not in ended] + added, key=_order)
+    return listing
 
 
 # ---------------------------------------------------------------- recommendations with a cache

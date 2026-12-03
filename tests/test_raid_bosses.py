@@ -209,6 +209,49 @@ class CalendarCheckTests(unittest.TestCase):
         self.assertEqual(ended, {"불꽃몬": "2026-11-29T17:00", "메가물몬": "2026-11-29T17:00"})
         self.assertFalse([b for b in gap["not_in_calendar"] if not b["ended"]])  # no kind on now: nothing else
 
+    def test_with_calendar_follows_the_rotations_on_now(self):
+        """2026-12-02 in Seoul: the source still listed 테오키스 and 메가메타그로스 (ended 12-01 22:00) and
+        lacked 레지드래고 and 메가야도란 (from 12-02 06:00); the calendar's local times put it right."""
+        listing = raid_bosses.with_calendar(self.listing, calendar([
+            rotation("five", "Flame in 5-star Raid Battles", ["Flame"], "2026-11-22T06:00:00.000", "2026-11-29T17:00:00.000"),
+            rotation("mega", "Mega Wave in Mega Raids", ["Mega Wave"], "2026-11-22T06:00:00.000", "2026-11-29T17:00:00.000"),
+            rotation("new5", "Wave in 5-star Raid Battles", ["Wave"], "2026-11-29T06:00:00.000", "2026-12-05T22:00:00.000"),
+            # no mega stats for 풀몬 in the game data: not added, still named in the comparison
+            rotation("newmega", "Mega Mr. Leaf in Mega Raids", ["Mega Mr. Leaf"], "2026-11-29T06:00:00.000", "2026-12-05T22:00:00.000"),
+            rotation("shadow", "Shadow Wave in Shadow Raids", ["Wave"], "2026-11-29T06:00:00.000", "2026-12-05T22:00:00.000"),
+            rotation("later", "Mr. Leaf in 5-star Raid Battles", ["Mr. Leaf"], "2026-12-06T06:00:00.000", "2026-12-12T22:00:00.000"),
+        ]), self.data, now=self.now, tz=KST)
+        labels = [b["label"] for b in listing["raids"] if b["status"] == "ok"]
+        self.assertNotIn("불꽃몬", labels)  # ended rotations are left out
+        self.assertNotIn("메가물몬", labels)
+        self.assertEqual({b["label"] for b in listing["ended_raids"]}, {"불꽃몬", "메가물몬"})
+        self.assertEqual(listing["calendar_added"], ["그림자 물몬", "물몬"])
+        added = {b["label"]: b for b in listing["raids"] if b["source"]["level"] == "calendar"}
+        self.assertEqual([(b["tier"], b["shadow"], b["types"]) for b in added.values()],
+                         [("5", False, ["물"]), ("5", True, ["물"])])
+        self.assertTrue(all(b["index"] >= raid_bosses.CALENDAR_INDEX for b in added.values()))
+        self.assertEqual(added["물몬"]["calendar_event"]["end"], "2026-12-05T22:00")
+        self.assertIn("Wave in 5-star Raid Battles", added["물몬"]["notes"][0])
+        # 1- and 3-star bosses stay from the source; tabs order: regular first, highest tier first
+        self.assertIn("불꽃몬 (알로라의 모습)", labels)
+        self.assertEqual(listing["raids"], sorted(listing["raids"], key=raid_bosses._order))
+        self.assertIn("메가풀몬", [m["name"] for m in listing["calendar_check"]["missing"]])
+
+    def test_calendar_tiers(self):
+        self.assertEqual(raid_bosses._calendar_tier("Mega Slowbro in Mega Raids", 80, "MEGA", False), "mega")
+        self.assertEqual(raid_bosses._calendar_tier("Mega Rayquaza in Mega Raids", 384, "MEGA", False), "mega_legendary")
+        self.assertEqual(raid_bosses._calendar_tier("Primal Kyogre in Primal Raids", 382, "PRIMAL", False), "mega_legendary")
+        self.assertEqual(raid_bosses._calendar_tier("Shadow Dialga in Shadow Raids", 483, None, True), "5")
+        self.assertEqual(raid_bosses._calendar_tier("Regidrago in 5-star Raid Battles", 895, None, False), "5")
+        self.assertEqual(raid_bosses._calendar_tier("Pyukumuku in 3-star Raid Battles", 771, None, False), "3")
+
+    def test_with_calendar_without_a_calendar_keeps_the_list(self):
+        before = [b["label"] for b in self.listing["raids"]]
+        listing = raid_bosses.with_calendar(self.listing, None, self.data, now=self.now, tz=KST)
+        self.assertEqual([b["label"] for b in listing["raids"]], before)
+        self.assertIsNone(listing["calendar_check"])
+        self.assertEqual((listing["ended_raids"], listing["calendar_added"]), ([], []))
+
     def test_nothing_to_compare(self):
         self.assertIsNone(raid_bosses.calendar_check(self.listing, None, self.data, now=self.now, tz=KST))
         self.assertIsNone(raid_bosses.calendar_check({"version": None, "raids": []}, calendar([]), self.data))
@@ -403,8 +446,10 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn("Mega Wave in Mega Raids", [e["name"] for e in calendar["events"]])
         self.assertEqual(listing["failed"], 4)
         ordered = [(b["tier"], b["shadow"]) for b in listing["raids"] if b["status"] == "ok"]
-        self.assertEqual(ordered, [("5", False), ("mega", False), ("3", False), ("1", False), ("3", True)])
-        self.assertEqual(len(listing["raids"]), 9)  # failures are listed too
+        # the calendar's Mega Wave rotation ended 2026-12-01 22:00, so the list leaves 메가물몬 out
+        self.assertEqual(ordered, [("5", False), ("3", False), ("1", False), ("3", True)])
+        self.assertEqual([b["label"] for b in listing["ended_raids"]], ["메가물몬"])
+        self.assertEqual(len(listing["raids"]), 8)  # failures are listed too
         self.assertEqual(len(listing["max_battles"]), 2)
         self.assertEqual(self.client.get("/api/raids/current").json()["version"], listing["version"])
         self.assertEqual(listing["calendar_check"]["calendar_version"], calendar["version"])
