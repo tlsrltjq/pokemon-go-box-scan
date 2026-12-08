@@ -2,7 +2,7 @@
 
 - 문서 ID: `pokemon-go-box-scan-windows-scan`
 - 작성일: 2026-11-30 (Asia/Seoul)
-- 상태: **5장 1·2단계 구현, 4단계(Windows 업로드 판독 흐름) 합성 영상으로 확인, 3단계(실제 프레임 비교) 남음.** 2026-11-30 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md) 1·3장을 "영상 처리와 OCR은 사용자 컴퓨터(Mac 또는 Windows) 안에서만"으로 개정했다. 8장의 나머지 결정은 남아 있다.
+- 상태: **5장 1·2·4단계 구현, 3단계는 실제 녹화 2개를 저장한 값과 비교하는 데까지(2026-12-08), 같은 프레임을 Mac(Vision)으로 읽은 비교는 남음.** 2026-11-30 프로젝트 규칙(CLAUDE.md·AGENTS.md)과 [기획서 v1.2](spec-v1.2.md) 1·3장을 "영상 처리와 OCR은 사용자 컴퓨터(Mac 또는 Windows) 안에서만"으로 개정했다. 8장의 나머지 결정은 남아 있다.
 - 관련: [mobile-architecture.md](mobile-architecture.md) 4.3(OCR을 하나로 할지), [box-transfer.md](box-transfer.md)(휴대폰 박스를 웹에서 보기)
 
 ## 1. 질문과 결론
@@ -127,7 +127,8 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
    - 2026-11-30 확인(이 Windows PC, FFmpeg 9.0.2 essentials를 `winget`으로 설치): 합성 영상(332×720, 4초, x264)을 업로드 API로 올려 워커가 프레임 4장 추출 → Windows OCR 판독 → `analysis.json`(`recognizer.ocr`가 `windows-media-ocr-ko/…`) → 스캔 화면 표시까지 됨. 판독 후보는 0개: 영상으로 다시 압축한 프레임에서 `CP2795`를 `GP2795`로 읽어 CP를 못 찾음(이름·HP·기술 두 개는 맞게 읽음). 실제 화면에서도 `CP`를 다른 글자로 읽는지 3단계에서 본다.
    - FFmpeg를 넣은 Windows 단위 테스트: 272개 중 265개 통과, 7개 건너뜀(Mac 전용). 영상 추출·HEVC MOV·업로드 흐름 테스트가 Windows에서 처음 실행됨.
    - 화면 문구: 실시간 캡처는 Mac에서만 된다고 알리고(`live.unavailable()`, `/api/live`의 `unavailable`), Windows에서는 스캔 화면이 `녹화 영상 올리기` 탭을 연다. "Mac에서 reference update" 같은 문구는 "이 컴퓨터에서"로 바꿈. README에 Windows 실행 절차 추가.
-   - 남음: 판독 카드 저장·자동 저장을 Windows에서 실제 후보로 확인(합성 후보가 나오지 않아 못 함), 기준 데이터를 받은 상태의 추천 계산.
+   - 2026-12-03·12-07: 실제 화면 기록 두 개의 판독 후보를 Windows 판독 카드에서 프레임과 대조해 승인 저장함(aphids 박스에 9마리, 16마리). 기준 데이터를 받은 상태의 레이드·맥스배틀 추천도 이 PC에서 계산함.
+   - 남음: 자동 저장을 켠 채 실제 후보로 확인(이 PC에서는 꺼 둔 채 사용, `accuracy`의 규칙 시뮬레이션만 함).
 5. (나중에) **Windows 실시간 캡처**(6장).
 
 ## 6. Windows 실시간 캡처 (뒤로 미룸)
@@ -155,8 +156,8 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
 
 ## 9. 확인하지 않은 것
 
-- Windows OCR의 실제 포켓몬 GO 화면 판독 정확도와 줄 나눔, 332×720 프레임에서의 작은 글자 인식.
-- 실제 프레임 600장 처리 속도(합성 60장은 6.8초).
-- Windows의 FFmpeg 빌드로 iPhone HEVC 녹화를 읽는지.
+- 같은 실제 프레임을 Mac(Vision)과 Windows OCR로 읽은 결과의 차이. 저장한 값과의 비교는 5장 3단계에 기록했다(2026-12-08, 녹화 2개 25마리).
+- 10분 녹화(1초 프레임 600장)의 처리 시간. 2026-12-08 녹화 2개(1초 프레임 231장, 720×1560)는 빈 기술 보조 판독까지 265초였다. Windows의 FFmpeg로 iPhone HEVC 화면 기록(884×1916)을 읽는 것은 2026-12-03에 확인했다.
+- iPhone이 아닌 기기·다른 해상도 녹화의 판독.
 - 서버가 켜진 채 실제 백업을 복원할 때 Windows 파일 잠금에 걸리는지(테스트의 잠금 오류는 테스트 쪽 원인으로 확인).
 - `Windows.Graphics.Capture`, scrcpy, 서드파티 AirPlay 수신 앱의 동작.
