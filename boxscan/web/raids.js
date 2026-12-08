@@ -489,7 +489,8 @@ refreshButton.addEventListener("click", async () => {
     await load("api/raids/current/refresh", { method: "POST" });
     await loadCalendar();
     renderList();
-    if (listing.events_error) status.textContent = listing.events_error;
+    const problems = [listing.events_error, listing.releases_error].filter(Boolean);
+    if (problems.length) status.textContent = problems.join(" ");
   } catch (error) {
     status.textContent = error.message;
   } finally {

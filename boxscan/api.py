@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, releases, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
 from . import species as species_names
 from .species import TEMP_NAMES
@@ -238,8 +238,19 @@ def create_app(
         for boss in bosses:
             if boss.get("species"):
                 extra.append((boss["species"], boss.get("form"), "gigantamax" if boss.get("tier") == "gmax" else "dynamax"))
-        lists = rankings.with_box(rankings.compute(data, rankings.known_dynamax(data, extra)), box_of().list())
-        return {"kinds": rankings.KINDS, "limit": rankings.LIMIT, "level": rankings.LEVEL,
+        try:
+            saved = releases.current(store.root)
+        except (OSError, ValueError, KeyError):
+            saved = None
+        out = releases.released(saved)
+        known = rankings.known_dynamax(data, extra, out)
+        lists = rankings.with_box(rankings.compute(data, known, out["mega"] if out else None), box_of().list())
+        source = None
+        if saved:
+            manifest = saved["manifest"]
+            source = {"credit": manifest["credit"], "fetched_at": manifest["fetched_at"],
+                      "counts": {kind: len(rows) for kind, rows in out.items()}}
+        return {"kinds": rankings.KINDS, "limit": rankings.LIMIT, "level": rankings.LEVEL, "releases": source,
                 "types": [{"code": t, "name": raid.TYPE_NAMES.get(t, t)} for t in rankings.TYPES], "lists": lists}
 
     @app.get("/raids")
@@ -383,8 +394,14 @@ def create_app(
             events_error = None
         except (OSError, ValueError) as error:
             events_error = f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {error}"
+        try:  # the released Dynamax, Gigantamax and Mega forms (rankings); a failure keeps the previous list
+            releases.update(store.root, fetch=raid_fetch)
+            releases_error = None
+        except (OSError, ValueError) as error:
+            releases_error = f"다이맥스·메가 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}"
         listing = raid_listing(data)  # after the calendar, whose Max Battles join the list
         listing["events_error"] = events_error
+        listing["releases_error"] = releases_error
         return with_calendar_check(listing, data)
 
     def sprite_targets() -> tuple[list[str], object]:

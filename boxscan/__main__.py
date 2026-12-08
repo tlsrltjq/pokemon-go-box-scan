@@ -199,6 +199,13 @@ def main() -> None:
                       f" · 맥스배틀 등급 {calendar['page_tiers']}개")
             except (OSError, ValueError) as error:
                 print(f"  갱신하지 못했습니다. 기존 달력을 유지합니다: {error}")
+            from . import releases
+            print(f"다이맥스·거다이맥스·메가 출시 목록을 내려받습니다 ({releases.CREDIT}):")
+            try:
+                found = releases.update(args.data_dir)
+                print("  " + " · ".join(f"{kind} {count}줄" for kind, count in found["counts"].items()))
+            except (OSError, ValueError) as error:
+                print(f"  갱신하지 못했습니다. 기존 목록을 유지합니다: {error}")
         listing = raid_bosses.current(args.data_dir)
         if listing is None:
             raise SystemExit("저장된 보스 목록이 없습니다. `raids update`를 실행하세요.")

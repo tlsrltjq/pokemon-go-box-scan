@@ -67,6 +67,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!rank.data.kinds[rank.kind]) rank.kind = "raid";
     if (!rank.data.types.some(t => t.code === rank.type)) rank.type = "ELECTRIC";
     status.textContent = "";
+    const source = rank.data.releases;
+    document.getElementById("rank-source").textContent = source
+      ? `출시 목록: ${source.credit} · ${new Date(source.fetched_at).toLocaleString("ko-KR")} 받음 · 다이맥스 ${source.counts.dynamax} · 거다이맥스 ${source.counts.gigantamax} · 메가 ${source.counts.mega}`
+      : "출시 목록을 아직 받지 않았습니다. 레이드 추천에서 갱신을 누르면 다이맥스·메가 출시 목록도 받습니다.";
     rankRender();
   } catch (error) {
     status.textContent = error.message;

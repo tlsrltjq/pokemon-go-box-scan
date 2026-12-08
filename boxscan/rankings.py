@@ -96,7 +96,8 @@ def _dps(reference, fast, charged, attack, types, target, boost) -> float:
     return max(cycle, only_fast)
 
 
-def raid_attackers(reference: Reference) -> dict[str, list[dict]]:
+def raid_attackers(reference: Reference, megas: set | None = None) -> dict[str, list[dict]]:
+    """megas: the released (pokemon id, temp) pairs; None lists every mega form in the game data."""
     cpm = reference.cpm[LEVEL]
     boosts = reference.temp_boosts or {}
     shadow_attack = reference.battle.get("shadowPokemonAttackBonusMultiplier", 1.2)
@@ -116,6 +117,8 @@ def raid_attackers(reference: Reference) -> dict[str, list[dict]]:
             variants.append((None, True, stats, types, None))
         if form == "Normal":
             for temp, temp_stats in ((reference.temp_stats or {}).get(pokemon_id) or {}).items():
+                if megas is not None and (pokemon_id, temp) not in megas:
+                    continue
                 temp_types = raid._types(reference, pokemon_id, None, temp)
                 boosted = (boosts.get("types") or {}).get(str(pokemon_id)) or temp_types
                 variants.append((temp, False, temp_stats, temp_types,
@@ -147,12 +150,21 @@ def raid_attackers(reference: Reference) -> dict[str, list[dict]]:
     return found
 
 
-def known_dynamax(reference: Reference, extra: list[tuple[str, str | None, str]] = ()) -> dict[tuple[int, str], set]:
-    """{(pokemon_id, form): {"dynamax", "gigantamax"}} known to exist: G-Max moves in the game data, plus
-    (species, form, state) seen in boxes or current Max Battle lists."""
+def known_dynamax(reference: Reference, extra: list[tuple[str, str | None, str]] = (),
+                  released: dict | None = None) -> dict[tuple[int, str], set]:
+    """{(pokemon_id, form): {"dynamax", "gigantamax"}} known to exist: the released lists
+    (releases.released: {"dynamax": {(dex, form)}, "gigantamax": ...}, form "*" = every form) or, without
+    them, G-Max moves in the game data; plus (species, form, state) seen in boxes or current Max Battle lists."""
     known: dict[tuple[int, str], set] = {}
+    for state, kind in (("dynamax", "dynamax"), ("gigantamax", "gigantamax")):
+        for dex, form in (released or {}).get(kind, ()):
+            forms = [s.form or "Normal" for s in reference.stats.get(dex, [])] if form == "*" else [form]
+            for each in forms:
+                known.setdefault((dex, each), set()).add(state)
     moves = reference.max_moves or {}
-    for key, move_id in (reference.species_max_moves or {}).items():
+    # The game data has G-Max moves for Gigantamax forms not out yet (이올브, 다태우지네 on 2026-12-08):
+    # with a release list, only the list says which are out.
+    for key, move_id in ({} if released else reference.species_max_moves or {}).items():
         if (moves.get(move_id) or {}).get("kind") == "gmax":
             pokemon_id, form = key.split("|")
             known.setdefault((int(pokemon_id), "Normal" if form == "*" else form), set()).add("gigantamax")
@@ -211,14 +223,15 @@ def max_lists(reference: Reference, known: dict[tuple[int, str], set]) -> tuple[
     return attackers, tanks
 
 
-def compute(reference: Reference, known: dict[tuple[int, str], set]) -> dict:
-    """All three lists, sorted and cut to LIMIT, cached per game data and known Dynamax set."""
-    key = (reference.version, tuple(sorted((k, tuple(sorted(v))) for k, v in known.items())))
+def compute(reference: Reference, known: dict[tuple[int, str], set], megas: set | None = None) -> dict:
+    """All three lists, sorted and cut to LIMIT, cached per game data, known Dynamax set and released megas."""
+    key = (reference.version, tuple(sorted((k, tuple(sorted(v))) for k, v in known.items())),
+           None if megas is None else tuple(sorted(megas)))
     with _cache_lock:
         if key in _cache:
             return _cache[key]
     attackers, tanks = max_lists(reference, known)
-    lists = {"raid": raid_attackers(reference), "max": attackers, "tank": tanks}
+    lists = {"raid": raid_attackers(reference, megas), "max": attackers, "tank": tanks}
     result = {kind: {t: _top(items) for t, items in by_type.items()} for kind, by_type in lists.items()}
     with _cache_lock:
         _cache.clear()
