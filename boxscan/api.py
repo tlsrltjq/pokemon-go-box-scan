@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, backup, boxlist, cleanup, events, evolution, export, live, profiles, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
 from . import species as species_names
 from .species import TEMP_NAMES
@@ -49,7 +49,7 @@ WEB = Path(__file__).with_name("web")
 # Pages use relative links, so a tab opened on one profile stays on it.
 CURRENT_PROFILE: contextvars.ContextVar[str] = contextvars.ContextVar("boxscan_profile", default=profiles.DEFAULT)
 PROFILE_PATH = re.compile(r"^/p/([^/]+)(/.*)?$")
-PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids"}
+PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids", "/rankings"}
 
 
 class ProfilePath:
@@ -217,6 +217,30 @@ def create_app(
     @app.get("/events")
     def events_page():
         return FileResponse(WEB / "events.html")
+
+    @app.get("/rankings")
+    def rankings_page():
+        return FileResponse(WEB / "rankings.html")
+
+    @app.get("/api/rankings")
+    def rankings_current():
+        """Type rankings (raid attackers, Max attackers, Max tanks), each line with this profile's box.
+        Dynamax species are those known from every profile's box, G-Max moves and the current Max list."""
+        data = load_reference()
+        extra = []
+        for pid in [p["id"] for p in profiles.listing(store.root)] or [profiles.DEFAULT]:
+            extra += [(e.get("species"), e.get("form"), e.get("max_state")) for e in box_of(pid).list()
+                      if e.get("max_state")]
+        try:
+            bosses = raid_listing(data)["max_battles"]
+        except HTTPException:
+            bosses = []
+        for boss in bosses:
+            if boss.get("species"):
+                extra.append((boss["species"], boss.get("form"), "gigantamax" if boss.get("tier") == "gmax" else "dynamax"))
+        lists = rankings.with_box(rankings.compute(data, rankings.known_dynamax(data, extra)), box_of().list())
+        return {"kinds": rankings.KINDS, "limit": rankings.LIMIT, "level": rankings.LEVEL,
+                "types": [{"code": t, "name": raid.TYPE_NAMES.get(t, t)} for t in rankings.TYPES], "lists": lists}
 
     @app.get("/raids")
     def raids_page():

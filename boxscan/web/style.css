@@ -839,3 +839,18 @@ button.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, 
 
 .tier-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
 .tier-picker > span:first-child { font-weight: 600; }
+
+/* Rankings page. */
+.rank-types { display: flex; flex-wrap: wrap; gap: .35rem; margin: .25rem 0 1rem; }
+.rank-types button { min-height: 2rem; padding: .2rem .7rem; border: 2px solid transparent; opacity: .55; }
+.rank-types button[aria-pressed="true"] { opacity: 1; border-color: var(--text); }
+.rank-list { list-style: none; padding: 0; margin: 0; }
+.rank-row { display: grid; grid-template-columns: 2rem auto 1fr; gap: .75rem; align-items: center; padding: .6rem .25rem; border-bottom: 1px solid var(--line); }
+.rank-row.owned { background: var(--surface-2); border-left: 3px solid var(--accent); }
+.rank-no { font-weight: 700; text-align: right; color: var(--muted); }
+.rank-name { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.rank-score { display: flex; gap: .6rem; align-items: center; font-size: .85rem; }
+.rank-track { flex: 1; max-width: 18rem; height: .45rem; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.rank-bar { display: block; height: 100%; background: var(--accent); }
+.rank-owned { display: inline-block; margin-top: .2rem; font-size: .85rem; font-weight: 600; color: var(--accent); }
+.rank-help { margin-top: 1.5rem; }

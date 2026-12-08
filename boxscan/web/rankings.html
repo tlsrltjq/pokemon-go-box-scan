@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>순위 · 포켓몬 GO 박스 스캔</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/common.js" defer></script>
+  <script src="/assets/rankings.js" defer></script>
+</head>
+<body>
+  <div class="appbar"><div class="appbar-inner"><a class="brand" href="./">포켓몬 GO 박스 스캔</a>
+    <nav aria-label="주요 화면"><a href="./">스캔</a><a href="box">내 박스</a><a href="raid">레이드 추천</a><a href="max">맥스배틀 추천</a><a href="events">이벤트</a><a href="rankings" aria-current="page">순위</a></nav>
+  </div></div>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>타입별 순위</h1>
+        <p>모두에게 같은 조건(레벨 40, 개체값 15/15/15, 일반 보스)으로 계산한 종 순위입니다. 내 박스에 있는 포켓몬은 관리 번호와 레벨을 함께 표시합니다. 실제 파티는 <a href="raid">레이드 추천</a>과 <a href="max">맥스배틀 추천</a>이 내 박스로 계산합니다.</p>
+      </div>
+    </header>
+    <div class="tabs" role="tablist" id="kind-tabs"></div>
+    <div class="rank-types" id="type-picker" role="group" aria-label="타입"></div>
+    <p id="status" role="status">순위를 계산하는 중입니다.</p>
+    <p class="muted" id="rank-note"></p>
+    <ol class="rank-list" id="rank-list"></ol>
+    <details class="rank-help">
+      <summary>계산 방법</summary>
+      <ul>
+        <li>레이드 어태커: 그 타입 기술에 약점인 보스(방어 180)를 상대로 한 ER = (DPS³ × TDO)^¼. 기술 조합 중 가장 높은 것을 씁니다. 그림자(공격 ×1.2, 방어 ×0.83)와 메가(자기 타입 ×1.3, 다른 타입 ×1.1)는 따로 줄을 둡니다. * 표시는 전설의 기술머신(엘리트)으로만 배우는 기술입니다.</li>
+        <li>맥스배틀 어태커: 맥스 기술 1레벨(다이맥스 250, 거다이맥스 350) 한 번의 피해. 다이맥스의 맥스 기술 타입은 노말 기술 타입을 따르고, 거다이맥스는 자기 거다이맥스 기술입니다.</li>
+        <li>맥스배틀 탱커: 그 타입 공격을 받을 때 HP × 방어 ÷ 상성 배율 ÷ 100. 클수록 오래 버팁니다.</li>
+        <li>게임 데이터에는 어떤 종이 다이맥스로 나왔는지가 없어, 맥스배틀 순위에는 거다이맥스 기술이 있는 종, 박스에 다이맥스·거다이맥스로 저장된 종, 지금 맥스배틀 목록의 종만 들어갑니다.</li>
+        <li>회피, 실제 보스 기술, 받은 피해로 얻는 에너지는 넣지 않았습니다. 수치는 다른 사이트와 다를 수 있고 순서는 비슷합니다.</li>
+      </ul>
+    </details>
+  </main>
+</body>
+</html>
