@@ -191,9 +191,11 @@ def _align(individuals: list[dict], index: int, frames: list[int]) -> int | None
     return best if best is not None and overlap[best] else None
 
 
-def measure(data_dir: Path, scan_ids: list[str] | None = None) -> dict:
+def measure(data_dir: Path, scan_ids: list[str] | None = None, box_dir: Path | None = None) -> dict:
+    """`box_dir` is the profile's folder holding the box (the data folder when there is no profile);
+    scan results always come from the data folder."""
     root = data_dir.resolve()
-    database = root / DATABASE
+    database = (box_dir or root).resolve() / DATABASE
     if not database.is_file():
         raise FileNotFoundError(f"박스 데이터베이스가 없습니다: {database}")
     with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as db:

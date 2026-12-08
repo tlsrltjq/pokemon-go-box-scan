@@ -5,8 +5,8 @@ auto-save setting and backups in data/profiles/<id>/. Game data, the raid and ev
 images and the scan queue are shared; each scan records the profile it belongs to.
 
 There is no built-in profile (2026-12-03: the 기본 profile, the data folder itself, was removed).
-The data folder's own box is still what the command line and requests without /p/<id>/ use; pages
-never show it. A box left there by an older version is moved into a profile named 기본 when the
+The data folder's own box is still what requests without /p/<id>/ use, and what the command line
+uses while there is no profile (for_command_line); pages never show it. A box left there by an older version is moved into a profile named 기본 when the
 server starts (adopt_root).
 """
 import json
@@ -63,6 +63,28 @@ def listing(root: Path) -> list[dict]:
 
 def get(root: Path, profile_id: str) -> dict | None:
     return next((p for p in _read(root) if p["id"] == profile_id), None)
+
+
+def for_command_line(root: Path, value: str | None) -> dict | None:
+    """The profile a command-line box command (backup, export, accuracy) works on: the one named by
+    `value` (its name or ID), or the only one when the user has added just one. None means the data
+    folder's own box, used only while there is no profile (a fresh or restored-into data folder).
+    Several profiles and no `value` is a question for the user, not a guess."""
+    profiles = _read(root)
+    if value is not None:
+        chosen = next((p for p in profiles if value in (p["id"], p["name"])), None)
+        if chosen is None:
+            raise ProfileError(f"'{value}' 프로필이 없습니다. {_choices(profiles)}")
+        return chosen
+    if len(profiles) > 1:
+        raise ProfileError(f"프로필이 여러 개입니다. --profile로 고르세요. {_choices(profiles)}")
+    return profiles[0] if profiles else None
+
+
+def _choices(profiles: list[dict]) -> str:
+    if not profiles:
+        return "아직 만든 프로필이 없습니다."
+    return "있는 프로필: " + ", ".join(f"{p['name']}({p['id']})" for p in profiles)
 
 
 def first(root: Path) -> str | None:

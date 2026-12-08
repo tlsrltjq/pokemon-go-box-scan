@@ -97,7 +97,7 @@ Swift 파일을 옮겨도 내용 해시가 같으면 `recognizer_version`과 `.t
    - 2026-11-30 구현: `boxscan/platforms/windows/`(엔진 `windows-media-ocr-ko`, 도우미 `windows_ocr.ps1`). 언어 `ko`, 3배 확대, 줄 상자는 단어 상자를 합친 것, confidence는 null. 한국어 OCR이 없으면 설치 위치(설정 > 시간 및 언어 > 언어 및 지역 > 한국어 > 광학 문자 인식)를 알려 준다. 도우미는 이 프로세스에만 `-ExecutionPolicy Bypass`를 주어 컴퓨터의 정책은 바꾸지 않는다. 합성 이미지는 저장소에 넣지 않고 테스트가 그때 그린다(System.Drawing).
    - 확인(이 Windows PC, 합성 프레임): 7줄(CP2795, 망나뇽, HP 165 / 165, 드래곤테일·15, 역린·150) 모두 맞고 상자가 원래 프레임 좌표. 기존 `fields.parse_frame`이 CP 2795와 기술 두 개(위력 15·150)를 뽑음(HP는 이 합성 배치에서 못 뽑음, 실제 화면 배치와 다름). 같은 프레임 60장을 6.8초(장당 약 0.1초, PowerShell 시작 포함)에 읽음. Windows 단위 테스트 271개 통과(15개 건너뜀).
 3. **실제 프레임 비교**(사용자 데이터, 로컬에서만):
-   - Mac에서 `python -m boxscan backup create --with-scans --with-videos`로 스캔이 든 백업을 만든다. 프레임·`analysis.json`(Vision OCR 원문 포함)·원본 영상과 저장된 박스가 들어 있다.
+   - Mac에서 `python -m boxscan backup create --with-scans --with-videos`로 스캔이 든 백업을 만든다(프로필이 여럿이면 `--profile <이름>`; 2026-12-08 전에는 명령줄 백업이 프로필 박스를 담지 못했다). 프레임·`analysis.json`(Vision OCR 원문 포함)·원본 영상과 저장된 박스가 들어 있다.
    - 사용자가 직접 그 파일을 Windows로 옮겨, 별도 데이터 폴더(`--data-dir`)에 `backup restore`로 푼다. 트레이너 이름·장소가 든 개인 데이터이므로 클라우드 공유 링크 등에 올리지 않는다.
    - Windows에서 같은 스캔을 `analyze`로 다시 판독한 뒤 `accuracy`로 저장된 값과 비교한다. Mac(Vision)의 같은 수치와 나란히 기록한다(개체 수, 종·CP·HP·IV·기술 일치율, 확인 필요 후보 수).
    - 차이가 크면 4.2의 보정을 Windows 모듈에 넣고 다시 잰다. 공통 규칙을 고쳐야 하면 Mac 결과가 나빠지지 않는지 함께 확인한다.

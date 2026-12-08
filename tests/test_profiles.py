@@ -1,12 +1,17 @@
 """Profiles: one user's game accounts, each with its own box (docs/profiles.md). Synthetic data only."""
+import contextlib
+import io
 import json
+import sys
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fastapi.testclient import TestClient
 
+from boxscan import __main__ as cli
 from boxscan import autosave, backup, profiles
 from boxscan.api import create_app
 from boxscan.box import BoxStore
@@ -16,6 +21,25 @@ from test_accuracy import IV, candidate
 
 VALUES = {"species": "하나몬", "cp": 500, "max_hp": 80,
           "iv": {"attack": 15, "defense": 14, "stamina": 13}}
+
+
+def analysed_scan(root: Path, profile_id: str) -> str:
+    """A finished scan of one synthetic 하나몬 that belongs to `profile_id`."""
+    store = JobStore(root)
+    scan_id = "33333333-3333-4333-8333-333333333333"
+    store.create(scan_id, "합성.mp4", profile=profile_id)
+    store.claim()
+    store.finish(scan_id)
+    store.set_analysis(scan_id, "done")
+    individual = candidate([1], "하나몬", 500, 80)
+    individual.update(start_seconds=0, end_seconds=2)
+    individual["appraisals"] = [{"iv": IV, "stable_seconds": 1, "start_seconds": 0}]
+    (root / scan_id).mkdir()
+    (root / scan_id / "analysis.json").write_text(json.dumps({
+        "individuals": [individual], "frames": [], "unassigned_appraisals": [],
+        "recognizer": {"ocr": "fake"}, "created_at": "2026-01-01T00:00:00+00:00"}, ensure_ascii=False),
+        encoding="utf-8")
+    return scan_id
 
 
 class RegistryTests(unittest.TestCase):
@@ -166,20 +190,7 @@ class ProfileApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/scans").json()["scans"], [])
 
     def scan(self, profile_id):
-        scan_id = "33333333-3333-4333-8333-333333333333"
-        self.store.create(scan_id, "합성.mp4", profile=profile_id)
-        self.store.claim()
-        self.store.finish(scan_id)
-        self.store.set_analysis(scan_id, "done")
-        individual = candidate([1], "하나몬", 500, 80)
-        individual.update(start_seconds=0, end_seconds=2)
-        individual["appraisals"] = [{"iv": IV, "stable_seconds": 1, "start_seconds": 0}]
-        (self.root / scan_id).mkdir()
-        (self.root / scan_id / "analysis.json").write_text(json.dumps({
-            "individuals": [individual], "frames": [], "unassigned_appraisals": [],
-            "recognizer": {"ocr": "fake"}, "created_at": "2026-01-01T00:00:00+00:00"}, ensure_ascii=False),
-            encoding="utf-8")
-        return scan_id
+        return analysed_scan(self.root, profile_id)
 
     def test_a_scan_saves_into_its_own_profile_whatever_page_it_is_opened_from(self):
         scan_id = self.scan(self.other["id"])
@@ -231,6 +242,90 @@ class ProfileApiTests(unittest.TestCase):
         autosave.after_analysis(self.store, scan_id)
         self.assertEqual(BoxStore(self.root / "profiles" / self.other["id"]).list(), [])
         self.assertEqual(BoxStore(self.root).list(), [])
+
+
+class CommandLineTests(unittest.TestCase):
+    """backup·export·accuracy on the command line work on a profile's box (2026-12-08: they read the
+    data folder's own box, which is empty since 기본 was removed)."""
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.temporary = Path(temporary.name)
+        self.root = self.temporary / "data"
+        self.client = TestClient(create_app(self.root), base_url="http://localhost")
+        self.addCleanup(self.client.close)
+        self.other = self.client.post("/api/profiles", json={"name": "부계"}).json()
+        self.prefix = f"/p/{self.other['id']}"
+        self.box_dir = self.root / "profiles" / self.other["id"]
+
+    def run_cli(self, *argv) -> str:
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["boxscan", "--data-dir", str(self.root), *argv]), \
+                contextlib.redirect_stdout(out):
+            cli.main()
+        return out.getvalue()
+
+    def refused(self, *argv) -> str:
+        err = io.StringIO()
+        with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.run_cli(*argv)
+        self.assertEqual(stopped.exception.code, 2)
+        return err.getvalue()
+
+    def add(self, prefix):
+        response = self.client.post(f"{prefix}/api/pokemon", json={"values": VALUES})
+        self.assertEqual(response.status_code, 201, response.text)
+
+    def test_the_only_profile_is_used_without_naming_it(self):
+        self.add(self.prefix)
+        made = self.run_cli("backup", "create")
+        self.assertIn("프로필: 부계", made)
+        [path] = (self.box_dir / "backups").glob("boxscan-backup-*.zip")
+        with zipfile.ZipFile(path) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        self.assertEqual((manifest["profile"]["name"], manifest["box"]["pokemon"]), ("부계", 1))
+        self.assertFalse((self.root / "backups").exists())
+        self.assertIn("1개체", self.run_cli("export", "--output", str(self.temporary / "box.xlsx")))
+        self.assertIn("프로필 부계", self.run_cli("backup", "inspect", str(path)))
+
+    def test_accuracy_reads_the_profiles_box(self):
+        scan_id = analysed_scan(self.root, self.other["id"])
+        saved = self.client.post(f"/api/scans/{scan_id}/individuals/0/approve", json={"values": VALUES})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertIn("저장과 연결된 후보 1개", self.run_cli("accuracy"))
+
+    def test_several_profiles_need_a_choice(self):
+        third = self.client.post("/api/profiles", json={"name": "셋째"}).json()
+        self.add(self.prefix)
+        message = self.refused("export", "--output", str(self.temporary / "box.xlsx"))
+        self.assertIn("--profile", message)
+        self.assertIn("부계", message)
+        self.assertIn("'없는계정' 프로필이 없습니다", self.refused("accuracy", "--profile", "없는계정"))
+        by_name = self.run_cli("export", "--profile", "부계", "--output", str(self.temporary / "a.xlsx"))
+        self.assertIn("1개체", by_name)
+        by_id = self.run_cli("export", "--profile", third["id"], "--output", str(self.temporary / "b.xlsx"))
+        self.assertIn("0개체", by_id)
+
+    def test_restore_replaces_the_profiles_box(self):
+        self.add(self.prefix)
+        self.run_cli("backup", "create")
+        [path] = (self.box_dir / "backups").glob("boxscan-backup-*.zip")
+        self.add(self.prefix)
+        self.run_cli("backup", "restore", str(path), "--yes", "--profile", "부계")
+        self.assertEqual(len(BoxStore(self.box_dir).list()), 1)
+        self.assertEqual(len(list((self.box_dir / "backups").glob("before-restore-*.zip"))), 1)
+        self.assertEqual(BoxStore(self.root).list(), [])
+
+    def test_without_profiles_the_data_folder_box_is_used(self):
+        fresh = self.temporary / "fresh"
+        with TestClient(create_app(fresh), base_url="http://localhost") as client:
+            client.post("/api/pokemon", json={"values": VALUES})
+        self.root = fresh
+        shown = self.run_cli("export", "--output", str(self.temporary / "fresh.xlsx"))
+        self.assertIn("프로필이 없어 데이터 폴더의 박스를 씁니다", shown)
+        self.assertIn("1개체", shown)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,23 @@ from .store import JobStore
 from .video import record_analysis, run_next
 
 
+PROFILE_HELP = "박스를 고를 프로필 이름이나 ID (프로필이 하나뿐이면 생략)"
+
+
+def box_target(data_dir: Path, value: str | None, command: argparse.ArgumentParser) -> tuple[dict | None, Path]:
+    """The profile a box command works on and the folder its box is in (docs/profiles.md)."""
+    from . import profiles
+    try:
+        profile = profiles.for_command_line(data_dir, value)
+    except profiles.ProfileError as error:
+        command.error(str(error))
+    if profile is None:
+        print(f"프로필이 없어 데이터 폴더의 박스를 씁니다: {data_dir.resolve()}")
+        return None, data_dir
+    print(f"프로필: {profile['name']} ({profile['id']})")
+    return profile, profiles.folder(data_dir, profile["id"])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pokémon GO Box Scan")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
@@ -30,17 +47,20 @@ def main() -> None:
     analyze.add_argument("scan_id")
     export_cmd = commands.add_parser("export", help="박스를 Excel 파일로 내보내기")
     export_cmd.add_argument("--output", type=Path, help="저장할 .xlsx 경로 (기본: 현재 폴더)")
+    export_cmd.add_argument("--profile", help=PROFILE_HELP)
     backup_cmd = commands.add_parser("backup", help="박스 백업 만들기·검사·복원")
     backup_actions = backup_cmd.add_subparsers(dest="backup_action", required=True)
-    backup_create = backup_actions.add_parser("create", help="백업 zip 만들기 (기본: data/backups/)")
+    backup_create = backup_actions.add_parser("create", help="백업 zip 만들기 (기본: 프로필 폴더의 backups/)")
     backup_create.add_argument("--output", type=Path)
-    backup_create.add_argument("--with-scans", action="store_true", help="판독 프레임·분석 결과 포함")
+    backup_create.add_argument("--with-scans", action="store_true", help="판독 프레임·분석 결과 포함 (그 프로필의 스캔만)")
     backup_create.add_argument("--with-videos", action="store_true", help="원본 영상도 포함 (--with-scans 필요)")
+    backup_create.add_argument("--profile", help=PROFILE_HELP)
     backup_inspect = backup_actions.add_parser("inspect", help="백업을 바꾸지 않고 검사")
     backup_inspect.add_argument("path", type=Path)
     backup_restore = backup_actions.add_parser("restore", help="검사 후 현재 박스를 백업하고 복원")
     backup_restore.add_argument("path", type=Path)
     backup_restore.add_argument("--yes", action="store_true", help="확인 질문 없이 복원")
+    backup_restore.add_argument("--profile", help=PROFILE_HELP + ". 복원한 스캔도 이 프로필에 붙음")
     ref = commands.add_parser("reference", help="레벨 계산용 기준 데이터 관리")
     ref.add_argument("action", choices=["update", "rebuild", "show"])
     raids_cmd = commands.add_parser("raids", help="현재 레이드·맥스배틀 보스 목록 갱신·확인")
@@ -49,11 +69,13 @@ def main() -> None:
     accuracy_cmd.add_argument("scan_ids", nargs="*", help="비교할 스캔 ID (기본: 저장 기록이 있는 모든 스캔)")
     accuracy_cmd.add_argument("--details", action="store_true", help="틀린 값을 하나씩 보여 주기")
     accuracy_cmd.add_argument("--json", type=Path, help="결과를 JSON 파일로도 저장")
+    accuracy_cmd.add_argument("--profile", help=PROFILE_HELP)
     args = parser.parse_args()
     if args.command == "accuracy":
         from . import accuracy
+        _, box_dir = box_target(args.data_dir, args.profile, accuracy_cmd)
         try:
-            report = accuracy.measure(args.data_dir, args.scan_ids or None)
+            report = accuracy.measure(args.data_dir, args.scan_ids or None, box_dir)
         except FileNotFoundError as error:
             accuracy_cmd.error(str(error))
         print("\n".join(accuracy.format_report(report, args.details)))
@@ -89,15 +111,19 @@ def main() -> None:
                   f"박스 {box['pokemon']}개체(제거 {box['removed']}) · 이력 {box['revisions']}개 · "
                   f"기준 데이터 {summary['reference_version'] or '-'} · "
                   f"스캔 {summary['scans'] if summary['with_scans'] else '미포함'}"
-                  f"{' · 원본 영상 포함' if summary['with_videos'] else ''}")
+                  f"{' · 원본 영상 포함' if summary['with_videos'] else ''}"
+                  f"{' · 프로필 ' + summary['profile']['name'] if summary.get('profile') else ''}")
 
         if args.backup_action == "create":
             if args.with_videos and not args.with_scans:
                 backup_create.error("--with-videos는 --with-scans와 함께 쓰세요.")
+            profile, box_dir = box_target(args.data_dir, args.profile, backup_create)
             manifest = backup.create(args.data_dir, args.output, args.with_scans, args.with_videos,
-                                     export.app_version())
+                                     export.app_version(), box_dir=box_dir, profile=profile)
             print(f"백업을 만들었습니다: {manifest['path']} ({manifest['bytes']:,} bytes)")
             return
+        if args.backup_action == "restore":
+            profile, box_dir = box_target(args.data_dir, args.profile, backup_restore)
         try:
             summary = backup.inspect(args.path)
         except backup.BackupError as error:
@@ -108,7 +134,7 @@ def main() -> None:
             return
         if not args.yes and input("현재 박스를 이 백업으로 바꿀까요? 현재 박스는 먼저 백업합니다. [y/N] ").strip().lower() != "y":
             raise SystemExit("복원하지 않았습니다.")
-        result = backup.restore(args.data_dir, args.path, export.app_version())
+        result = backup.restore(args.data_dir, args.path, export.app_version(), box_dir=box_dir, profile=profile)
         print(f"복원했습니다. 복원 전 박스 백업: {result['safety_backup']} · 추가한 스캔 {result['scans_added']}개")
         return
 
@@ -118,12 +144,14 @@ def main() -> None:
         output = args.output or Path(export.filename())
         if output.suffix.lower() != ".xlsx":
             export_cmd.error("--output은 .xlsx 파일이어야 합니다.")
-        entries = BoxStore(args.data_dir).list()
+        _, box_dir = box_target(args.data_dir, args.profile, export_cmd)
+        box = BoxStore(box_dir)
+        entries = box.list()
         try:
             data = reference.load(args.data_dir)
         except (OSError, ValueError, KeyError):
             data = None
-        output.write_bytes(export.workbook_bytes(entries, data, export.app_version(), BoxStore(args.data_dir).candies()))
+        output.write_bytes(export.workbook_bytes(entries, data, export.app_version(), box.candies()))
         print(f"{len(entries)}개체를 {output.resolve()}에 저장했습니다.")
         return
 
