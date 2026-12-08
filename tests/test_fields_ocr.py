@@ -382,6 +382,46 @@ class MoveParserTests(unittest.TestCase):
         garbled = boxed(("시옹한다", 73, 617, 46, 12), ("0 75", 172, 617, 35, 12), ("5", 262, 618, 6, 10))
         self.assertEqual(len(parse_frame(MOVE_SCREEN + garbled, 332)["moves"]), 2)
 
+    def test_status_bar_clock_and_battery_are_not_a_move(self):
+        # 2026-12-08 Windows OCR: the clock with its icons read as Hangul, the battery as the power.
+        status = boxed(("16:3츜결", 39.7, 10.3, 43.3, 16), ("79", 290, 18.3, 11.3, 7))
+        self.assertEqual([m["name"] for m in parse_frame(status + MOVE_SCREEN, 332)["moves"]],
+                         ["테스트펀치", "합성빔"])
+        scrolled = [line for line in MOVE_SCREEN if "배틀" not in line["text"]]
+        self.assertEqual([m["name"] for m in parse_frame(status + scrolled, 332)["moves"]], ["테스트펀치", "합성빔"])
+        self.assertNotIn("moves", parse_frame(status, 332))
+
+    def test_names_read_without_a_power_are_kept_apart(self):
+        # Windows OCR often misses the small power digits at the right (2026-12-08: 카운터, 미러코트).
+        bare = [line for line in MOVE_SCREEN if line["text"] not in ("12", "90+18")]
+        found = parse_frame(bare, 332)
+        self.assertNotIn("moves", found)
+        self.assertEqual([(m["name"], m["power"], m["role"]) for m in found["move_names"]],
+                         [("테스트펀치", None, "fast"), ("합성빔", None, "charged")])
+        # Only the missing power: the row with a power keeps its slot, the other row is apart.
+        no_fast_power = [line for line in MOVE_SCREEN if line["text"] != "12"]
+        found = parse_frame(no_fast_power, 332)
+        self.assertEqual([(m["name"], m["role"]) for m in found["moves"]], [("합성빔", "charged")])
+        self.assertEqual([(m["name"], m["role"]) for m in found["move_names"]], [("테스트펀치", "fast")])
+        # Without the tab header the slot is unknown, so nothing is taken.
+        self.assertNotIn("move_names", parse_frame([l for l in bare if "배틀" not in l["text"]], 332))
+        # Never from the 맥스기술 section or its move names, never a mega "+" move.
+        lower = boxed(("다이스트림", 40, 520, 60, 16), ("테스트예지+", 34, 573, 58, 13),
+                      ("맥스기술", 40, 600, 50, 14), ("레벨", 40, 630, 30, 12))
+        self.assertEqual([m["name"] for m in parse_frame(bare + lower, 332)["move_names"]], ["테스트펀치", "합성빔"])
+
+    def test_group_lists_names_without_power_only_for_empty_slots(self):
+        bare = [line for line in MOVE_SCREEN if line["text"] not in ("12", "90+18")]
+        frames = [{"frame": n, "seconds": n, "duration": 1, "cp": 1000, **parse_frame(bare, 332)} for n in (1, 2)]
+        (group,) = group_frames(frames)
+        moves = group["moves"]
+        self.assertIsNone(moves["fast"])
+        self.assertEqual(moves["charged"], [])
+        self.assertEqual([(o["value"], o["votes"]) for o in moves["name_only"]["fast"]], [("테스트펀치", 2)])
+        self.assertEqual([(o["value"], o["votes"]) for o in moves["name_only"]["charged"]], [("합성빔", 2)])
+        full = [{"frame": n, "seconds": n, "duration": 1, "cp": 1000, **parse_frame(MOVE_SCREEN, 332)} for n in (1, 2)]
+        self.assertNotIn("name_only", group_frames(full)[0]["moves"])
+
     def test_scrolled_screen_without_header_marks_role_unknown(self):
         lines = [line for line in MOVE_SCREEN if "배틀" not in line["text"]]
         self.assertEqual({m["role"] for m in parse_frame(lines, 332)["moves"]}, {"unknown"})

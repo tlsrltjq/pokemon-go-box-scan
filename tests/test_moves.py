@@ -1,5 +1,6 @@
 import unittest
 
+from boxscan.analysis import fill_from_names
 from boxscan.moves import annotate
 
 from test_reference_level import synthetic_reference
@@ -64,3 +65,43 @@ class MoveDictionaryTests(unittest.TestCase):
         annotate(untouched, None, "테스트몬2")
         self.assertEqual(untouched["dictionary"], "unavailable")
         self.assertNotIn("marker", untouched["fast"])
+
+
+def option(name, votes, together=False):
+    return {"value": name, "votes": votes, "observations": 4, "together": together}
+
+
+class NameOnlyMoveTests(unittest.TestCase):
+    """Names read without a power fill an empty slot only with a move the species can learn exactly."""
+
+    def setUp(self):
+        self.data = synthetic_reference()
+
+    def test_only_exact_learnable_names_fill_empty_slots(self):
+        moves = {"fast": None, "charged": [], "name_only": {
+            "fast": [option("가가", 3), option("기술1번", 2)],  # junk read more often is passed over
+            "charged": [option("기술99번", 4), option("기술12번", 3), option("기술11번", 1),
+                        option("기술1번", 1)]}}
+        self.assertEqual(fill_from_names(moves, self.data, "테스트몬2", None), ["fast", "charged"])
+        self.assertNotIn("name_only", moves)
+        self.assertEqual((moves["fast"]["value"], moves["fast"]["power"], moves["fast"]["read"]),
+                         ("기술1번", None, "name_only"))
+        # 기술99번 is not this species' move; 기술11번 read once next to 기술12번 three times is dropped.
+        self.assertEqual([m["value"] for m in moves["charged"]], ["기술12번"])
+        annotate(moves, self.data, "테스트몬2")
+        self.assertEqual((moves["fast"]["match"], moves["charged"][0]["move_id"]), ("exact", "MOVE_12"))
+
+    def test_slots_read_with_a_power_are_kept(self):
+        fast = voted("기술2번", 2)
+        moves = {"fast": fast, "charged": [], "name_only": {"charged": [option("기술11번", 1),
+                                                                         option("기술14번", 1, together=True)]}}
+        self.assertEqual(fill_from_names(moves, self.data, "테스트몬2", None), ["charged"])
+        self.assertIs(moves["fast"], fast)
+        self.assertEqual([m["value"] for m in moves["charged"]], ["기술11번", "기술14번"])  # purified counts
+
+    def test_unknown_species_or_mega_requirement_fills_nothing(self):
+        moves = {"fast": None, "charged": [], "name_only": {"fast": [option("기술1번", 2)]}}
+        self.assertEqual(fill_from_names(moves, self.data, "모르는몬", None), [])
+        self.assertIsNone(moves["fast"])
+        locked = {"fast": None, "charged": [], "name_only": {"charged": [option("기술16번", 2)]}}
+        self.assertEqual(fill_from_names(locked, self.data, "테스트몬5", None), [])

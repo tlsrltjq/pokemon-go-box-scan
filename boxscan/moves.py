@@ -88,6 +88,16 @@ def mega_level_from_boost(reference: Reference, power: int | None, boost: int | 
     return found[0] if len(found) == 1 else None
 
 
+def learnable_names(reference: Reference | None, species: str | None, form: str | None, slot: str) -> set[str]:
+    """Korean names of the moves the species can know in a slot ("fast" or "charged"), elite, shadow
+    and purified ones included; empty when the species or the data is unknown."""
+    if reference is None or not reference.move_names:
+        return set()
+    learnset = _learnset(reference, species, form)
+    keys = ("fast", "elite_fast") if slot == "fast" else ("charged", "elite_charged", "shadow", "purified")
+    return {reference.move_names[m] for key in keys for m in learnset.get(key, []) if m in reference.move_names}
+
+
 def _learnset(reference: Reference, species: str | None, form: str | None) -> dict[str, list[str]]:
     pokemon_id = reference.korean_names.get(species.strip()) if species else None
     if pokemon_id is None or not reference.learnsets:

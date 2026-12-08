@@ -78,10 +78,21 @@ POWER_UP_BUTTON = re.compile(r"^(?:강화|강차|감화)$")
 NUMBER = re.compile(r"\d[\d,]*")
 # "체육관 배틀 & 레이드배틀" tab header, also when OCR garbles it.
 MOVE_HEADER = re.compile(r"체육관|채육관|제육|레이드|레미드")
+# The phone's status bar: the clock at the left and the battery percentage at the right, such as
+# "16:3츜결 … 79" (2026-12-08, Windows OCR: the icons after the clock read as Hangul and the battery
+# as the power, so 해무기 got a charged attack "츜결" with power 79). No move row is that high: the
+# band is a share of the width so that it holds for 332 and 720 px wide frames.
+STATUS_BAR = 0.1
 
 
-def parse_moves(lines: list[dict], width: int | None) -> list[dict]:
-    """Return move rows top to bottom with role fast, charged or unknown (header not visible)."""
+def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -> list[dict]:
+    """Return move rows top to bottom with role fast, charged or unknown (header not visible).
+
+    With `name_only`, return instead the rows whose name was read but no power at the right (Windows
+    OCR often misses the small power digits, 2026-12-08: 카운터, 물기, 미러코트). They are kept apart:
+    only a name the species can learn exactly is used, and only when no row with a power gave that
+    slot (fields._moves, analysis.apply_reference). They need the tab header above, so the role is
+    known, and are never taken below the 맥스기술 header."""
     if not lines:
         return []
     width = width or max(line["box"][0] + line["box"][2] for line in lines)
@@ -90,13 +101,14 @@ def parse_moves(lines: list[dict], width: int | None) -> list[dict]:
         return line["box"][1] + line["box"][3] / 2
 
     headers = [centre(line) for line in lines if MOVE_HEADER.search(line["text"])]
+    max_header = min((centre(line) for line in lines if MAX_HEADER.match(line["text"].strip())), default=None)
     rows = []
     for line in lines:
         x, _, w, h = line["box"]
         name = NAME_EDGES.sub("", line["text"].strip())
         if name.startswith("만") and re.search(r"(?<!\d)1[0O]\s*" + re.escape(name), line["text"]):
             name = "10" + name  # "• 10만볼트": the digits are part of the name, not an icon
-        if x > 0.3 * width or not MOVE_NAME.match(name) or name in BUTTONS:
+        if x > 0.3 * width or not MOVE_NAME.match(name) or name in BUTTONS or centre(line) < STATUS_BAR * width:
             continue
         same_row = [other for other in lines if other is not line
                     and abs(centre(other) - centre(line)) <= max(8, h * 0.6)]
@@ -107,6 +119,12 @@ def parse_moves(lines: list[dict], width: int | None) -> list[dict]:
             continue
         powers = [match for other in same_row
                   if other["box"][0] > 0.7 * width and (match := POWER.match(other["text"].strip()))]
+        if not powers and not any(other["box"][0] > 0.7 * width for other in same_row):
+            plus = bool(re.search(r"[가-힣]\s*\+", line["text"]))
+            if not plus and not MAX_MOVE.match(name) and (max_header is None or centre(line) < max_header):
+                rows.append({"name": name, "power": None, "mega_plus": False, "boost": None, "boost_kind": None,
+                             "y": centre(line), "height": h, "name_only": True})
+            continue
         if len(powers) != 1:
             continue
         boost_kind = None
@@ -120,26 +138,35 @@ def parse_moves(lines: list[dict], width: int | None) -> list[dict]:
         plus = bool(re.search(r"[가-힣]\s*\+", line["text"])) or boost_kind == "mega"
         rows.append({"name": name, "power": int(powers[0][1]), "mega_plus": plus,
                      "boost": int(powers[0][2]) if powers[0][2] else None, "boost_kind": boost_kind,
-                     "y": centre(line), "height": h})
+                     "y": centre(line), "height": h, "name_only": False})
     rows.sort(key=lambda row: row["y"])
+    powered = [row for row in rows if not row["name_only"]]
+    wanted = [row for row in rows if row["name_only"]] if name_only else powered
     # Other text can contain the header's words ("슈퍼 메가 레이드에서 잡은 …" above the moves), so the
     # tab header is the lowest such line that still has move rows below it.
-    header = max((y for y in headers if rows and y < rows[-1]["y"]), default=None)
-    if header is not None:
-        rows = [row for row in rows if row["y"] > header]
-    for index, row in enumerate(rows):
+    header = max((y for y in headers if wanted and y < wanted[-1]["y"]), default=None)
+    if header is None and name_only:
+        return []
+    # A name-only row is the fast move only when nothing read, with or without a power, is above it.
+    first = min((row["y"] for row in (rows if name_only else powered) if header is None or row["y"] > header),
+                default=None)
+    result = []
+    for row in wanted:
+        if header is not None and row["y"] <= header:
+            continue
         # The fast move sits right under the tab header; a first row further down means the
         # fast move was not read in this frame.
         if row.pop("mega_plus"):
             row["role"] = "mega_plus"
         elif header is None:
             row["role"] = "unknown"
-        elif index == 0 and row["y"] - header <= 3 * row["height"]:
+        elif row["y"] == first and row["y"] - header <= 3 * row["height"]:
             row["role"] = "fast"
         else:
             row["role"] = "charged"
-        del row["y"], row["height"]
-    return rows
+        del row["y"], row["height"], row["name_only"]
+        result.append(row)
+    return result
 
 
 def parse_power_up(lines: list[dict]) -> dict | None:
@@ -352,6 +379,8 @@ def parse_frame(lines: list[dict], width: int | None = None) -> dict:
     found: dict = {"screen": "UNKNOWN"}
     if moves := parse_moves(lines, width):
         found["moves"] = moves
+    if names := parse_moves(lines, width, name_only=True):
+        found["move_names"] = names
     if max_moves := parse_max_moves(lines, width):
         found["max_moves"] = max_moves
     nickname = parse_nickname(lines)
@@ -624,22 +653,31 @@ def _lucky(group: list[dict]) -> dict:
     return {"value": value, "votes": votes, "observations": detail}
 
 
-def _moves(group: list[dict]) -> dict:
-    """Vote the fast move and up to two charged moves over the group's move rows."""
-    rows = [row for frame in group for row in frame.get("moves", [])]
-    fast = vote([row["name"] for row in rows if row["role"] == "fast"])
-    fast_name = fast["value"] if fast else None
-    frames_with_moves = sum(1 for frame in group if frame.get("moves"))
+def _charged_counts(group: list[dict], key: str, fast_name: str | None) -> tuple[list, set]:
+    """Charged names by the number of frames that read them, and those read with another one."""
     counts = Counter()
     together = set()  # charged names seen in the same frame as another charged name
     for frame in group:
-        names = {row["name"] for row in frame.get("moves", [])
+        names = {row["name"] for row in frame.get(key, [])
                  if row["role"] == "charged" or row["role"] == "unknown" and row["name"] != fast_name}
         names.discard(fast_name)
         counts.update(names)
         if len(names) == 2:
             together.update(names)
-    ranked = counts.most_common()
+    return counts.most_common(), together
+
+
+def _moves(group: list[dict]) -> dict:
+    """Vote the fast move and up to two charged moves over the group's move rows.
+
+    Rows read without a power (parse_moves name_only) are listed apart under "name_only", by votes,
+    for a slot the rows with a power left empty; analysis takes from them only a name the species
+    can learn exactly (apply_reference)."""
+    rows = [row for frame in group for row in frame.get("moves", [])]
+    fast = vote([row["name"] for row in rows if row["role"] == "fast"])
+    fast_name = fast["value"] if fast else None
+    frames_with_moves = sum(1 for frame in group if frame.get("moves"))
+    ranked, together = _charged_counts(group, "moves", fast_name)
     top = ranked[0][1] if ranked else 0
     # The second charged move sits lower and is often scrolled out, so it may be read only once.
     # Keep it when it was frequent enough or appeared on screen together with the first.
@@ -647,6 +685,18 @@ def _moves(group: list[dict]) -> dict:
         {"value": name, "votes": count, "observations": frames_with_moves}
         for name, count in ranked if count * 2 >= top or name in together
     ][:2]
+    name_only = {}
+    if not fast or not charged:
+        names = [row for frame in group for row in frame.get("move_names", [])]
+        seen = sum(1 for frame in group if frame.get("moves") or frame.get("move_names"))
+        if not fast:
+            name_only["fast"] = [{"value": name, "votes": count, "observations": seen} for name, count
+                                 in Counter(row["name"] for row in names if row["role"] == "fast").most_common()]
+        if not charged:
+            ranked_names, together_names = _charged_counts(group, "move_names", fast_name)
+            name_only["charged"] = [{"value": name, "votes": count, "observations": seen,
+                                     "together": name in together_names} for name, count in ranked_names]
+        name_only = {slot: options for slot, options in name_only.items() if options}
 
     def power(name):
         found = [row for row in rows if row["name"] == name]
@@ -655,7 +705,8 @@ def _moves(group: list[dict]) -> dict:
     mega_plus = vote([row["name"] for row in rows if row["role"] == "mega_plus"])
     for item in ([fast] if fast else []) + charged + ([mega_plus] if mega_plus else []):
         item["power"], item["boost"], item["boost_kind"] = power(item["value"])
-    return {"fast": fast, "charged": charged, "mega_plus": mega_plus, "source": "ocr"}
+    return {"fast": fast, "charged": charged, "mega_plus": mega_plus, "source": "ocr",
+            **({"name_only": name_only} if name_only else {})}
 
 
 def needs_moves(individual: dict) -> bool:
@@ -670,11 +721,13 @@ def fill_moves(individual: dict, group: list[dict], extra: list[dict]) -> list[s
     (a conflicting CP, max HP, management code, species or a confidently different normal attack) is
     dropped. Returns the filled slots; the individual records what was read."""
     kept = [frame for frame in extra if not _conflicts(group, frame)]
-    with_moves = [frame for frame in kept if frame.get("moves")]
+    with_moves = [frame for frame in kept if frame.get("moves") or frame.get("move_names")]
     filled = []
     if with_moves:
         found = _moves(group + with_moves)
         moves = individual.setdefault("moves", {})
+        if found.get("name_only"):  # the one-second and the dense frames together
+            moves["name_only"] = found["name_only"]
         if not moves.get("fast") and found["fast"]:
             moves["fast"] = {**found["fast"], "source": "dense"}
             filled.append("fast")

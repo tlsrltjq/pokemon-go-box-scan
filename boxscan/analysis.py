@@ -297,8 +297,9 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
                                 "corrected_from": voted, "source": "power_up"}
             individual["level"] = level.estimate(data, resolved["species"], iv, fit["cp"], max_hp, temp,
                                                  resolved["form"])
-    move_dictionary.annotate(individual["moves"], data, resolved["species"],
-                             resolved["form"] or individual["level"].get("form"))
+    form = resolved["form"] or individual["level"].get("form")
+    fill_from_names(individual["moves"], data, resolved["species"], form)
+    move_dictionary.annotate(individual["moves"], data, resolved["species"], form)
     individual["max_moves"] = known_max_moves(individual.get("max_moves") or [], data)
     # Two readings of one move ("러스터캐뇐" and "러스터캐논") become the same move once corrected: keep
     # one, with both readings' votes (2026-12-01: 메타그로스 saved with 러스터캐논 twice).
@@ -385,6 +386,33 @@ def species_from_nickname(nickname: dict | None, data: reference.Reference | Non
         return None
     return {"value": match[1], "votes": nickname["votes"], "observations": nickname["observations"],
             "source": "nickname"}
+
+
+def fill_from_names(moves: dict, data, species: str | None, form: str | None) -> list[str]:
+    """Fill an empty move slot from the names read without a power (fields.parse_moves name_only),
+    taking only a name the species can learn in that slot letter for letter: without the power
+    there is nothing else to check a reading against. The options are dropped afterwards.
+    Returns the filled slots."""
+    options = moves.pop("name_only", None) or {}
+    filled = []
+    if not moves.get("fast"):
+        learnable = move_dictionary.learnable_names(data, species, form, "fast")
+        if pick := next((o for o in options.get("fast", []) if o["value"] in learnable), None):
+            moves["fast"] = {"value": pick["value"], "votes": pick["votes"], "observations": pick["observations"],
+                             "power": None, "boost": None, "boost_kind": None, "read": "name_only"}
+            filled.append("fast")
+    if not moves.get("charged"):
+        learnable = move_dictionary.learnable_names(data, species, form, "charged")
+        fast_name = (moves.get("fast") or {}).get("value")
+        found = [o for o in options.get("charged", []) if o["value"] in learnable and o["value"] != fast_name]
+        top = found[0]["votes"] if found else 0
+        picked = [o for o in found if o["votes"] * 2 >= top or o["together"]][:2]
+        if picked:
+            moves["charged"] = [{"value": o["value"], "votes": o["votes"], "observations": o["observations"],
+                                 "power": None, "boost": None, "boost_kind": None, "read": "name_only"}
+                                for o in picked]
+            filled.append("charged")
+    return filled
 
 
 def suspect_move(move: dict | None) -> bool:
