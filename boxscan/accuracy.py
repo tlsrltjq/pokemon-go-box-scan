@@ -220,6 +220,7 @@ def measure(data_dir: Path, scan_ids: list[str] | None = None, box_dir: Path | N
         "unsaved": {"count": 0, "would_pass": 0},
         "matching": {"updates": 0, "code_read": 0, "code_same": 0, "code_other": 0},
         "mismatches": [],
+        "unread": [],  # values the box has that the scan did not read (못 읽음), for --details
     }
     for scan_id in scans:
         path = root / scan_id / RESULT
@@ -265,6 +266,10 @@ def measure(data_dir: Path, scan_ids: list[str] | None = None, box_dir: Path | N
                 report["mismatches"].append({"scan_id": scan_id, "individual": index, "field": field,
                                              "read": read[field], "saved": saved[field],
                                              "auto": not reasons, "edited_later": edited})
+            for field in missing:
+                report["unread"].append({"scan_id": scan_id, "individual": index, "field": field,
+                                         "read": read[field], "saved": saved[field],
+                                         "auto": not reasons, "edited_later": edited})
             if approved_row and approved_row["change"] == "updated":
                 matching = report["matching"]
                 matching["updates"] += 1
@@ -320,6 +325,13 @@ def format_report(report: dict, details: bool = False) -> list[str]:
             mark = "자동" if item["auto"] else "확인"
             lines.append(f"  [{mark}] {item['scan_id'][:8]} #{item['individual'] + 1} {LABELS[item['field']]}: "
                          f"읽음 {item['read']} → 저장 {item['saved']}" + (" (저장 뒤 수정)" if item["edited_later"] else ""))
+    if details and report.get("unread"):
+        lines += ["", "못 읽은 값"]
+        for item in report["unread"]:
+            mark = "자동" if item["auto"] else "확인"
+            lines.append(f"  [{mark}] {item['scan_id'][:8]} #{item['individual'] + 1} {LABELS[item['field']]}: "
+                         f"읽음 {item['read'] or '없음'} → 저장 {item['saved']}"
+                         + (" (저장 뒤 수정)" if item["edited_later"] else ""))
     return lines
 
 

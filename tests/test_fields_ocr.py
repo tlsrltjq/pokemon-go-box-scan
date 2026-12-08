@@ -391,6 +391,18 @@ class MoveParserTests(unittest.TestCase):
         self.assertEqual([m["name"] for m in parse_frame(status + scrolled, 332)["moves"]], ["테스트펀치", "합성빔"])
         self.assertNotIn("moves", parse_frame(status, 332))
 
+    def test_name_read_with_spaces_between_letters_is_joined(self):
+        # 2026-12-08 Windows OCR: "0 오버 히 트 -" for 오버히트 (레시라무, 샹델라), never read until then.
+        spaced = [{**line, "text": "0 합 성 빔 -"} if line["text"] == "• 합성빔" else line for line in MOVE_SCREEN]
+        self.assertEqual([(m["name"], m["power"], m["role"]) for m in parse_frame(spaced, 332)["moves"]],
+                         [("테스트펀치", 12, "fast"), ("합성빔", 90, "charged")])
+        # Without a power at the right such a line is not a move: captions read the same way stay out.
+        caption = boxed(("레이드에서 잡음", 60, 560, 70, 12))
+        bare = [line for line in spaced if line["text"] != "90+18"]
+        found = parse_frame(bare + caption, 332)
+        self.assertEqual([m["name"] for m in found["moves"]], ["테스트펀치"])
+        self.assertNotIn("move_names", found)
+
     def test_names_read_without_a_power_are_kept_apart(self):
         # Windows OCR often misses the small power digits at the right (2026-12-08: 카운터, 미러코트).
         bare = [line for line in MOVE_SCREEN if line["text"] not in ("12", "90+18")]
@@ -437,6 +449,16 @@ class MoveParserTests(unittest.TestCase):
         self.assertEqual((moves["fast"]["value"], moves["fast"]["votes"]), ("테스트펀치", 1))
         self.assertEqual([(m["value"], m["votes"], m["observations"], m["power"], m["boost"])
                           for m in moves["charged"]], [("합성빔", 3, 3, 90, 18)])
+
+    def test_power_cut_off_by_the_menu_button_counts_for_the_whole_reading(self):
+        # 2026-12-08: the detail screen's lowest row runs under the menu button, 160 read as "0" there.
+        def frame(number, power):
+            return {"frame": number, "seconds": number, "duration": 1, "cp": 1000,
+                    "moves": [{"name": "합성빔", "power": power, "boost": None, "boost_kind": None, "role": "charged"}]}
+        (group,) = group_frames([frame(1, 0), frame(2, 0), frame(3, 160), frame(4, 0)])
+        self.assertEqual(group["moves"]["charged"][0]["power"], 160)
+        (group,) = group_frames([frame(1, 0), frame(2, 0)])  # nothing longer read: kept as read
+        self.assertEqual(group["moves"]["charged"][0]["power"], 0)
 
 
 class SpecialStateParserTests(unittest.TestCase):

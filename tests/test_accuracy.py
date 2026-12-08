@@ -86,9 +86,11 @@ class AccuracyTests(unittest.TestCase):
         self.assertEqual(report["matching"], {"updates": 1, "code_read": 1, "code_same": 1, "code_other": 0})
         wrong = {(m["scan_id"], m["individual"], m["field"]) for m in report["mismatches"]}
         self.assertEqual(wrong, {("s1", 1, "cp"), ("s1", 1, "max_hp"), ("s1", 2, "charged")})
+        self.assertEqual(report["unread"], [])  # every value was read in this scan
 
         text = "\n".join(accuracy.format_report(report, details=True))
         self.assertIn("자동 저장 3/4", text)
+        self.assertNotIn("못 읽은 값", text)
         self.assertIn("읽음 349 → 저장 3492", text)
         json.dumps(accuracy.to_json(report), ensure_ascii=False)
 
@@ -130,6 +132,15 @@ class AccuracyTests(unittest.TestCase):
         result = accuracy.compare(read_values, saved)
         self.assertEqual((result["species"], result["max_hp"], result["charged"]), ("correct", "missing", "missing"))
         self.assertEqual(result["max_state"], "empty")
+
+    def test_unread_values_are_listed_with_details(self):
+        self.write("s1", [candidate([1, 2], "하나몬", 500, 80, charged=())])
+        self.approve("s1", 0, [1, 2], values("하나몬", 500, 80, charged=("B",)))
+        report = accuracy.measure(self.root)
+        self.assertEqual([(m["individual"], m["field"], m["saved"]) for m in report["unread"]], [(0, "charged", ["B"])])
+        self.assertIn("  [확인] s1 #1 스페셜어택: 읽음 없음 → 저장 ['B']",
+                      accuracy.format_report(report, details=True))
+        self.assertNotIn("못 읽은 값", accuracy.format_report(report))
 
     def test_mega_candidate_is_compared_with_the_screen_values(self):
         saved = {**values("하나몬", 500, 80), "temp_observation": {"cp": 900, "max_hp": 120}}

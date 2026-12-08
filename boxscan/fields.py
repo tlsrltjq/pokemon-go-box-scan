@@ -106,6 +106,12 @@ def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -
     for line in lines:
         x, _, w, h = line["box"]
         name = NAME_EDGES.sub("", line["text"].strip())
+        # Windows OCR sometimes puts spaces between the letters of a name, "0 오버 히 트 -" for
+        # 오버히트 (2026-12-08, 레시라무 and 샹델라: the charged attack was never read). Such a name is
+        # taken only with a power at the right, so that captions such as "레이드에서 잡음" stay out.
+        spaced = not MOVE_NAME.match(name) and bool(MOVE_NAME.match(compact := re.sub(r"\s+", "", name)))
+        if spaced:
+            name = compact
         if name.startswith("만") and re.search(r"(?<!\d)1[0O]\s*" + re.escape(name), line["text"]):
             name = "10" + name  # "• 10만볼트": the digits are part of the name, not an icon
         if x > 0.3 * width or not MOVE_NAME.match(name) or name in BUTTONS or centre(line) < STATUS_BAR * width:
@@ -119,6 +125,8 @@ def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -
             continue
         powers = [match for other in same_row
                   if other["box"][0] > 0.7 * width and (match := POWER.match(other["text"].strip()))]
+        if not powers and spaced:
+            continue
         if not powers and not any(other["box"][0] > 0.7 * width for other in same_row):
             plus = bool(re.search(r"[가-힣]\s*\+", line["text"]))
             if not plus and not MAX_MOVE.match(name) and (max_header is None or centre(line) < max_header):
@@ -700,7 +708,17 @@ def _moves(group: list[dict]) -> dict:
 
     def power(name):
         found = [row for row in rows if row["name"] == name]
-        return vote([(row["power"], row["boost"], row["boost_kind"]) for row in found])["value"]
+        # The lowest row of the detail screen runs under the round menu button at the bottom right,
+        # which hides the first digits of the power: 오버히트 160 read as "0" in three frames and as
+        # 160 on the moves screen once (2026-12-08, 레시라무). A power that is only the last digits of
+        # another reading of the same move counts for that longer reading.
+        counts = Counter(row["power"] for row in found if row["power"] is not None)
+
+        def whole(value):
+            longer = [other for other in counts if other != value and str(other).endswith(str(value))]
+            return max(longer, key=lambda other: (counts[other], other)) if value is not None and longer else value
+
+        return vote([(whole(row["power"]), row["boost"], row["boost_kind"]) for row in found])["value"]
 
     mega_plus = vote([row["name"] for row in rows if row["role"] == "mega_plus"])
     for item in ([fast] if fast else []) + charged + ([mega_plus] if mega_plus else []):
