@@ -47,6 +47,23 @@ class RankingTests(unittest.TestCase):
             self.assertEqual(best["elite"], ["번개"])
         self.assertEqual(lists["GROUND"], [])  # nobody has a ground move
 
+    def test_mega_line_gets_its_plus_move(self):
+        data = reference()
+        data.temp_stats = {1: {"MEGA": BaseStats(1, "Volt", "Normal", 300, 170, 180)}}
+        data.temp_boosts = {"same_type": 1.3, "different_type": 1.1, "special_move": [1.0, 1.0, 1.1, 1.2, 1.3],
+                            "types": {}}
+        without = {i["temp"]: i for i in rankings.raid_attackers(data)["ELECTRIC"] if not i["shadow"]}
+        data.move_stats = {**MOVES, "VM_BOLT_PLUS": {"type": "ELECTRIC", "power": 200, "energy": -100,
+                                                      "duration_ms": 3000, "damage_start_ms": 2000}}
+        data.mega_moves = {1: {"MEGA": {"move_id": "VM_BOLT_PLUS", "base_move": "BOLT", "name": "10만볼트+",
+                                        "power": 200.0}}}
+        lines = {i["temp"]: i for i in rankings.raid_attackers(data)["ELECTRIC"] if not i["shadow"]}
+        # the "+" attack is the mega's own: the mega line uses it, the regular line cannot
+        self.assertEqual((lines["MEGA"]["charged"], lines["MEGA"]["elite"]), ("10만볼트+", []))
+        self.assertGreater(lines["MEGA"]["score"], without["MEGA"]["score"])
+        self.assertNotEqual(lines[None]["charged"], "10만볼트+")
+        self.assertEqual(lines[None]["score"], without[None]["score"])
+
     def test_random_type_move_and_unreleased_forms_are_left_out(self):
         data = reference()
         data.move_stats = {**MOVES, "HIDDEN_POWER_FAST": {**MOVES["SPARK_FAST"], "power": 15}}

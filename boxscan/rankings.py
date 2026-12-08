@@ -1,9 +1,10 @@
 """Type rankings from the game data, like the "best attackers by type" charts players share, with the
 user's own box marked on each line. Three lists:
 
-- raid attackers by move type: the ER of each Pokémon's best moveset with both moves of that type (as
-  the "best Ice attackers" charts do: 화이트큐레무 얼음엄니/콜드플레어, not 메가뮤츠 염동력/냉동빔) against a
-  boss weak to that type;
+- raid attackers by move type: the ER of each Pokémon's best moveset with both moves of that type
+  (화이트큐레무 얼음엄니/콜드플레어, not 메가뮤츠 염동력/냉동빔) against a boss weak to that type. Some
+  community charts (Dittobase) also count movesets with only one move of the type (블랙큐레무
+  드래곤테일/프리즈볼트); this list does not;
 - Max Battle attackers by Max move type: the damage of one Max Attack;
 - Max Battle tanks by incoming attack type: how much damage of that type a Pokémon can take.
 
@@ -20,7 +21,9 @@ ER (effective rating) = (DPS³ × TDO)^¼, as players use it:
 - TDO = DPS × HP ÷ (BOSS_DPS_SCALE ÷ defense): the boss's damage per second falls with the attacker's
   defense (the GamePress model).
 Shadow Pokémon (attack ×1.2, defense ×0.83) and megas (own attacks ×1.3 for their boosted types, ×1.1
-for others) are listed separately. Moves only an Elite TM teaches are marked.
+for others) are listed separately. A mega with a "+" charged attack in the game data (메가샹델라
+괴상한바람+) can use it on its mega line, at the lowest unlocking mega level's multiplier, as in the raid
+engine. Moves only an Elite TM teaches are marked.
 
 Max Battles: a Max Attack's power does not depend on the moves, only on its level (Lv1 250, G-Max 350), and
 its type is the fast attack's (G-Max: its own move). So the attack ranking is attack × STAB × power. The
@@ -130,7 +133,7 @@ def _hit(reference: Reference, move: raid.Move, attack: float, types: list[str],
     mega = 1.0
     if boost:
         mega = boost["same_type"] if move.type in boost["types"] else boost["different_type"]
-    return math.floor(0.5 * move.power * attack / BOSS_DEFENSE * stab * effective * mega) + 1
+    return math.floor(0.5 * move.power * attack / BOSS_DEFENSE * stab * effective * mega * move.bonus) + 1
 
 
 def _dps(reference, fast, charged, attack, types, target, boost) -> float:
@@ -178,13 +181,17 @@ def raid_attackers(reference: Reference, megas: set | None = None, available=Non
                                  {"types": boosted, "same_type": boosts.get("same_type", 1.0),
                                   "different_type": boosts.get("different_type", 1.0)}))
         for temp, shadow, base, kinds, boost in variants:
+            # A mega with a "+" charged attack in the game data gets it while mega evolved, as in the raid
+            # engine (its lowest unlocking mega level's multiplier).
+            plus = raid._mega_plus(reference, {}, pokemon_id, temp)[0] if temp else None
+            options = chargeds + [(plus, False)] if plus else chargeds
             attack = (base.attack + IV) * cpm * (shadow_attack if shadow else 1.0)
             defense = (base.defense + IV) * cpm * (shadow_defense if shadow else 1.0)
             hp = math.floor((base.stamina + IV) * cpm)
             for target in TYPES:
                 best = None
                 for fast, fast_elite in fasts:
-                    for charged, charged_elite in chargeds:
+                    for charged, charged_elite in options:
                         if fast.type != target or charged.type != target:
                             continue
                         dps = _dps(reference, fast, charged, attack, kinds, target, boost)
