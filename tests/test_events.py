@@ -171,3 +171,59 @@ class PageTierTests(unittest.TestCase):
             self.assertEqual(listing["page_tiers"], {"a": "gmax"})
             shown = events.view(listing, None, now=datetime(2026, 11, 29, 20, 0))
             self.assertEqual({e["id"]: e["page_tier"] for e in shown["events"]}, {"a": "gmax", "b": None, "c": None})
+
+
+# A synthetic event page in the shape of LeekDuck's (2026-12-08): a "Raids" section with one heading per tier.
+EVENT_PAGE = """<h2 id="spawns" class="event-section-header">Spawns</h2><ul><li><div class="pkmn-name">Leaf</div></li></ul>
+<h2 id="raids" class="event-section-header raids">
+Raids <img src="raids.png" /></h2><p>The following Pok&eacute;mon will appear in raids.</p>
+<h3 id="one-star-raids">One-Star Raids</h3><ul class="pkmn-list-flex -cp">
+<li class="pkmn-list-item"><div class="pkmn-name">Mr. Leaf</div><div class="raid-cp"><dl><dt>Level 20</dt><dd>660</dd></dl></div></li>
+</ul><h3 id="three-star-raids">Three-Star Raids</h3><ul class="pkmn-list-flex -cp">
+<li class="pkmn-list-item"><div class="pkmn-name">Wave</div></li><li class="pkmn-list-item"><div class="pkmn-name">Alolan Flame</div></li>
+<li class="pkmn-list-item"><div class="pkmn-name">Wave</div></li>
+</ul><h3 id="five-star-raids">Five-Star Raids*</h3><ul><li><div class="pkmn-name">Flame</div></li></ul>
+<h3>Shadow Three-Star Raids</h3><ul><li><div class="pkmn-name">Flame</div></li></ul>
+<h2 id="research">Research</h2><h3>Three-Star Raids</h3><ul><li><div class="pkmn-name">Unknownmon</div></li></ul>
+""".encode()
+
+
+class PageRaidTests(unittest.TestCase):
+    def test_one_and_three_star_bosses_are_read_from_the_raids_section(self):
+        self.assertEqual(events.page_raids(EVENT_PAGE), {"1": ["Mr. Leaf"], "3": ["Wave", "Alolan Flame"]})
+        self.assertEqual(events.page_raids(b"<h2>Spawns</h2><h3>Three-Star Raids</h3><div class='pkmn-name'>Wave</div>"), {})
+        self.assertEqual(events.page_raids(b'<h2 id="raids">Raids</h2><h3>Five-Star Raids</h3>'), {})
+
+    def test_update_reads_the_pages_of_events_on_now_and_keeps_the_last_reading_when_a_page_fails(self):
+        feed = json.dumps([
+            {"eventID": "fest", "name": "Celebration Event", "eventType": "event", "link": "https://leekduck.com/events/fest/",
+             "start": "2026-12-08T10:00:00.000", "end": "2026-12-14T20:00:00.000"},
+            {"eventID": "far", "name": "Far Event", "eventType": "event", "link": "https://leekduck.com/events/far/",
+             "start": "2027-01-20T10:00:00.000", "end": "2027-01-24T20:00:00.000"},
+            {"eventID": "elsewhere", "name": "Other Site", "eventType": "event", "link": "https://example.test/x/",
+             "start": "2026-12-08T10:00:00.000", "end": "2026-12-14T20:00:00.000"},
+        ]).encode()
+        asked, offline = [], []
+
+        def fetch(url):
+            asked.append(url)
+            if url == events.SOURCE_URL:
+                return feed
+            if offline:
+                raise OSError("offline")
+            return EVENT_PAGE
+
+        now = datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc)
+        with TemporaryDirectory() as folder:
+            manifest = events.update(Path(folder), fetch, now=now)
+            self.assertEqual(asked, [events.SOURCE_URL, "https://leekduck.com/events/fest/"])
+            self.assertEqual(manifest["page_raids"], 1)
+            listing = events.current(Path(folder))
+            self.assertEqual(listing["page_raids"], {"fest": {"1": ["Mr. Leaf"], "3": ["Wave", "Alolan Flame"]}})
+            offline.append(True)
+            events.update(Path(folder), fetch, now=now.replace(minute=30))
+            self.assertEqual(events.current(Path(folder))["page_raids"], listing["page_raids"])
+            shown = events.view(listing, reference(), now=datetime(2026, 12, 8, 12, 0))
+            fest = next(e for e in shown["events"] if e["id"] == "fest")
+            self.assertEqual([(b["name"], b["tier"], b["mapped"]) for b in fest["page_raids"]],
+                             [("Mr. Leaf", "1", False), ("물몬", "3", True), ("불꽃몬 (알로라)", "3", True)])

@@ -442,7 +442,20 @@ async function recommendAll() {
   results.clear();
   renderList();
   const tabTest = TABS.find(([id]) => id === activeTab)?.[2] ?? (() => false);
-  const firsts = groups().map(g => g[0]).sort((a, b) => tabTest(b) - tabTest(a));
+  let firsts = groups().map(g => g[0]).sort((a, b) => tabTest(b) - tabTest(a));
+  // Saved results (also those the server calculated ahead) all at once; only the rest one by one.
+  try {
+    const saved = await jsonResponse(await fetch("api/raids/current/cached", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: listing.version, ...options }),
+    }));
+    if (mine !== run) return;
+    const found = new Map(saved.results.map(r => [`${r.kind}-${r.index}`, r]));
+    for (const boss of firsts) if (found.has(key(boss))) showResult(boss, found.get(key(boss)));
+    firsts = firsts.filter(boss => !found.has(key(boss)));
+  } catch (error) {
+    if (error.status === 409) { status.textContent = error.message; return; }
+  }
   let done = 0;
   for (const boss of firsts) {
     if (mine !== run) return;  // a newer run started

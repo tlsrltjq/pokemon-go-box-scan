@@ -1,6 +1,7 @@
 import base64
 import binascii
 import contextvars
+import functools
 import json
 import re
 import secrets
@@ -22,6 +23,7 @@ from . import species as species_names
 from .species import TEMP_NAMES
 from .analysis import LIVE_FILE, RESULT, detail_frame
 from .box import BoxStore, CodeTaken, Conflict
+from .prewarm import Prewarmer
 from .store import JobStore
 from .video import MAX_FRAMES
 
@@ -89,6 +91,7 @@ def create_app(
     live_manager: live.Manager | None = None,
     auto_backup: bool = False,
     raid_fetch=None,
+    prewarm: bool = False,
 ) -> FastAPI:
     if host != "127.0.0.1" and not lan_password:
         raise ValueError("LAN 모드에는 접속 암호가 필요합니다.")
@@ -133,15 +136,32 @@ def create_app(
                     print(f"자동 백업을 만들지 못했습니다({profile['name']}): {error}", flush=True)
             stop_backups.wait(AUTO_BACKUP_CHECK_SECONDS)
 
+    # Recommendations calculated ahead in the background (prewarm.py): woken by changes, paused while the
+    # user's own recommendation is calculated or a live capture runs.
+    calculating = [0]
+    calculating_lock = threading.Lock()
+    recent_options: dict[tuple[str, str], dict] = {}  # (profile, kind) -> the settings last asked for
+
+    def capturing() -> bool:
+        session = getattr(capture, "session", None)
+        return session is not None and not session.finished.is_set()
+
+    warmer = Prewarmer(lambda: warm_jobs(), busy=lambda: calculating[0] > 0 or capturing(),
+                       log=lambda message: print(message, flush=True))
+
     @asynccontextmanager
     async def lifespan(_app):
         if auto_backup:
             threading.Thread(target=backup_loop, daemon=True).start()
+        if prewarm:
+            warmer.start()
         yield
+        warmer.stop()
         stop_backups.set()
         capture.shutdown()  # finish the live scan with what it has read
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.warmer = warmer  # tests run a round directly
 
     @app.middleware("http")
     async def protect_local_data(request: Request, call_next):
@@ -166,6 +186,9 @@ def create_app(
                 return JSONResponse({"detail": "다른 사이트의 요청입니다."}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
+        if (request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400
+                and not request.url.path.endswith(("/recommend", "/cached"))):
+            warmer.nudge()  # the box, the boss list or a chosen tier may have changed
         return response
 
     app.add_middleware(
@@ -419,11 +442,57 @@ def create_app(
         boss = next((b for b in bosses or [] if b["index"] == payload.get("index")), None)
         if boss is None:
             raise HTTPException(404, "목록에서 그 보스를 찾지 못했습니다.")
+        with calculating_lock:
+            calculating[0] += 1
         try:
             result = await run_in_threadpool(raid_bosses.recommend, store.root, data, box_of().list(), boss, payload)
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
+        finally:
+            with calculating_lock:
+                calculating[0] -= 1
+        recent_options[(profile_id(), kind)] = result["options"]  # as the cache key has them
         return {"kind": kind, "index": boss["index"], **result}
+
+    @app.post("/api/raids/current/cached")
+    async def raids_cached(request: Request):
+        """Every saved recommendation of the current bosses for these settings, at once; nothing is calculated.
+        The page shows these first and asks /recommend only for the rest."""
+        payload = await _json_body(request)
+        data = load_reference()
+        listing = raid_listing(data)
+        if not listing["version"] or payload.get("version") != listing["version"]:
+            raise HTTPException(409, "보스 목록이 바뀌었습니다. 화면을 새로 고치세요.")
+        entries = box_of().list()
+
+        def saved():
+            found = []
+            for boss in listing["raids"] + listing["max_battles"]:
+                if payload.get("kind") in (None, boss["kind"]):
+                    result = raid_bosses.cached(store.root, data, entries, boss, payload)
+                    if result is not None:
+                        found.append({"kind": boss["kind"], "index": boss["index"], **result})
+            return found
+
+        return {"results": await run_in_threadpool(saved)}
+
+    def warm_jobs():
+        """For the background round: every current boss of every profile, with the default settings and the
+        settings last asked for. Saved results return at once, so a round after no change is quick."""
+        data = reference.load(store.root)
+        if data is None or not data.move_stats:
+            return
+        listing = raid_listing(data)
+        for pid in [p["id"] for p in profiles.listing(store.root)] or [profiles.DEFAULT]:
+            entries = box_of(pid).list()
+            for kind, bosses in (("raid", listing["raids"]), ("max", listing["max_battles"])):
+                settings = [raid_bosses.DEFAULT_OPTIONS[kind]]
+                if (recent := recent_options.get((pid, kind))) and recent not in settings:
+                    settings.append(recent)
+                for options in settings:
+                    for boss in bosses:
+                        if boss["status"] == "ok":
+                            yield functools.partial(raid_bosses.recommend, store.root, data, entries, boss, options)
 
     @app.get("/api/max/options")
     def max_options(species: str | None = None):

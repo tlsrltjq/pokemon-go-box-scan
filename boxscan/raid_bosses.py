@@ -20,6 +20,7 @@ import hashlib
 import json
 import re
 import shutil
+import threading
 import urllib.request
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
@@ -462,8 +463,11 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
       names, while the calendar has a rotation of that kind on now, or that an ended rotation named
       (the list keeps them until its source updates: 2026-12-01 테오키스 and 메가메타그로스 ended at
       22:00 and nothing of their kind started before 06:00); with that ended rotation when there is one.
+    - replaced: 1- and 3-star bosses of the list that an event on now replaced: its page (page_raids)
+      lists bosses of that tier and the list has none of them, so the list is from before the event.
     - unmapped: calendar bosses whose name could not be mapped, so they were not compared.
-    Bosses are matched by Korean species, mega state and shadow; forms are not compared."""
+    1- and 3-star bosses come from the pages of events on now (events.page_raids); missing ones carry
+    their tier. Bosses are matched by Korean species, mega state and shadow; forms are not compared."""
     if not listing.get("version") or calendar is None:
         return None
     now = now or datetime.now(tz).replace(tzinfo=None)
@@ -499,6 +503,37 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
             started.append({"name": event["name"], "bosses": names or [b["name"] for b in bosses],
                             "start": _minutes(event["start"]), "end": _minutes(event["end"])})
 
+    # 1- and 3-star bosses from the pages of events on now (2026-12-08: 한카리아스·고릴타 from 10:00 in Seoul
+    # while the source still listed 냐르샤 alone).
+    pages = calendar.get("page_raids") or {}
+    replaced = []
+    paged = [e for e in calendar["events"] if e["id"] in pages and e["type"] != "raid-battles" and live(e)]
+    for event in sorted(paged, key=lambda e: (e["start"] or now, e["name"])):
+        bosses = events.page_raid_bosses(event, pages, reference, english)
+        names = []
+        for tier in ("1", "3"):
+            on_page = [b for b in bosses if b["tier"] == tier]
+            for boss in on_page:
+                if not boss["mapped"] and boss["name"] not in unmapped:
+                    unmapped.append(boss["name"])
+            keys = {_key(b) for b in on_page if b["mapped"]}
+            source = [b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == tier and not b["shadow"]]
+            if keys and not keys & {_key(b) for b in source}:
+                for boss in source:
+                    if all(r["label"] != boss["label"] for r in replaced):  # 탱그릴 and its female form: one line
+                        replaced.append({"label": boss["label"], "index": boss["index"], "event": event["name"],
+                                         "start": _minutes(event["start"])})
+            for boss in (b for b in on_page if b["mapped"]):
+                names.append(boss["name"])
+                if _key(boss) not in listed and all(m["name"] != boss["name"] for m in missing):
+                    missing.append({"name": boss["name"], "dex": boss["dex"], "temp": boss["temp"], "event": event["name"],
+                                    "start": _minutes(event["start"]), "end": _minutes(event["end"]),
+                                    "species": boss["species"], "shadow": boss["shadow"], "form": boss.get("form"),
+                                    "link": event.get("link"), "tier": tier, "event_type": event["type"]})
+        if names and event["start"] is not None and event["start"] > fetched:
+            started.append({"name": event["name"], "bosses": names,
+                            "start": _minutes(event["start"]), "end": _minutes(event["end"])})
+
     ended = sorted((e for e in rotations if e["end"] is not None and e["end"] <= now), key=lambda e: e["end"],
                    reverse=True)
     ended_keys = [(e, {_key(b) for b in events.raid_bosses(e, reference, english) if b["mapped"]}) for e in ended]
@@ -520,7 +555,8 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
         "now": _minutes(now), "list_fetched_at": _minutes(fetched),
         "calendar_version": manifest.get("version"), "calendar_fetched_at": _minutes(_local(manifest["fetched_at"], tz)),
         "live_rotations": sum(1 for e in rotations if live(e)),
-        "started_after_fetch": started, "missing": missing, "not_in_calendar": extra, "unmapped": unmapped,
+        "started_after_fetch": started, "missing": missing, "not_in_calendar": extra, "replaced": replaced,
+        "unmapped": unmapped,
     }
 
 
@@ -544,19 +580,22 @@ def _calendar_raid(reference: Reference, missing: dict, index: int) -> dict | No
     if temp and temp not in (reference.temp_stats or {}).get(pokemon_id, {}):
         return None
     form = missing.get("form") if missing.get("form") and _known_form(reference, pokemon_id, missing["form"]) else None
-    tier = _calendar_tier(missing["event"], pokemon_id, temp, shadow)
+    tier = missing.get("tier") or _calendar_tier(missing["event"], pokemon_id, temp, shadow)
+    kind = missing.get("event_type") or "raid-battles"
     form_name = display_name(pokemon_id, form)
     name = (raid.temp_name(species, temp) if temp else species) + (f" ({form_name})" if form_name else "")
     return {
         "kind": "raid", "status": "ok", "reason": None, "index": index,
         "source": {"level": "calendar", "id": species, "form": form, "cp_range": None, "name_en": missing["event"]},
-        "notes": [f"이벤트 달력의 '{missing['event']}' 일정에서 가져온 보스입니다. 출처 목록은 아직 바뀌지 않았습니다."],
+        "notes": [f"이벤트 '{missing['event']}'의 페이지(LeekDuck)에 실린 {raid.RULESET['tiers'][tier]['name']} 보스입니다. "
+                  "출처 목록은 아직 바뀌지 않았습니다." if missing.get("tier") else
+                  f"이벤트 달력의 '{missing['event']}' 일정에서 가져온 보스입니다. 출처 목록은 아직 바뀌지 않았습니다."],
         "label": ("그림자 " if shadow else "") + name,
         "species": species, "pokemon_id": pokemon_id, "form": form, "form_name": form_name,
         "temp": temp, "temp_name": TEMP_NAMES.get(temp) if temp else None, "variant": None,
         "tier": tier, "tier_name": raid.RULESET["tiers"][tier]["name"], "shadow": shadow,
         "types": [raid.TYPE_NAMES.get(t, t) for t in raid._types(reference, pokemon_id, form, temp)],
-        "calendar_event": {"name": missing["event"], "type_name": events.TYPE_NAMES["raid-battles"],
+        "calendar_event": {"name": missing["event"], "type_name": events.TYPE_NAMES.get(kind, kind),
                            "start": missing["start"], "end": missing["end"], "status": "live", "link": missing.get("link")},
     }
 
@@ -572,7 +611,9 @@ def with_calendar(listing: dict, calendar: dict | None, reference: Reference | N
     has each rotation's local start and end, so:
     - bosses of 5-star, mega and shadow rotations that ended are left out (ended_raids keeps them);
     - bosses of rotations on now that the list lacks are added (calendar_added), from CALENDAR_INDEX.
-    1- and 3-star bosses still come only from the source: the calendar does not list them.
+    - 1- and 3-star bosses that the page of an event on now lists are added the same way, and the list's
+      bosses of that tier are left out when the list has none of them (replaced). Other 1- and 3-star
+      bosses still come only from the source.
     The comparison stays in calendar_check (taken before these changes)."""
     check = calendar_check(listing, calendar, reference, now, tz)
     listing["calendar_check"] = check
@@ -580,6 +621,7 @@ def with_calendar(listing: dict, calendar: dict | None, reference: Reference | N
     if not check or reference is None:
         return listing
     ended = {b["label"]: b["ended"] for b in check["not_in_calendar"] if b["ended"]}
+    ended |= {b["label"]: {"name": b["event"], "end": b["start"], "replaced": True} for b in check["replaced"]}
     listing["ended_raids"] = [{"label": b["label"], "ended": ended[b["label"]]}
                               for b in listing["raids"] if b["label"] in ended]
     added = []
@@ -640,12 +682,15 @@ def mega_mode(raw: dict) -> str:
     return mode
 
 
-def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, raw_options: dict) -> dict:
-    """The recommendation for one mapped boss, from the cache when nothing it depends on changed."""
-    if boss["status"] != "ok":
-        raise raid.RaidError(boss["reason"])
+# Settings of the 레이드 추천 and 맥스배틀 추천 pages when they open (raids.js readOptions), calculated ahead.
+DEFAULT_OPTIONS = {"raid": {"weather": "", "trainers": 1, "mega": "off", "rejoin_delay_s": 10},
+                   "max": {"weather": "", "trainers": 1}}
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _cache_path(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, options: dict) -> Path:
     kind = boss["kind"]
-    options = _options(kind, raw_options)
     key_data = {
         "engine": raid.ENGINE_VERSION if kind == "raid" else max_battle.ENGINE_VERSION,
         "ruleset": raid.RULESET["version"] if kind == "raid" else max_battle.RULESET["version"],
@@ -654,13 +699,53 @@ def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: d
         "boss": {k: boss[k] for k in ("kind", "species", "form", "temp", "tier", "shadow")},
     }
     key = hashlib.sha256(json.dumps(key_data, sort_keys=True).encode()).hexdigest()[:32]
-    cache = root(data_dir) / "cache"
-    path = cache / f"{key}.json"
+    return root(data_dir) / "cache" / f"{key}.json"
+
+
+def _read(path: Path) -> dict | None:
     if path.is_file():
         try:
             return {**json.loads(path.read_text(encoding="utf-8")), "cached": True}
         except (OSError, ValueError):
             pass
+    return None
+
+
+def cached(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, raw_options: dict) -> dict | None:
+    """The saved recommendation for one mapped boss, or None; never calculates."""
+    if boss["status"] != "ok":
+        return None
+    try:
+        options = _options(boss["kind"], raw_options)
+    except raid.RaidError:
+        return None
+    return _read(_cache_path(data_dir, reference, entries, boss, options))
+
+
+def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, raw_options: dict) -> dict:
+    """The recommendation for one mapped boss, from the cache when nothing it depends on changed. The same
+    recommendation is calculated once at a time: a request waits for the background round (prewarm) that is
+    already calculating it, and then reads its result."""
+    if boss["status"] != "ok":
+        raise raid.RaidError(boss["reason"])
+    kind = boss["kind"]
+    options = _options(kind, raw_options)
+    path = _cache_path(data_dir, reference, entries, boss, options)
+    if (saved := _read(path)) is not None:
+        return saved
+    with _locks_guard:
+        lock = _locks.setdefault(path.name, threading.Lock())
+        if len(_locks) > 2000:
+            for name in [n for n, held in _locks.items() if not held.locked() and n != path.name]:
+                del _locks[name]
+    with lock:
+        if (saved := _read(path)) is not None:
+            return saved
+        return _calculate(path, reference, entries, boss, kind, options)
+
+
+def _calculate(path: Path, reference: Reference, entries: list[dict], boss: dict, kind: str, options: dict) -> dict:
+    cache = path.parent
     if kind == "raid":
         report = raid.recommend(reference, entries, boss["species"], boss["tier"], form=boss["form"],
                                 temp=boss["temp"], weather=options["weather"], mega=options["mega"],

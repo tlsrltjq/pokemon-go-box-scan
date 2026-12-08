@@ -4,6 +4,8 @@ Only synthetic boss lists and a synthetic reference are used; nothing goes to th
 """
 import json
 import math
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -237,6 +239,42 @@ class CalendarCheckTests(unittest.TestCase):
         self.assertEqual(listing["raids"], sorted(listing["raids"], key=raid_bosses._order))
         self.assertIn("메가풀몬", [m["name"] for m in listing["calendar_check"]["missing"]])
 
+    def test_event_page_bosses_replace_a_list_from_before_the_event(self):
+        """2026-12-08 in Seoul: the event's page listed 한카리아스·고릴타 in 3-star raids from 10:00, the
+        source list still had 냐르샤 alone. A tier whose page bosses the list has none of is replaced; a
+        tier the list already follows only gets the bosses it lacks."""
+        cal = calendar([{"eventID": "fest", "name": "Celebration Event", "eventType": "event",
+                         "link": "https://leekduck.com/events/fest/",
+                         "start": "2026-11-29T10:00:00.000", "end": "2026-12-05T20:00:00.000"},
+                        {"eventID": "later", "name": "Later Event", "eventType": "event",
+                         "start": "2026-12-01T10:00:00.000", "end": "2026-12-05T20:00:00.000"}])
+        cal["page_raids"] = {"fest": {"1": ["Mr. Leaf", "Wave"], "3": ["Wave", "Unknownmon"]},
+                             "later": {"3": ["Mr. Leaf"]}}  # not on yet
+        check = raid_bosses.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
+        self.assertEqual([(r["label"], r["event"], r["start"]) for r in check["replaced"]],
+                         [("불꽃몬 (알로라의 모습)", "Celebration Event", "2026-11-29T10:00")])
+        self.assertEqual([(m["name"], m["tier"]) for m in check["missing"]], [("물몬", "1")])  # one boss, first tier
+        self.assertEqual(check["unmapped"], ["Unknownmon"])
+        self.assertEqual(check["started_after_fetch"][0]["bosses"], ["풀몬", "물몬", "물몬"])
+
+        listing = raid_bosses.with_calendar(self.listing, cal, self.data, now=self.now, tz=KST)
+        labels = [(b["label"], b["tier"]) for b in listing["raids"] if b["status"] == "ok" and not b["shadow"]]
+        self.assertNotIn(("불꽃몬 (알로라의 모습)", "3"), labels)
+        self.assertIn(("물몬", "1"), labels)
+        self.assertEqual(listing["ended_raids"], [{"label": "불꽃몬 (알로라의 모습)", "ended": {
+            "name": "Celebration Event", "end": "2026-11-29T10:00", "replaced": True}}])
+        added = next(b for b in listing["raids"] if b["source"]["level"] == "calendar")
+        self.assertEqual(added["calendar_event"]["type_name"], "이벤트")
+        self.assertIn("페이지", added["notes"][0])
+        self.assertIn(("그림자 불꽃몬", "3"), [(b["label"], b["tier"]) for b in listing["raids"] if b.get("shadow")])
+
+    def test_event_page_bosses_the_list_already_has_change_nothing(self):
+        cal = calendar([{"eventID": "fest", "name": "Celebration Event", "eventType": "event",
+                         "start": "2026-11-20T10:00:00.000", "end": "2026-12-05T20:00:00.000"}])
+        cal["page_raids"] = {"fest": {"3": ["Alolan Flame"]}}
+        check = raid_bosses.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
+        self.assertEqual((check["replaced"], check["missing"], check["started_after_fetch"]), ([], [], []))
+
     def test_calendar_tiers(self):
         self.assertEqual(raid_bosses._calendar_tier("Mega Slowbro in Mega Raids", 80, "MEGA", False), "mega")
         self.assertEqual(raid_bosses._calendar_tier("Mega Rayquaza in Mega Raids", 384, "MEGA", False), "mega_legendary")
@@ -324,6 +362,35 @@ class RecommendCacheTests(unittest.TestCase):
 
     def boss(self, level, pokemon="FLAME", kind="raids"):
         return next(b for b in self.listing[kind] if b["source"]["level"] == level and b["source"]["id"] == pokemon)
+
+    def test_saved_result_is_read_without_calculating_and_one_calculation_runs_at_a_time(self):
+        from unittest import mock
+        from boxscan import raid
+        boss = self.boss("lvl5")
+        self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {}))
+        real, calls, gate = raid.recommend, [], threading.Event()
+
+        def slow(*args, **kwargs):
+            calls.append(1)
+            gate.wait(5)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(raid, "recommend", slow):
+            results = []
+            threads = [threading.Thread(target=lambda: results.append(
+                raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {}))) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            time.sleep(0.2)
+            gate.set()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(len(calls), 1)  # the second request waited and read the first one's result
+        self.assertEqual(sorted(r["cached"] for r in results), [False, True])
+        saved = raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"trainers": "1"})
+        self.assertTrue(saved["cached"])
+        self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"}))
+        self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "HAIL"}))
 
     def test_result_is_cached_until_the_box_or_options_change(self):
         boss = self.boss("lvl5")
@@ -491,6 +558,29 @@ class CurrentRaidApiTests(unittest.TestCase):
                                           json={**body, "version": "old"}).status_code, 409)
         self.assertEqual(self.client.post("/api/raids/current/recommend", json=body,
                                           headers={"Origin": "http://evil.example"}).status_code, 403)
+
+    def test_saved_results_at_once_and_the_background_round(self):
+        listing = self.client.post("/api/raids/current/refresh").json()
+        body = {"version": listing["version"], "weather": "", "trainers": "1", "mega": "off", "rejoin_delay_s": 10}
+        self.assertEqual(self.client.post("/api/raids/current/cached", json=body).json()["results"], [])
+        warmer = self.client.app.state.warmer
+        self.assertTrue(warmer.run_once())  # what the server does in the background after a change
+        saved = self.client.post("/api/raids/current/cached", json=body).json()["results"]
+        ok = [b for b in listing["raids"] + listing["max_battles"] if b["status"] == "ok"]
+        self.assertEqual(sorted((r["kind"], r["index"]) for r in saved), sorted((b["kind"], b["index"]) for b in ok))
+        self.assertTrue(all(r["cached"] for r in saved))
+        only_max = self.client.post("/api/raids/current/cached", json={**body, "kind": "max"}).json()["results"]
+        self.assertEqual({r["kind"] for r in only_max}, {"max"})
+        self.assertEqual(self.client.post("/api/raids/current/cached", json={**body, "weather": "RAINY"}).json()["results"], [])
+        self.assertEqual(self.client.post("/api/raids/current/cached", json={**body, "version": "old"}).status_code, 409)
+        # settings the user asked for join the next round
+        boss = ok[0]
+        rainy = self.client.post("/api/raids/current/recommend", json={**body, "weather": "RAINY", "kind": boss["kind"],
+                                                                      "index": boss["index"]}).json()
+        self.assertFalse(rainy["cached"])
+        self.assertTrue(warmer.run_once())
+        rainy_saved = self.client.post("/api/raids/current/cached", json={**body, "weather": "RAINY", "kind": "raid"})
+        self.assertEqual(len(rainy_saved.json()["results"]), sum(1 for b in ok if b["kind"] == "raid"))
 
     def test_failed_refresh_keeps_the_list_and_says_why(self):
         self.client.post("/api/raids/current/refresh")

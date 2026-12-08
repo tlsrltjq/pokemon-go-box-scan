@@ -375,6 +375,7 @@ GET  /api/battle-bosses              모드/폼/등급별 보스
 GET  /api/raids/current              (구현) 저장된 현재 보스 목록과 매핑 결과
 POST /api/raids/current/refresh      (구현) 사용자가 누를 때만 보스 목록 내려받기
 POST /api/raids/current/recommend    (구현) 보스 하나의 추천, 박스·설정이 같으면 저장된 결과
+POST /api/raids/current/cached       (구현) 현재 보스들의 저장된 추천을 한 번에(계산하지 않음, 서버가 뒤에서 미리 계산)
 POST /api/battles/recommend          모드별 추천
 GET  /api/game-data/version         출처·활성 버전·지원 범위
 POST /api/game-data/update          수동 기준 데이터 갱신

@@ -98,7 +98,7 @@ def main() -> None:
         adopted = profiles.adopt_root(args.data_dir)  # an older version's 기본 box becomes a profile
         if adopted:
             print(f"데이터 폴더의 박스를 '{adopted['name']}' 프로필({adopted['id']})로 옮겼습니다.")
-        uvicorn.run(create_app(args.data_dir, host, password, auto_backup=True), host=host, port=args.port,
+        uvicorn.run(create_app(args.data_dir, host, password, auto_backup=True, prewarm=True), host=host, port=args.port,
                     proxy_headers=False)
         return
 
@@ -194,7 +194,9 @@ def main() -> None:
             from . import events
             print(f"이벤트 달력을 내려받습니다 ({events.SOURCE_NAME}): {events.SOURCE_URL}")
             try:
-                print(f"  이벤트 {events.update(args.data_dir)['count']}개")
+                calendar = events.update(args.data_dir)
+                print(f"  이벤트 {calendar['count']}개 · 이벤트 페이지에서 읽은 1·3성 보스 {calendar['page_raids']}개 이벤트"
+                      f" · 맥스배틀 등급 {calendar['page_tiers']}개")
             except (OSError, ValueError) as error:
                 print(f"  갱신하지 못했습니다. 기존 달력을 유지합니다: {error}")
         listing = raid_bosses.current(args.data_dir)

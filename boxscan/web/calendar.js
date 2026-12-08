@@ -106,7 +106,7 @@ function renderListCheck(box, check) {
   // The server already applies the calendar (raid_bosses.with_calendar): bosses of rotations on now are
   // added and bosses of ended rotations left out, so these lines say what it changed.
   if (check.missing.length) {
-    lines.push(element("p", { class: "muted" }, "출처 목록에 아직 없어 이벤트 달력에서 넣은 보스: " +
+    lines.push(element("p", { class: "muted" }, "출처 목록에 아직 없어 이벤트 달력·이벤트 페이지에서 넣은 보스: " +
       check.missing.map(m => `${m.name} (${atLocal(m.end)}까지)`).join(", ") + "."));
   }
   const ended = check.not_in_calendar.filter(b => b.ended);
@@ -115,6 +115,14 @@ function renderListCheck(box, check) {
     lines.push(element("p", { class: "muted" }, "달력상 끝나서 목록에서 뺀 보스: " +
       ended.map(b => `${b.label} (${atLocal(b.ended.end)} 종료)`).join(", ") + "."));
   }
+  const byEvent = new Map();
+  for (const b of check.replaced ?? []) {
+    const head = `${b.event}, ${atLocal(b.start)} 시작`;
+    byEvent.set(head, [...(byEvent.get(head) ?? []), b.label]);
+  }
+  for (const [head, labels] of byEvent) {
+    lines.push(element("p", { class: "muted" }, `이벤트 레이드로 바뀌어 목록에서 뺀 보스 (${head}): ${labels.join(", ")}.`));
+  }
   if (other.length) {
     lines.push(element("p", { class: "muted" }, "달력의 진행 중 레이드 일정에 없는 목록 보스: " +
       other.map(b => b.label).join(", ") + ". 달력에 따로 실리지 않은 보스이거나 바뀐 보스일 수 있습니다."));
@@ -122,7 +130,7 @@ function renderListCheck(box, check) {
   if (check.started_after_fetch.length) {
     lines.push(element("p", { class: "warn-text" }, `목록을 받은 ${atLocal(check.list_fetched_at)} 뒤에 시작한 레이드 일정이 있습니다: ` +
       check.started_after_fetch.map(e => `${e.bosses.join(", ") || e.name} (${atLocal(e.start)} 시작)`).join(", ") +
-      ". 5성·메가·그림자 보스는 달력으로 맞췄지만, 1성·3성 보스는 출처 목록에서만 오므로 갱신해 보세요."));
+      ". 5성·메가·그림자 보스와 이벤트 페이지에 실린 1성·3성 보스는 맞췄지만, 그 밖의 1성·3성 보스는 출처 목록에서만 오므로 갱신해 보세요."));
   }
   if (check.unmapped.length) {
     lines.push(element("p", { class: "muted" }, `이름을 바꾸지 못해 비교하지 못한 달력 보스: ${check.unmapped.join(", ")}`));
@@ -180,8 +188,8 @@ function showCalendar() {
 
   // 오늘: the raid bosses on now and what else happens today (raid hour, spotlight, community day, max monday).
   const raidBosses = new Map();
-  for (const event of live.filter(e => e.raid)) {
-    for (const boss of event.bosses) {
+  for (const event of live.filter(e => e.raid || e.page_raids?.length)) {
+    for (const boss of [...event.bosses, ...(event.page_raids ?? [])]) {
       const name = boss.name.replace(/\s*\(.*\)$/, "");
       if (!raidBosses.has(name)) raidBosses.set(name, { boss, event });
     }
@@ -248,7 +256,9 @@ function showCalendar() {
 function scheduleFor(boss) {
   if (!calendar?.events || boss.status !== "ok") return null;
   const match = calendar.events.find(event => event.status !== "ended" && event.raid && event.bosses.some(b =>
-    b.species === boss.species && (b.temp ?? null) === (boss.temp ?? null) && b.shadow === Boolean(boss.shadow)));
+    b.species === boss.species && (b.temp ?? null) === (boss.temp ?? null) && b.shadow === Boolean(boss.shadow)))
+    ?? calendar.events.find(event => event.status !== "ended" && (event.page_raids ?? []).some(b =>
+      b.species === boss.species && b.tier === boss.tier && !boss.temp && !boss.shadow));
   if (!match) return null;
   const end = parseLocal(match.end);
   const start = parseLocal(match.start);
