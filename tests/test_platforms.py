@@ -127,7 +127,8 @@ class WindowsEngineTests(unittest.TestCase):
         with mock.patch.object(windows.subprocess, "run", return_value=completed) as run:
             result = windows.WindowsMediaOcr().recognize([Path("a.jpg")], "powershell.exe")
         command = run.call_args.args[0]
-        self.assertEqual(command[command.index("-File") + 1:], [str(windows.SCRIPT), "ko", str(windows.SCALE), "a.jpg"])
+        # a.jpg cannot be read, so its width is unknown: the narrow frames' scale
+        self.assertEqual(command[command.index("-File") + 1:], [str(windows.SCRIPT), "ko", str(windows.NARROW_SCALE), "a.jpg"])
         self.assertEqual(run.call_args.kwargs["encoding"], "utf-8")
         self.assertEqual(result[Path("a.jpg")]["lines"][0]["text"], "망나뇽")
 
@@ -145,6 +146,22 @@ class WindowsEngineTests(unittest.TestCase):
         self.assertTrue(before.startswith("windows-media-ocr-ko/"))
         with mock.patch.object(windows, "SCALE", windows.SCALE + 1):
             self.assertNotEqual(engine.version(), before)
+
+    def test_frames_are_enlarged_by_their_width(self):
+        """720 px wide review frames are read at 2x, narrow ones (332 px, older scans) at 3x (2026-12-08)."""
+        def jpeg_header(width, height):  # just the start-of-frame marker the width is read from
+            return (bytes([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8]) + height.to_bytes(2, "big")
+                    + width.to_bytes(2, "big") + bytes(12))
+        with TemporaryDirectory() as folder:
+            wide, narrow = Path(folder) / "wide.jpg", Path(folder) / "narrow.jpg"
+            wide.write_bytes(jpeg_header(720, 1560))
+            narrow.write_bytes(jpeg_header(332, 720))
+            self.assertEqual((windows._jpeg_width(wide), windows._jpeg_width(narrow)), (720, 332))
+            completed = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+            with mock.patch.object(windows.subprocess, "run", return_value=completed) as run:
+                windows.WindowsMediaOcr().recognize([wide, narrow, wide], "powershell.exe")
+            calls = [call.args[0][call.args[0].index("-File") + 2:] for call in run.call_args_list]
+            self.assertEqual(calls, [["ko", "2", str(wide), str(wide)], ["ko", "3", str(narrow)]])
 
 
 DRAW = """param([string]$Out)

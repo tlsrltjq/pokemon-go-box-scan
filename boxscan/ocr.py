@@ -4,11 +4,16 @@ Nothing leaves the computer: every engine runs locally and makes no network call
 """
 from pathlib import Path
 
-from .platforms import TOOL_DIR, OcrEngine, ocr_engine
+from .platforms import TOOL_DIR, OcrEngine, ocr_engine, scale_filter
 
 
 def engine() -> OcrEngine:
     return ocr_engine()
+
+
+def frame_scale(side: int | None = None) -> str:
+    """FFmpeg scale filter for the review frames this computer's OCR engine reads (or `side`)."""
+    return scale_filter(side or engine().frame_side)
 
 
 def unavailable() -> str | None:

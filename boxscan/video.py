@@ -3,6 +3,7 @@ import sys
 import traceback
 from collections.abc import Callable
 
+from .ocr import frame_scale
 from .store import JobStore
 
 # Ten minutes, the same as a live capture. A screen recording saved on the iPhone while the Mac
@@ -19,8 +20,9 @@ Analyzer = Callable[[str], object]
 SKIPPED = "이 컴퓨터에서 OCR을 실행할 수 없어 분석을 건너뛰었습니다. doctor 명령으로 OCR 상태를 확인하세요."
 
 
-def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None) -> bool:
+def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, frame_side: int | None = None) -> bool:
     """Extract review frames for the next queued scan, then analyze them if possible.
+    The frames are sized for this computer's OCR engine (`frame_side` overrides it).
 
     The scan becomes ready as soon as the frames exist, so the browser can show them while
     the slower OCR and IV analysis continues. An analysis failure never hides the frames.
@@ -40,10 +42,7 @@ def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None) -> 
                 "-map", "0:v:0", "-an", "-sn", "-dn", "-filter_threads", "1",
                 # One frame past the limit tells a longer video apart from one that fits.
                 "-t", str(MAX_VIDEO_SECONDS + SAMPLE_SECONDS),
-                "-vf", (
-                    f"fps=1/{SAMPLE_SECONDS}:start_time=0:round=up,"
-                    "scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2"
-                ),
+                "-vf", f"fps=1/{SAMPLE_SECONDS}:start_time=0:round=up,{frame_scale(frame_side)}",
                 "-frames:v", str(MAX_FRAMES + 1), "-q:v", "3",
                 str(folder / "frame-%03d.jpg"),
             ],

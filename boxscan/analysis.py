@@ -86,7 +86,7 @@ def dense_reader(ffmpeg: str, folder: Path, tool: Path | None) -> Recover:
                 [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
                  "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(folder / "source"),
                  "-map", "0:v:0", "-an", "-sn", "-dn",
-                 "-vf", f"fps={RECOVER_FPS},scale=720:720:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                 "-vf", f"fps={RECOVER_FPS},{ocr.frame_scale()}",
                  "-q:v", "3", str(work / "r-%03d.jpg")],
                 check=True, capture_output=True, timeout=120,
             )
@@ -415,8 +415,11 @@ def fill_from_names(moves: dict, data, species: str | None, form: str | None) ->
     return filled
 
 
+SUSPECT_KINDS = ("not_in_learnset", "other_slot")
+
+
 def suspect_move(move: dict | None) -> bool:
-    return bool(move) and (move.get("match") == "none" or move.get("marker_kind") == "not_in_learnset")
+    return bool(move) and (move.get("match") == "none" or move.get("marker_kind") in SUSPECT_KINDS)
 
 
 def _reference(data_dir: Path) -> reference.Reference | None:

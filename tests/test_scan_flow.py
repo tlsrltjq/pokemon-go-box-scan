@@ -236,13 +236,30 @@ class ScanFlowTests(unittest.TestCase):
         )
         response = self.upload(sample.name, sample.read_bytes())
         self.assertEqual(response.status_code, 202)
-        self.assertTrue(run_next(self.store, FFMPEG))
+        self.assertTrue(run_next(self.store, FFMPEG, frame_side=720))
         result = self.client.get(f"/api/scans/{response.json()['id']}").json()
         self.assertEqual(result["status"], "ready", result)
         self.assertIsNone(result["notice"])
         self.assertEqual(len(result["frames"]), 3)
         # Review frames keep the portrait shape at the size the IV and OCR rules were tuned on.
         self.assertEqual(jpeg_size(self.client.get(result["frames"][0]).content), (332, 720))
+
+    @unittest.skipUnless(FFMPEG, "FFmpeg not installed")
+    def test_review_frames_follow_the_ocr_engines_size(self):
+        """Windows OCR reads 720x1560 frames (2026-12-08); Apple Vision keeps 332x720. A recording
+        smaller than that is not enlarged past 720."""
+        from boxscan.platforms import ocr_engine
+        self.assertEqual((ocr_engine("apple-vision").frame_side, ocr_engine("windows-media-ocr").frame_side),
+                         (720, 1560))
+        for size, side, expected in (("884x1916", 720, (332, 720)), ("884x1916", 1560, (720, 1560)),
+                                     ("332x720", 1560, (332, 720)), ("1916x884", 1560, (1560, 720))):
+            sample = self.root / f"{size}-{side}.mp4"
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", f"color=c=blue:s={size}:r=2", "-t", "1",
+                            "-c:v", "mpeg4", str(sample)], check=True, timeout=60)
+            response = self.upload(sample.name, sample.read_bytes())
+            self.assertTrue(run_next(self.store, FFMPEG, frame_side=side))
+            result = self.client.get(f"/api/scans/{response.json()['id']}").json()
+            self.assertEqual(jpeg_size(self.client.get(result["frames"][0]).content), expected, (size, side))
 
     @unittest.skipUnless(FFMPEG, "FFmpeg not installed")
     def test_video_longer_than_limit_keeps_first_part_and_says_so(self):

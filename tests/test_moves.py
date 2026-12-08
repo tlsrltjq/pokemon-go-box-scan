@@ -71,6 +71,25 @@ def option(name, votes, together=False):
     return {"value": name, "votes": votes, "observations": 4, "together": together}
 
 
+class SlotTests(unittest.TestCase):
+    """A normal attack read in the charged slot, or the other way round, is suspect (2026-12-08:
+    레시라무's 불꽃엄니 read as a charged attack passed the auto-save rule)."""
+
+    def test_move_of_the_other_slot_is_suspect(self):
+        from boxscan.analysis import suspect_move
+        data = synthetic_reference()
+        moves = {"fast": voted("기술11번", 11), "charged": [voted("기술1번", 1), voted("기술12번", 12)]}
+        annotate(moves, data, "테스트몬2")
+        self.assertEqual(moves["fast"]["marker_kind"], "other_slot")
+        self.assertEqual([m["marker_kind"] for m in moves["charged"]], ["other_slot", None])
+        self.assertIn("다른 칸", moves["charged"][0]["reason"])
+        self.assertEqual([suspect_move(m) for m in [moves["fast"], *moves["charged"]]], [True, True, False])
+        right = {"fast": voted("기술2번", 2), "charged": [voted("기술14번", 14)]}  # elite fast, purified
+        annotate(right, data, "테스트몬2")
+        self.assertEqual((right["fast"]["marker_kind"], right["charged"][0]["marker_kind"]),
+                         ("elite_fast", "purified"))
+
+
 class NameOnlyMoveTests(unittest.TestCase):
     """Names read without a power fill an empty slot only with a move the species can learn exactly."""
 

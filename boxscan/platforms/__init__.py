@@ -12,11 +12,22 @@ from pathlib import Path
 from typing import Protocol
 
 TOOL_DIR = Path(__file__).resolve().parents[2] / ".tooling"
+# Long side of the review frames (frame-NNN.jpg) when an engine asks for nothing else: 332x720 for a
+# portrait recording, the size the IV and reading rules were first tuned on.
+REVIEW_SIDE = 720
+
+
+def scale_filter(side: int) -> str:
+    """FFmpeg scale filter for review frames: the long side `side` px, but a recording smaller than
+    that is not enlarged past REVIEW_SIDE (no bigger frames than the video gives)."""
+    box = f"'min({side},max({REVIEW_SIDE},max(iw,ih)))'"
+    return f"scale=w={box}:h={box}:force_original_aspect_ratio=decrease:force_divisible_by=2"
 
 
 class OcrEngine(Protocol):
     name: str  # also the start of version(), recorded in analysis.json
     label: str  # shown to the user
+    frame_side: int  # long side (px) of the review frames this engine reads best
 
     def unavailable(self) -> str | None:
         """Why this engine cannot run on this computer, or None when it can."""
@@ -33,6 +44,7 @@ class Unavailable:
     """Stands in when no OCR engine exists for this computer, so callers can say why."""
 
     label = "OCR"
+    frame_side = REVIEW_SIDE
 
     def __init__(self, name: str, reason: str):
         self.name, self.reason = name, reason

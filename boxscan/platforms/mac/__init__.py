@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .. import TOOL_DIR
+from .. import REVIEW_SIDE, TOOL_DIR
 
 FOLDER = Path(__file__).parent
 VISION_SOURCE = FOLDER / "vision_ocr.swift"
@@ -44,6 +44,7 @@ class AppleVision:
 
     name = "apple-vision-accurate-ko-en"
     label = "Apple Vision OCR"
+    frame_side = REVIEW_SIDE  # 332x720: the size its reading was checked on (README 실제 영상 검증)
 
     def unavailable(self) -> str | None:
         if swiftc() is None:

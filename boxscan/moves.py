@@ -19,6 +19,7 @@ REASONS = {
     "purified": "정화된 포켓몬 전용 기술",
     "not_in_learnset": "이 포켓몬이 지금 배울 수 있는 기술 목록에 없는 기술 (예전에만 배울 수 있던 기술일 수 있음)",
     "form_change": "모습을 바꿔야 쓸 수 있는 기술 (원래 모습으로 돌아가면 다른 기술로 바뀜)",
+    "other_slot": "이 포켓몬에게는 다른 칸(노말어택·스페셜어택)의 기술: 칸을 잘못 읽었을 수 있음",
     "mega_required": "메가진화 조건 기술: 배우지 않았어도 기술 화면에 잠긴 채 보여서 스캔 결과에서는 뺍니다. "
                      "실제로 배웠다면 직접 넣으세요.",
 }
@@ -53,7 +54,8 @@ def annotate(moves: dict, reference: Reference | None, species: str | None,
     learnset = _learnset(reference, species, form)
     moves["dictionary"] = "species" if learnset else "all"
     for item in items:
-        item.update(_match(item, reference, learnset, species))
+        slot = "fast" if item is moves.get("fast") else "charged"
+        item.update(_match(item, reference, learnset, species, slot))
     if moves.get("mega_plus"):
         moves["mega_plus"].update(_mega_plus(moves["mega_plus"], reference, species))
     return moves
@@ -106,13 +108,21 @@ def _learnset(reference: Reference, species: str | None, form: str | None) -> di
             or reference.learnsets.get(f"{pokemon_id}|Normal") or {})
 
 
-def _match(item: dict, reference: Reference, learnset: dict[str, list[str]], species: str | None) -> dict:
+FAST_KEYS = ("fast", "elite_fast")
+CHARGED_KEYS = ("charged", "elite_charged", "shadow", "purified", "mega_required")
+
+
+def _match(item: dict, reference: Reference, learnset: dict[str, list[str]], species: str | None,
+           slot: str = "charged") -> dict:
     text = item["value"]
     by_korean: dict[str, list[str]] = {}
     for move_id, korean in reference.move_names.items():
         by_korean.setdefault(korean, []).append(move_id)
     candidates = {move for moves in learnset.values() for move in moves}
-    pool = {reference.move_names[m]: m for m in candidates if m in reference.move_names}
+    # The slot's own moves last, so a name both slots share resolves to this slot's move.
+    own_keys = FAST_KEYS if slot == "fast" else CHARGED_KEYS
+    ordered = sorted(candidates, key=lambda m: any(m in learnset.get(key, []) for key in own_keys))
+    pool = {reference.move_names[m]: m for m in ordered if m in reference.move_names}
 
     # An exact name always wins over a correction, even outside the learnset: OCR that reads a
     # real move name letter for letter is more likely right than a similar-looking guess.
@@ -140,9 +150,15 @@ def _match(item: dict, reference: Reference, learnset: dict[str, list[str]], spe
     if change_reason:
         kind = "form_change"
     elif learnset:
+        own, other = (FAST_KEYS, CHARGED_KEYS) if slot == "fast" else (CHARGED_KEYS, FAST_KEYS)
         regular = learnset.get("fast", []) + learnset.get("charged", [])
         special = regular + learnset.get("elite_fast", []) + learnset.get("elite_charged", [])
-        if move_id in learnset.get("mega_required", []) and move_id not in special:
+        if (any(move_id in learnset.get(key, []) for key in other)
+                and not any(move_id in learnset.get(key, []) for key in own)):
+            # 2026-12-08: 레시라무's normal attack 불꽃엄니 read in the charged slot (row roles from
+            # positions on 720x1560 frames at 1.5x) passed the auto-save rule.
+            kind = "other_slot"
+        elif move_id in learnset.get("mega_required", []) and move_id not in special:
             kind = "mega_required"
         elif move_id in learnset.get("shadow", []):
             kind = "shadow"
