@@ -8,7 +8,7 @@ each Pokémon's charged-attack use and max phase plan. Other trainers' damage an
 modelled (spec: unknown teammates count as zero contribution); an optional trainer count only
 splits the boss's single-target attacks among the lobby.
 
-Battle model (max-sim/2), deterministic:
+Battle model (max-sim/3), deterministic:
 - Normal phase: my active Pokémon uses its fast attack, and its charged attack when affordable if
   that policy deals more damage (both policies are tried). Damage uses the raid formula with STAB,
   weather and type effectiveness. Energy comes from fast attacks and damage taken (0.5 per HP).
@@ -20,7 +20,9 @@ Battle model (max-sim/2), deterministic:
   takes the field and the previous active Pokémon returns afterwards (swap time applies). The boss
   does not attack during the Max Phase. Then the meter resets.
 - Max moves: Max Attack (type of the fast attack) 250/300/350 power by level, G-Max moves
-  350/400/450, Max Guard adds a 20/40/60 HP shield (up to 3 stacked), Max Spirit heals 8/12/16 %
+  350/400/450. The forms that fight without Dynamaxing use their own move: 검왕 자시안 거수참 and 방패왕
+  자마젠타 거수탄 with a Max Attack's power, 무한다이노 다이맥스포 with a G-Max move's (max-sim/3; max-sim/2
+  gave 다이맥스포 250/300/350). Max Guard adds a 20/40/60 HP shield (up to 3 stacked), Max Spirit heals 8/12/16 %
   of max HP of the Pokémon on the field (of mine only the one using it, not those waiting in their
   balls; teammates' Pokémon are not modelled). Only moves unlocked in the box are used; Max Attack level 1 is assumed when the box
   has no max move data. Each Pokémon's three-move plan is chosen from attack-only and
@@ -47,7 +49,7 @@ from .raid import (DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, _mov
                    dodge_settings, rank)
 from .reference import Reference
 
-ENGINE_VERSION = "max-sim/2"
+ENGINE_VERSION = "max-sim/3"
 PARTY_SIZE = 3
 CANDIDATE_LIMIT = 10
 PHASE_COUNTDOWN_MS = 3000
@@ -56,6 +58,11 @@ ORB_INTERVAL_MS, ORB_ENERGY = 15_000, 10
 TARGETED_MULTIPLIER = 2.0
 MAX_ATTACK_POWER = {1: 250, 2: 300, 3: 350}
 GMAX_POWER = {1: 350, 2: 400, 3: 450}
+# 검왕 자시안, 방패왕 자마젠타 and 무한다이노 "cannot Dynamax, but can be used in Max Battles" (Bulbapedia
+# "Dynamax (GO)") with their own Max move. 거수참·거수탄 have a Max Attack's power, 다이맥스포 a G-Max move's
+# (Bulbapedia "Max Move (GO)", checked 2026-12-08). The game data has no power for Max moves; these are
+# its vfx names.
+GMAX_POWER_MOVES = {"max_dynamax_cannon"}
 GUARD_HP = {1: 20, 2: 40, 3: 60}
 SPIRIT_HEAL = {1: 0.08, 2: 0.12, 3: 0.16}
 MAX_SHIELDS = 3
@@ -131,6 +138,12 @@ def species_move(reference: Reference, pokemon_id: int, form: str | None) -> str
         or found.get(f"{pokemon_id}|Normal")
 
 
+def attack_power(data: dict | None, gmax: bool) -> dict[int, int]:
+    """Power by level of a Max attack (game data max move): G-Max moves and 다이맥스포 350/400/450, the
+    others 250/300/350."""
+    return GMAX_POWER if gmax or (data or {}).get("vfx") in GMAX_POWER_MOVES else MAX_ATTACK_POWER
+
+
 def _max_kind(name: str) -> str:
     # Typed or read short ("월", "리커버리") they are still Max Guard and Max Spirit.
     if name.endswith("월"):
@@ -182,7 +195,7 @@ def fighter(reference: Reference, entry: dict) -> tuple[MaxFighter | None, str |
     move_type = (data or {}).get("type") or fast.type
     fallback = "거다이맥스 기술" if gmax else "맥스어택"
     name = (attack_move or {}).get("name") or (data or {}).get("name") or f"{fallback} ({TYPE_NAMES.get(move_type, move_type)})"
-    power = (GMAX_POWER if gmax else MAX_ATTACK_POWER)[min(attack_level, 3)]
+    power = attack_power(data, gmax)[min(attack_level, 3)]
 
     def level_of(kind):
         move = known.get(kind)

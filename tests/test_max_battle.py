@@ -58,6 +58,20 @@ class FighterTests(unittest.TestCase):
         unnamed, _ = max_battle.fighter(self.data, max_entry(2, state="gigantamax"))
         self.assertEqual((unnamed.max_attack["name"], unnamed.max_attack["power"]), ("거다이맥스 기술 (물)", 350))
 
+    def test_own_max_moves_of_forms_that_do_not_dynamax(self):
+        # 무한다이노 다이맥스포 has a G-Max move's power, 검왕 자시안 거수참 a Max Attack's (max-sim/3)
+        self.data.max_moves = {**MAX_MOVES,
+                               "VN_BM_060": {"type": "STEEL", "kind": "attack", "name": "거수참", "vfx": "max_behemoth_blade"},
+                               "VN_BM_062": {"type": "DRAGON", "kind": "attack", "name": "다이맥스포",
+                                             "vfx": "max_dynamax_cannon"}}
+        self.data.species_max_moves = {"2|*": "VN_BM_046", "2|Normal": "VN_BM_062"}
+        cannon, _ = max_battle.fighter(self.data, max_entry(1, max_moves=[{"name": "다이맥스포", "level": 2}]))
+        self.assertEqual(cannon.max_attack, {"type": "DRAGON", "power": 400, "name": "다이맥스포", "level": 2, "gmax": False})
+        self.data.species_max_moves["2|Normal"] = "VN_BM_060"
+        blade, _ = max_battle.fighter(self.data, max_entry(1, max_moves=[{"name": "거수참", "level": 2}]))
+        self.assertEqual((blade.max_attack["type"], blade.max_attack["power"]), ("STEEL", 300))
+        self.assertEqual(max_battle.attack_power(None, False), max_battle.MAX_ATTACK_POWER)
+
     def test_ineligible_entries_say_why(self):
         self.assertEqual(max_battle.fighter(self.data, entry(1, "물몬"))[1], "다이맥스·거다이맥스 개체가 아님")
         self.assertEqual(max_battle.fighter(self.data, max_entry(1, level=None))[1], "레벨이 하나로 정해지지 않음")
