@@ -98,15 +98,17 @@ class SpriteApiTests(unittest.TestCase):
             client = TestClient(create_app(data_dir), base_url="http://localhost")
             self.assertEqual(client.get("/api/sprite", params={"dex": 2}).status_code, 404)
             status = client.get("/api/sprites").json()
-            self.assertEqual((status["stored"], status["missing"]), (0, 3))  # plain, shiny, mega
+            # The box's 물몬 plain, shiny and mega, and 불꽃몬·풀몬 that only the type rankings show
+            self.assertEqual((status["stored"], status["missing"]), (0, 5))
             with mock.patch.object(sprites, "_fetch", return_value=PNG) as fetch:
                 result = client.post("/api/sprites/download").json()
-                self.assertEqual(fetch.call_count, 3)
-            self.assertEqual((result["saved"], result["missing"]), (3, 0))
+                self.assertEqual(fetch.call_count, 5)
+            self.assertEqual((result["saved"], result["missing"]), (5, 0))
             image = client.get("/api/sprite", params={"dex": 2, "shiny": "1"})
             self.assertEqual((image.status_code, image.headers["content-type"]), (200, "image/png"))
             self.assertEqual(image.content, PNG)
             self.assertEqual(client.get("/api/sprite", params={"dex": 2, "temp": "MEGA"}).status_code, 200)
+            self.assertEqual(client.get("/api/sprite", params={"dex": 3}).status_code, 200)  # a rankings line only
             self.assertEqual(client.post("/api/sprites/download", headers={"Origin": "http://evil.test"}).status_code, 403)
             entry = client.get("/api/pokemon").json()["pokemon"][0]
             self.assertEqual(entry["types"], ["WATER"])

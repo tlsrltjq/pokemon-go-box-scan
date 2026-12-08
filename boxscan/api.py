@@ -222,11 +222,9 @@ def create_app(
     def rankings_page():
         return FileResponse(WEB / "rankings.html")
 
-    @app.get("/api/rankings")
-    def rankings_current():
-        """Type rankings (raid attackers, Max attackers, Max tanks), each line with this profile's box.
-        Dynamax species are those known from every profile's box, G-Max moves and the current Max list."""
-        data = load_reference()
+    def ranking_inputs(data):
+        """What the type rankings take besides the game data: the Dynamax species known from every profile's
+        box and the current Max list, the released Dynamax·mega list and the saved release file it came from."""
         extra = []
         for pid in [p["id"] for p in profiles.listing(store.root)] or [profiles.DEFAULT]:
             extra += [(e.get("species"), e.get("form"), e.get("max_state")) for e in box_of(pid).list()
@@ -243,7 +241,14 @@ def create_app(
         except (OSError, ValueError, KeyError):
             saved = None
         out = releases.released(saved)
-        known = rankings.known_dynamax(data, extra, out)
+        return rankings.known_dynamax(data, extra, out), out, saved
+
+    @app.get("/api/rankings")
+    def rankings_current():
+        """Type rankings (raid attackers, Max attackers, Max tanks), each line with this profile's box.
+        Dynamax species are those known from every profile's box, G-Max moves and the current Max list."""
+        data = load_reference()
+        known, out, saved = ranking_inputs(data)
         lists = rankings.with_box(rankings.compute(data, known, out["mega"] if out else None), box_of().list(), data)
         source = None
         if saved:
@@ -405,8 +410,8 @@ def create_app(
         return with_calendar_check(listing, data)
 
     def sprite_targets() -> tuple[list[str], object]:
-        """Images for the box, the saved raid list and the event calendar's bosses, and the game data
-        (its English species names make the source's file names)."""
+        """Images for the box, the saved raid list, the event calendar's bosses and the type rankings' lines,
+        and the game data (its English species names make the source's file names)."""
         try:
             data = reference.load(store.root)
         except (OSError, ValueError, KeyError):
@@ -415,6 +420,9 @@ def create_app(
         if data is not None and data.move_stats:
             listing = raid_listing(data)
             bosses += [b for b in listing["raids"] + listing["max_battles"] if b["status"] == "ok"]
+            known, out, _ = ranking_inputs(data)
+            lists = rankings.compute(data, known, out["mega"] if out else None)
+            bosses += [line for by_type in lists.values() for lines in by_type.values() for line in lines]
         try:
             calendar = events.view(events.current(store.root), data)
         except (OSError, ValueError, KeyError):
