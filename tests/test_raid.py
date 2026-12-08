@@ -245,6 +245,59 @@ class RecommendTests(unittest.TestCase):
                 self.assertLessEqual(result["result"]["damage"]["avg"], best + 1e-9)
 
 
+class MemoTests(unittest.TestCase):
+    """Simulations are reused within a recommendation and after a box edit, and never change a result."""
+
+    def setUp(self):
+        self.data = reference()
+        raid.clear_memo()
+        self.addCleanup(raid.clear_memo)
+        self.box = [entry(1, "물몬"), entry(2, "풀몬", fast="LEAF_FAST", charged=("BLADE",)),
+                    entry(3, "불꽃몬", fast="EMBER_FAST", charged=("BLAST", "PUNCH")), entry(4, "물몬", level=30.0)]
+
+    def counted(self, entries, **options):
+        from unittest import mock
+        real, calls = raid.simulate, []
+
+        def simulate(*args, **kwargs):
+            calls.append(1)
+            return real(*args, **kwargs)
+
+        with mock.patch.object(raid, "simulate", simulate):
+            report = raid.recommend(self.data, entries, "불꽃몬", "5", rejoin_delay_s=10, **options)
+        return report, len(calls)
+
+    def test_same_report_with_fewer_simulations(self):
+        first, cold = self.counted(self.box)
+        again, warm = self.counted(self.box)
+        self.assertEqual(again, first)
+        self.assertEqual(warm, 0)  # nothing new to simulate
+        raid.clear_memo()
+        fresh, _ = self.counted(self.box)
+        self.assertEqual(fresh, first)
+
+    def test_a_box_edit_simulates_only_what_changed(self):
+        _, cold = self.counted(self.box)
+        added = [*self.box, entry(5, "풀몬", level=20.0, fast="LEAF_FAST", charged=("BLADE",))]
+        report, warm = self.counted(added)
+        self.assertLess(warm, cold / 2)
+        raid.clear_memo()
+        self.assertEqual(self.counted(added)[0], report)  # the same as calculated from nothing
+
+    def test_names_and_codes_are_not_part_of_a_simulation(self):
+        self.counted(self.box)
+        renamed = [{**e, "id": f"other{i}", "code": f"X{i}", "nickname": "별명"} for i, e in enumerate(self.box)]
+        report, warm = self.counted(renamed)
+        self.assertEqual(warm, 0)
+        self.assertTrue(all(m["code"].startswith("X") for m in report["party"]))  # names from this box
+
+    def test_game_data_settings_are_part_of_the_key(self):
+        first, _ = self.counted(self.box)
+        self.data.battle = {**self.data.battle, "swapDurationMs": self.data.battle["swapDurationMs"] + 500}
+        _, warm = self.counted(self.box)
+        self.assertGreater(warm, 0)
+
+
 class LoopTests(unittest.TestCase):
     """One or two strong ones going in and out (style "loop") next to the six-Pokémon party."""
 

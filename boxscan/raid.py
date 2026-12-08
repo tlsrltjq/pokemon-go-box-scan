@@ -36,9 +36,14 @@ the game master's mega boost (same type x1.3, other types x1.1; primal Groudon, 
 Rayquaza boost their listed types). Alone in a raid my other Pokémon wait on the bench, so they do
 not get the boost.
 """
+import copy
+import hashlib
 import heapq
 import itertools
+import json
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 from . import level as level_rules
@@ -504,6 +509,51 @@ def _estimate(members: list[tuple[int, int]], limit_ms: int, swap_ms: int, rejoi
     return False, total, min(elapsed, limit_ms)
 
 
+# Simulation results kept in memory and reused (2026-12-08: one 3-star boss against a box of 910 took 44 s;
+# 30 s of it simulated each Pokémon alone, the same simulations again in each of the five runs a
+# recommendation makes: dodge and tank, the mega modes, the loop). A result depends only on the numbers
+# a battle uses: the game data's battle settings, type chart and weather, the boss, its movesets, the time
+# limit, the weather, the trainers, dodging, and each party member's stats, types and moves (never its
+# name or box id). So a box edit simulates only the Pokémon that changed, and parties that are the same as
+# before come back at once. Kept for this process only, the newest MEMO_SIZE.
+MEMO_SIZE = 200_000
+_memo: OrderedDict[str, object] = OrderedDict()
+_memo_lock = threading.Lock()
+
+
+def _remembered(key: str, calculate):
+    with _memo_lock:
+        if key in _memo:
+            _memo.move_to_end(key)
+            return copy.deepcopy(_memo[key])
+    value = calculate()
+    with _memo_lock:
+        _memo[key] = copy.deepcopy(value)
+        while len(_memo) > MEMO_SIZE:
+            _memo.popitem(last=False)
+    return value
+
+
+def clear_memo() -> None:
+    with _memo_lock:
+        _memo.clear()
+
+
+def _fighter_key(fighter: Fighter) -> str:
+    """What a battle uses of a fighter: stats, types, moves and its mega boost."""
+    mega = fighter.info.get("mega") or {}
+    return repr((fighter.attack, fighter.defense, fighter.hp, fighter.types, fighter.fast, fighter.charged,
+                 mega.get("boost_types"), mega.get("same_type"), mega.get("different_type")))
+
+
+def _battle_key(reference: Reference, foe: dict, scenarios, limit_s: float, weather: str, trainers: int,
+                dodge: bool) -> str:
+    """Everything else a simulation depends on, as one digest."""
+    data = json.dumps([ENGINE_VERSION, reference.version, reference.battle, reference.type_chart, reference.weather,
+                       repr(foe), repr(scenarios), limit_s, weather, trainers, dodge], sort_keys=True, default=repr)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
 def _recommend(reference: Reference, entries: list[dict], species: str, tier: str, form: str | None = None,
               temp: str | None = None, weather: str = "", time_limit_s: float | None = None,
               rejoin_delay_s: float | None = None, boss_fast: str | None = None,
@@ -532,8 +582,15 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     if loop and rejoin_delay_s is None:
         rejoin_delay_s = LOOP_REJOIN_DEFAULT_S
     scenarios = _scenarios(foe, boss_fast, boss_charged)
+    battle = _battle_key(reference, foe, scenarios, limit_s, weather, trainers, dodge)
 
     def candidate(fighter):
+        options = _remembered(f"solo|{battle}|{_fighter_key(fighter)}", lambda: solo_options(fighter))
+        best = options[0]
+        dps = sum(d / t for d, t in best["solo"]) / len(best["solo"]) * 1000
+        return {"fighter": fighter, "choice": best["index"], "solo": best["solo"], "dps": dps, "options": options}
+
+    def solo_options(fighter):
         options = []
         for index, _ in enumerate(fighter.charged):
             runs = [simulate(reference, [(fighter, index)], foe, f, c, limit_s, weather, trainers=trainers,
@@ -544,9 +601,7 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
                             "damage": sum(d for d, _ in solo) / len(solo),
                             "clear_s": sum(cleared) / len(cleared) / 1000 if len(cleared) == len(runs) else None})
         options.sort(key=lambda option: option["rank"], reverse=True)
-        best = options[0]
-        dps = sum(d / t for d, t in best["solo"]) / len(best["solo"]) * 1000
-        return {"fighter": fighter, "choice": best["index"], "solo": best["solo"], "dps": dps, "options": options}
+        return options
 
     excluded, candidates, megas = [], [], []
     for entry in entries:
@@ -576,35 +631,47 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     swap = reference.battle["swapDurationMs"]
     rejoin_ms = None if rejoin_delay_s is None else int(rejoin_delay_s * 1000)
 
-    def ordered(team):
-        return sorted(team, key=lambda c: c["dps"], reverse=True)
-
     def allowed(team):  # one Pokémon once, and at most one mega at a time
         return (len({c["fighter"].key for c in team}) == len(team)
                 and sum(1 for c in team if c["fighter"].info.get("mega")) <= 1)
 
-    estimates = []
     target = foe["hp"] / trainers  # my share of the boss's HP
-    combos = [team for size in sizes for team in itertools.combinations(considered, size) if allowed(team)]
-    for team in combos:
-        team = ordered(team)
-        score = rank([_estimate([c["solo"][s] for c in team], int(limit_s * 1000), swap, rejoin_ms, target)
-                      for s in range(len(scenarios))])
-        estimates.append((score, team))
-    estimates.sort(key=lambda item: item[0], reverse=True)
+
+    def pick():
+        """(how many parties were estimated, the best FULL_SIM_PARTIES as positions in considered)."""
+        estimates = []
+        combos = [team for size in sizes for team in itertools.combinations(range(len(considered)), size)
+                  if allowed([considered[i] for i in team])]
+        for team in combos:
+            team = sorted(team, key=lambda i: considered[i]["dps"], reverse=True)
+            score = rank([_estimate([considered[i]["solo"][s] for i in team], int(limit_s * 1000), swap, rejoin_ms,
+                                    target) for s in range(len(scenarios))])
+            estimates.append((score, team))
+        estimates.sort(key=lambda item: item[0], reverse=True)
+        return len(combos), [team for _, team in estimates[:FULL_SIM_PARTIES]]
+
+    # The same shortlist (same numbers, the same Pokémon appearing twice as itself and its mega) gives the
+    # same parties: after a box edit that does not reach the shortlist they come back at once.
+    owners, first = [], {}
+    for i, c in enumerate(considered):
+        owners.append(first.setdefault(c["fighter"].key, i))
+    shortlist = "|".join(f"{_fighter_key(c['fighter'])}#{c['choice']}" for c in considered)
+    combinations, picked = _remembered(f"pick|{battle}|{rejoin_ms}|{loop}|{sizes}|{owners}|{shortlist}", pick)
 
     best = None
-    teams = [team for _, team in estimates[:FULL_SIM_PARTIES]]
+    teams = [[considered[i] for i in team] for team in picked]
     if loop:  # with two, the first one faints and the second flees: try both orders
         teams += [team[::-1] for team in teams if len(team) == 2]
     for team in teams:
-        runs = [simulate(reference, [(c["fighter"], c["choice"]) for c in team], foe, f, ch, limit_s, weather,
-                         rejoin_delay_s, trainers, dodge, loop) for f, ch in scenarios]
+        party = [(c["fighter"], c["choice"]) for c in team]
+        key = f"party|{battle}|{rejoin_delay_s}|{loop}|" + "|".join(f"{_fighter_key(f)}#{choice}" for f, choice in party)
+        runs = _remembered(key, lambda: [simulate(reference, party, foe, f, ch, limit_s, weather, rejoin_delay_s,
+                                                  trainers, dodge, loop) for f, ch in scenarios])
         score = _run_rank(runs)
         if best is None or score > best[0]:
             best = (score, team, runs)
     _, team, runs = best
-    search = {"candidates": len(candidates), "considered": len(considered), "combinations": len(combos),
+    search = {"candidates": len(candidates), "considered": len(considered), "combinations": combinations,
               "fully_simulated": len(teams), "mega_candidates": len(megas),
               "approximate": len(candidates) > len(considered) - len([c for c in considered if c in megas])
               or len(megas) > MEGA_CANDIDATE_LIMIT}
