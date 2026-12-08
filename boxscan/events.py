@@ -52,7 +52,7 @@ REGIONAL = {"Alolan": "알로라", "Galarian": "가라르", "Hisuian": "히스�
 # A Max Battle event's own page (LeekDuck) often says the tier: "will appear in six-star Max Battles".
 # An event's own page lists its 1- and 3-star raid bosses ("Raids" > "Three-Star Raids"), which the
 # calendar file does not carry and the boss list source picks up only once the event starts in the
-# Americas (2026-12-08: 한카리아스·고릴타 in 3-star raids from 10:00 in Seoul, the list still had 냐르샤).
+# Americas (2026-12-08: 한카리아스·고릴타 in 3-star raids from 10:00 in Seoul, the list still had 해무기).
 # Only the pages of such events that are on or start within PAGE_DAYS are read, on refresh. A Max Battle
 # tier is kept only when the whole page names one tier (a page with several tiers is left to the guess).
 MAX_TYPES = {"max-battles", "max-mondays"}

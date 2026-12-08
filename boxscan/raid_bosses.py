@@ -504,7 +504,7 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
                             "start": _minutes(event["start"]), "end": _minutes(event["end"])})
 
     # 1- and 3-star bosses from the pages of events on now (2026-12-08: 한카리아스·고릴타 from 10:00 in Seoul
-    # while the source still listed 냐르샤 alone).
+    # while the source still listed 해무기 alone).
     pages = calendar.get("page_raids") or {}
     replaced = []
     paged = [e for e in calendar["events"] if e["id"] in pages and e["type"] != "raid-battles" and live(e)]

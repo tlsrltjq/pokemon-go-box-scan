@@ -241,7 +241,7 @@ class CalendarCheckTests(unittest.TestCase):
 
     def test_event_page_bosses_replace_a_list_from_before_the_event(self):
         """2026-12-08 in Seoul: the event's page listed 한카리아스·고릴타 in 3-star raids from 10:00, the
-        source list still had 냐르샤 alone. A tier whose page bosses the list has none of is replaced; a
+        source list still had 해무기 alone. A tier whose page bosses the list has none of is replaced; a
         tier the list already follows only gets the bosses it lacks."""
         cal = calendar([{"eventID": "fest", "name": "Celebration Event", "eventType": "event",
                          "link": "https://leekduck.com/events/fest/",
