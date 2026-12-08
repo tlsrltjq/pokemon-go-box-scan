@@ -1,10 +1,10 @@
 """Type rankings from the game data, like the "best attackers by type" charts players share, with the
 user's own box marked on each line. Three lists:
 
-- raid attackers by move type: the ER of each Pokémon's best moveset with both moves of that type
-  (화이트큐레무 얼음엄니/콜드플레어, not 메가뮤츠 염동력/냉동빔) against a boss weak to that type. Some
-  community charts (Dittobase) also count movesets with only one move of the type (블랙큐레무
-  드래곤테일/프리즈볼트); this list does not;
+- raid attackers by move type: the ER of each Pokémon's best moveset against a boss weak to that type, in
+  two lists: "raid_all" ("전체") counts movesets with at least one move of the type, as community charts
+  (Dittobase) do (블랙큐레무 드래곤테일/프리즈볼트, 메가뮤츠 염동력/냉동빔); "raid" ("같은 타입만") only
+  those with both moves of it (화이트큐레무 얼음엄니/콜드플레어);
 - Max Battle attackers by Max move type: the damage of one Max Attack;
 - Max Battle tanks by incoming attack type: how much damage of that type a Pokémon can take.
 
@@ -58,6 +58,8 @@ SUPER_EFFECTIVE = 1.6
 TYPES = ["NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL", "FIRE", "WATER",
          "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY"]
 KINDS = {"raid": "레이드 어태커", "max": "맥스배틀 어태커", "tank": "맥스배틀 탱커"}
+# Raid attacker lists by moveset rule: "raid" both moves of the type, "raid_all" at least one of them.
+RAID_LISTS = ("raid", "raid_all")
 
 _cache: dict[tuple, dict] = {}
 _cache_lock = threading.Lock()
@@ -147,14 +149,24 @@ def _dps(reference, fast, charged, attack, types, target, boost) -> float:
     return max(cycle, only_fast)
 
 
-def raid_attackers(reference: Reference, megas: set | None = None, available=None) -> dict[str, list[dict]]:
+def raid_attackers(reference: Reference, megas: set | None = None, available=None,
+                   mixed: bool = False) -> dict[str, list[dict]]:
     """megas: the released (pokemon id, temp) pairs; None lists every mega form in the game data (or
-    those `available` knows). available: an availability.Checker; None lists every form."""
+    those `available` knows). available: an availability.Checker; None lists every form. mixed: count
+    movesets with only one move of the type too (the "전체" list); otherwise both moves must be."""
+    return raid_lists(reference, megas, available)[1 if mixed else 0]
+
+
+def raid_lists(reference: Reference, megas: set | None = None,
+               available=None) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
+    """(both moves of the type, at least one move of the type), from one pass over the movesets. A move of
+    another type hits the boss for neutral damage, as community charts assume."""
     cpm = reference.cpm[LEVEL]
     boosts = reference.temp_boosts or {}
     shadow_attack = reference.battle.get("shadowPokemonAttackBonusMultiplier", 1.2)
     shadow_defense = reference.battle.get("shadowPokemonDefenseBonusMultiplier", 0.8333333)
-    found: dict[str, list[dict]] = {t: [] for t in TYPES}
+    pure: dict[str, list[dict]] = {t: [] for t in TYPES}
+    every: dict[str, list[dict]] = {t: [] for t in TYPES}
     for pokemon_id, form, stats, species in _forms(reference):
         if available is not None and not available.released(pokemon_id, form):
             continue
@@ -189,25 +201,36 @@ def raid_attackers(reference: Reference, megas: set | None = None, available=Non
             defense = (base.defense + IV) * cpm * (shadow_defense if shadow else 1.0)
             hp = math.floor((base.stamina + IV) * cpm)
             for target in TYPES:
-                best = None
+                best: dict[str, dict | None] = {"pure": None, "every": None}
                 for fast, fast_elite in fasts:
                     for charged, charged_elite in options:
-                        if fast.type != target or charged.type != target:
+                        if fast.type != target and charged.type != target:
                             continue
                         dps = _dps(reference, fast, charged, attack, kinds, target, boost)
                         tdo = dps * hp / (BOSS_DPS_SCALE / defense)
                         er = (dps ** 3 * tdo) ** 0.25
-                        if best is None or er > best["score"]:
-                            best = {"score": er, "dps": dps, "tdo": tdo, "fast": fast, "charged": charged,
-                                    "elite": [m.name for m, e in ((fast, fast_elite), (charged, charged_elite)) if e]}
-                if best:
-                    found[target].append({
-                        "label": _label(species, pokemon_id, form, temp, shadow), "species": species, "dex": pokemon_id,
-                        "form": None if form == "Normal" else form, "temp": temp, "shadow": shadow,
-                        "types": [raid.TYPE_NAMES.get(t, t) for t in kinds],
-                        "fast": best["fast"].name, "charged": best["charged"].name, "elite": best["elite"],
-                        "score": round(best["score"], 1), "dps": round(best["dps"], 1), "tdo": round(best["tdo"])})
-    return found
+                        both = fast.type == target and charged.type == target
+                        for rule in ("pure", "every") if both else ("every",):
+                            if best[rule] is None or er > best[rule]["score"]:
+                                best[rule] = {"score": er, "dps": dps, "tdo": tdo, "fast": fast, "charged": charged,
+                                              "elite": [m.name for m, e in ((fast, fast_elite), (charged, charged_elite))
+                                                        if e]}
+                for rule, found in (("pure", pure), ("every", every)):
+                    line = best[rule]
+                    if line:
+                        found[target].append({
+                            "label": _label(species, pokemon_id, form, temp, shadow), "species": species,
+                            "dex": pokemon_id, "form": None if form == "Normal" else form, "temp": temp,
+                            "shadow": shadow, "types": [raid.TYPE_NAMES.get(t, t) for t in kinds],
+                            "fast": line["fast"].name, "charged": line["charged"].name, "elite": line["elite"],
+                            # a move of another type is named with its type on the screen
+                            "fast_type": None if line["fast"].type == target else
+                            raid.TYPE_NAMES.get(line["fast"].type, line["fast"].type),
+                            "charged_type": None if line["charged"].type == target else
+                            raid.TYPE_NAMES.get(line["charged"].type, line["charged"].type),
+                            "score": round(line["score"], 1), "dps": round(line["dps"], 1),
+                            "tdo": round(line["tdo"])})
+    return pure, every
 
 
 def known_dynamax(reference: Reference, extra: list[tuple[str, str | None, str]] = (),
@@ -321,7 +344,8 @@ def compute(reference: Reference, known: dict[tuple[int, str], set], megas: set 
         if key in _cache:
             return _cache[key]
     attackers, tanks = max_lists(reference, known, available)
-    lists = {"raid": raid_attackers(reference, megas, available), "max": attackers, "tank": tanks}
+    pure, every = raid_lists(reference, megas, available)
+    lists = {"raid": pure, "raid_all": every, "max": attackers, "tank": tanks}
     result = {kind: {t: _top(items) for t, items in by_type.items()} for kind, by_type in lists.items()}
     with _cache_lock:
         _cache.clear()
@@ -371,9 +395,9 @@ def with_box(lists: dict, entries: list[dict], reference: Reference | None = Non
                 continue
             if not reference.can_evolve(species, entry.get("form") or None):
                 continue
-            if kind == "raid" and bool(entry.get("shadow")) != item["shadow"]:
+            if kind in RAID_LISTS and bool(entry.get("shadow")) != item["shadow"]:
                 continue
-            if kind != "raid" and entry.get("max_state") != item.get("state"):
+            if kind not in RAID_LISTS and entry.get("max_state") != item.get("state"):
                 continue
             found.append({"species": species, "code": entry.get("code"),
                           "level": (entry.get("level") or {}).get("value"), "iv": entry.get("iv")})
@@ -385,9 +409,9 @@ def with_box(lists: dict, entries: list[dict], reference: Reference | None = Non
         for entry in entries:
             if entry.get("species") != item["species"] or                     (entry.get("form") or "Normal").upper() != (item["form"] or "Normal").upper():
                 continue
-            if kind == "raid" and bool(entry.get("shadow")) != item["shadow"]:
+            if kind in RAID_LISTS and bool(entry.get("shadow")) != item["shadow"]:
                 continue
-            if kind != "raid" and entry.get("max_state") != item.get("state"):
+            if kind not in RAID_LISTS and entry.get("max_state") != item.get("state"):
                 continue
             found.append({"code": entry.get("code"), "level": (entry.get("level") or {}).get("value"),
                           "iv": entry.get("iv")})

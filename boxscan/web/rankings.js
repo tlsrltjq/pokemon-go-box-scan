@@ -1,7 +1,8 @@
 // Type rankings: raid attackers, Max Battle attackers and tanks, with the user's own box marked.
 // The server sends more lines than are shown (limit), so a list without Shadow or Mega lines still fills
-// `show` lines; the filters and the choice of list are kept in the address.
-const rank = { data: null, kind: "raid", type: "ELECTRIC", shadow: true, mega: true, mine: false };
+// `show` lines; the filters and the choice of list are kept in the address. Raid attackers come in two
+// lists: every moveset with a move of the type ("전체", lists.raid_all) or both moves of it (lists.raid).
+const rank = { data: null, kind: "raid", type: "ELECTRIC", all: true, shadow: true, mega: true, mine: false };
 const SCORE = { raid: "ER", max: "피해", tank: "탱커 점수" };
 
 function rankButton(label, pressed, onClick, attributes = {}) {
@@ -23,7 +24,13 @@ function rankControls() {
   picker.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   const filters = document.getElementById("rank-filters");
   const raid = rank.kind === "raid";
+  const mode = raid ? element("div", { class: "rank-mode", role: "group", "aria-label": "기술 조합" },
+    rankButton("전체", rank.all, () => { rank.all = true; rankRender(); },
+      { title: "노말 기술이나 스페셜 기술 중 하나라도 그 타입인 조합을 모두 셉니다" }),
+    rankButton("같은 타입만", !rank.all, () => { rank.all = false; rankRender(); },
+      { title: "노말 기술과 스페셜 기술이 둘 다 그 타입인 조합만 셉니다" })) : null;
   filters.replaceChildren(...[
+    mode,
     raid ? rankButton("그림자 포함", rank.shadow, () => { rank.shadow = !rank.shadow; rankRender(); },
       { title: "그림자 포켓몬 줄을 보이거나 숨깁니다" }) : null,
     raid ? rankButton("메가·원시 포함", rank.mega, () => { rank.mega = !rank.mega; rankRender(); },
@@ -43,7 +50,9 @@ function rankMoves(item) {
     if (!item.fast) return item.state === "gigantamax" ? "거다이맥스 전용 기술" : item.charged;
     return `${mark(item.fast)} → ${item.charged}`;
   }
-  return `${mark(item.fast)} / ${mark(item.charged)}`;
+  // a move of another type (전체 list) is named with its type
+  const typed = (name, type) => mark(name) + (type ? ` (${type})` : "");
+  return `${typed(item.fast, item.fast_type)} / ${typed(item.charged, item.charged_type)}`;
 }
 
 function rankIv(iv) {
@@ -96,8 +105,9 @@ function rankStick() {
 }
 
 function rankItems() {
-  const all = rank.data.lists[rank.kind][rank.type] ?? [];
   const raid = rank.kind === "raid";
+  const lists = rank.data.lists;
+  const all = ((raid && rank.all && lists.raid_all) || lists[rank.kind])[rank.type] ?? [];
   return all.filter(i => !raid || ((rank.shadow || !i.shadow) && (rank.mega || !i.temp))).slice(0, rank.data.show)
     .map((item, index) => ({ item, number: index + 1 }));
 }
@@ -114,6 +124,7 @@ function rankRender() {
   document.getElementById("rank-note").replaceChildren(
     element("strong", {}, `${name} ${rank.data.kinds[rank.kind]}`),
     ` 상위 ${lines.length}` + (rank.kind === "tank" ? ` · ${name} 공격을 받을 때` : "")
+    + (rank.kind === "raid" ? (rank.all ? ` · 기술 하나라도 ${name}` : ` · 두 기술 모두 ${name}`) : "")
     + (hidden.length ? ` · ${hidden.join("·")} 제외` : "")
     + ` · 내 박스 ${mine}종` + (evolvable ? ` · 진화로 ${evolvable}종` : ""));
   const shown = rank.mine ? lines.filter(({ item }) => item.owned.length || (item.evolve ?? []).length) : lines;
@@ -123,6 +134,7 @@ function rankRender() {
   list.replaceChildren(...shown.map(({ item, number }) => rankRow(item, number, top)));
   document.getElementById("rank-empty").hidden = shown.length > 0;
   const query = new URLSearchParams({ kind: rank.kind, type: rank.type });
+  if (!rank.all) query.set("moves", "same");
   if (!rank.shadow) query.set("shadow", "0");
   if (!rank.mega) query.set("mega", "0");
   if (rank.mine) query.set("mine", "1");
@@ -150,6 +162,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const params = new URLSearchParams(location.search);
   rank.kind = params.get("kind") ?? rank.kind;
   rank.type = params.get("type") ?? rank.type;
+  rank.all = params.get("moves") !== "same";
   rank.shadow = params.get("shadow") !== "0";
   rank.mega = params.get("mega") !== "0";
   rank.mine = params.get("mine") === "1";

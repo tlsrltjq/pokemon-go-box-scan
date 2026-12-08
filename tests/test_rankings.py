@@ -47,6 +47,25 @@ class RankingTests(unittest.TestCase):
             self.assertEqual(best["elite"], ["번개"])
         self.assertEqual(lists["GROUND"], [])  # nobody has a ground move
 
+    def test_every_list_counts_a_moveset_with_one_move_of_the_type(self):
+        lists = rankings.raid_attackers(reference(), mixed=True)
+        by_label = {i["label"]: i for i in lists["ELECTRIC"]}
+        # 약한몬·벽몬: normal fast attack, electric charged attack; the other move is named with its type
+        self.assertEqual(set(by_label), {"그림자 전기몬", "전기몬", "약한몬", "벽몬"})
+        self.assertEqual((by_label["약한몬"]["fast_type"], by_label["약한몬"]["charged_type"]), ("노말", None))
+        self.assertEqual((by_label["전기몬"]["fast_type"], by_label["전기몬"]["charged_type"]), (None, None))
+        pure = {i["label"]: i for i in rankings.raid_attackers(reference())["ELECTRIC"]}
+        self.assertEqual(by_label["전기몬"]["score"], pure["전기몬"]["score"])  # its best moveset is all electric
+        # the normal list: a normal fast attack with an electric charged attack counts there too
+        self.assertIn("약한몬", [i["label"] for i in lists["NORMAL"]])
+        self.assertEqual(rankings.raid_attackers(reference())["NORMAL"], [])
+        computed = rankings.compute(reference(), {})
+        self.assertEqual([i["label"] for i in computed["raid_all"]["ELECTRIC"]][:2], ["그림자 전기몬", "전기몬"])
+        marked = rankings.with_box(computed, [{"species": "약한몬", "code": 3, "shadow": True},
+                                              {"species": "약한몬", "code": 4}])
+        weak = next(i for i in marked["raid_all"]["ELECTRIC"] if i["label"] == "약한몬")
+        self.assertEqual([o["code"] for o in weak["owned"]], [4])  # a raid list: shadow ones only on shadow lines
+
     def test_mega_line_gets_its_plus_move(self):
         data = reference()
         data.temp_stats = {1: {"MEGA": BaseStats(1, "Volt", "Normal", 300, 170, 180)}}

@@ -853,6 +853,11 @@ button.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, 
 .rank-filters button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .rank-filters button[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); }
 .rank-filters button[aria-pressed="true"]::before { content: "✓ "; }
+/* 기술 조합: two buttons joined, one always on */
+.rank-mode { display: inline-flex; border: 1px solid var(--border); border-radius: 99rem; overflow: hidden; margin-right: .2rem; }
+.rank-filters .rank-mode button { border: 0; border-radius: 0; }
+.rank-filters .rank-mode button + button { border-left: 1px solid var(--border); }
+.rank-filters .rank-mode button[aria-pressed="true"]::before { content: none; }
 .rank-types { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .5rem; }
 .rank-types .type-chip { min-height: 2rem; padding: .2rem .7rem; font-size: .82rem; border: 0; cursor: pointer;
   background: color-mix(in srgb, var(--t) 12%, var(--surface)); }
