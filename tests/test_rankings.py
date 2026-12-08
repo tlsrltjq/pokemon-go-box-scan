@@ -79,6 +79,24 @@ class RankingTests(unittest.TestCase):
         self.assertEqual([o["code"] for o in by_label["전기몬"]], [8, 9])  # any non-shadow one, highest level first
         self.assertEqual([o["code"] for o in marked["max"]["ELECTRIC"][0]["owned"]], [9])
 
+    def test_earlier_stage_in_the_box(self):
+        data = reference()
+        data.korean_names = {**data.korean_names, "아기전기몬": 4, "다른몬": 5}
+        data.families = {4: 4, 1: 4}
+        data.evolves = {4: ["Normal"]}
+        lists = rankings.compute(data, {(1, "Normal"): {"dynamax"}})
+        entries = [{"species": "아기전기몬", "code": 1, "level": {"value": 20.0}, "iv": {"attack": 15, "defense": 15, "stamina": 14}},
+                   {"species": "아기전기몬", "code": 2, "level": {"value": 30.0}, "iv": {"attack": 10, "defense": 10, "stamina": 10}},
+                   {"species": "아기전기몬", "code": 3, "level": {"value": 15.0}, "shadow": True},
+                   {"species": "아기전기몬", "code": 4, "level": {"value": 15.0}, "max_state": "dynamax"},
+                   {"species": "다른몬", "code": 5, "level": {"value": 40.0}}]
+        marked = rankings.with_box(lists, entries, data)
+        by_label = {i["label"]: i["evolve"] for i in marked["raid"]["ELECTRIC"]}
+        self.assertEqual([o["code"] for o in by_label["전기몬"]], [1, 2, 4])  # best IV first (no IV last); no shadow, no other family
+        self.assertEqual([o["code"] for o in by_label["그림자 전기몬"]], [3])
+        self.assertEqual([o["code"] for o in marked["max"]["ELECTRIC"][0]["evolve"]], [4])  # same Dynamax state
+        self.assertEqual(rankings.with_box(lists, entries)["raid"]["ELECTRIC"][0]["evolve"], [])  # no game data
+
 
 if __name__ == "__main__":
     unittest.main()

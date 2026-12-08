@@ -25,22 +25,38 @@ function rankMoves(item) {
   return `${mark(item.fast)} / ${mark(item.charged)}`;
 }
 
+function rankIv(iv) {
+  if (!iv) return "";
+  const sum = (iv.attack ?? 0) + (iv.defense ?? 0) + (iv.stamina ?? 0);
+  return ` ${Math.round(sum / 45 * 100)}%`;
+}
+
+function rankMine(o) {
+  return `#${o.code ?? "?"}${o.level ? ` Lv${o.level}` : ""}${rankIv(o.iv)}`;
+}
+
 function rankRow(item, index, top) {
   const score = rank.kind === "raid" ? `ER ${item.score} · DPS ${item.dps}` : `${SCORE[rank.kind]} ${item.score}`;
   const bar = element("span", { class: "rank-bar" });
   bar.style.width = `${Math.max(4, item.score / top * 100)}%`;
   const owned = item.owned.length
-    ? element("span", { class: "rank-owned" }, "내 박스: " + item.owned.slice(0, 4).map(
-        o => `#${o.code ?? "?"}${o.level ? ` Lv${o.level}` : ""}`).join(", ") + (item.owned.length > 4 ? ` 외 ${item.owned.length - 4}` : ""))
+    ? element("span", { class: "rank-owned" }, "내 박스: " + item.owned.slice(0, 4).map(rankMine).join(", ")
+        + (item.owned.length > 4 ? ` 외 ${item.owned.length - 4}` : ""))
     : null;
-  return element("li", { class: "rank-row" + (item.owned.length ? " owned" : "") },
+  // An earlier stage in the box: evolve the best one (IV first) instead of catching this Pokémon.
+  const evolve = (item.evolve ?? []).length
+    ? element("span", { class: "rank-evolve" }, (item.owned.length ? "진화로 하나 더: " : "진화시켜 키우기: ")
+        + item.evolve.slice(0, 2).map(o => `${o.species} ${rankMine(o)}`).join(", ")
+        + (item.evolve.length > 2 ? ` 외 ${item.evolve.length - 2}` : ""))
+    : null;
+  return element("li", { class: "rank-row" + (item.owned.length ? " owned" : (item.evolve ?? []).length ? " evolvable" : "") },
     element("span", { class: "rank-no" }, String(index + 1)),
     avatar({ species: item.species, name: item.label, dex: item.dex, form: item.form, temp: item.temp, types: item.types }),
     element("div", { class: "rank-main" },
       element("div", { class: "rank-name" }, element("strong", {}, item.label), typeChips(item.types)),
       element("div", { class: "muted" }, rankMoves(item)),
       element("div", { class: "rank-score" }, element("span", { class: "rank-track" }, bar), element("span", {}, score)),
-      owned));
+      owned, evolve));
 }
 
 function rankRender() {
@@ -48,9 +64,10 @@ function rankRender() {
   const items = rank.data.lists[rank.kind][rank.type] ?? [];
   const name = rank.data.types.find(t => t.code === rank.type)?.name ?? rank.type;
   const mine = items.filter(i => i.owned.length).length;
+  const evolvable = items.filter(i => !i.owned.length && (i.evolve ?? []).length).length;
   document.getElementById("rank-note").textContent =
     `${name} ${rank.data.kinds[rank.kind]} 상위 ${items.length}위` + (rank.kind === "tank" ? ` (${name} 공격을 받을 때)` : "")
-    + ` · 내 박스 ${mine}종`;
+    + ` · 내 박스 ${mine}종` + (evolvable ? ` · 진화 전 개체로 키울 수 있는 ${evolvable}종` : "");
   const top = items[0]?.score || 1;
   document.getElementById("rank-list").replaceChildren(...items.map((item, i) => rankRow(item, i, top)));
   const query = new URLSearchParams({ kind: rank.kind, type: rank.type });

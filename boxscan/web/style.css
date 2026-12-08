@@ -854,3 +854,5 @@ button.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, 
 .rank-bar { display: block; height: 100%; background: var(--accent); }
 .rank-owned { display: inline-block; margin-top: .2rem; font-size: .85rem; font-weight: 600; color: var(--accent); }
 .rank-help { margin-top: 1.5rem; }
+.rank-row.evolvable { border-left: 3px dashed var(--accent); }
+.rank-evolve { display: block; margin-top: .2rem; font-size: .85rem; color: var(--muted); font-weight: 600; }

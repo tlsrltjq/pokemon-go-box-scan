@@ -244,7 +244,7 @@ def create_app(
             saved = None
         out = releases.released(saved)
         known = rankings.known_dynamax(data, extra, out)
-        lists = rankings.with_box(rankings.compute(data, known, out["mega"] if out else None), box_of().list())
+        lists = rankings.with_box(rankings.compute(data, known, out["mega"] if out else None), box_of().list(), data)
         source = None
         if saved:
             manifest = saved["manifest"]

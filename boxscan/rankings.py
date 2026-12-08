@@ -252,9 +252,44 @@ def _top(items: list[dict]) -> list[dict]:
     return top
 
 
-def with_box(lists: dict, entries: list[dict]) -> dict:
+def _iv_sum(entry: dict) -> int:
+    iv = entry.get("iv") or {}
+    return sum(iv.get(k) or 0 for k in ("attack", "defense", "stamina"))
+
+
+def with_box(lists: dict, entries: list[dict], reference: Reference | None = None) -> dict:
     """Each line with the box's matching individuals: same species and form; shadow lines only shadow ones;
-    mega lines the individuals that can be that mega; Max lines only Dynamax (or Gigantamax) ones."""
+    mega lines the individuals that can be that mega; Max lines only Dynamax (or Gigantamax) ones.
+    With the game data, also "evolve": individuals of an earlier stage of the same candy family that still
+    evolve (shadow for shadow lines, the same Dynamax state for Max lines), best IV then level first, so the
+    user can evolve one instead of catching the line's Pokemon. Branches and evolution conditions (이브이,
+    a male 킬리아 for 엘레이드) are not checked: the screen says to check them in the game."""
+    families = (reference.families or {}) if reference else {}
+    names = reference.korean_names if reference else {}
+
+    def family(species):
+        pokemon_id = names.get(species or "")
+        return families.get(pokemon_id, pokemon_id) if pokemon_id else None
+
+    def evolve(item, kind):
+        if reference is None or family(item["species"]) is None:
+            return []
+        found = []
+        for entry in entries:
+            species = entry.get("species")
+            if species == item["species"] or family(species) != family(item["species"]):
+                continue
+            if not reference.can_evolve(species, entry.get("form") or None):
+                continue
+            if kind == "raid" and bool(entry.get("shadow")) != item["shadow"]:
+                continue
+            if kind != "raid" and entry.get("max_state") != item.get("state"):
+                continue
+            found.append({"species": species, "code": entry.get("code"),
+                          "level": (entry.get("level") or {}).get("value"), "iv": entry.get("iv")})
+        found.sort(key=lambda f: (-_iv_sum(f), -(f["level"] or 0)))
+        return found
+
     def owned(item, kind):
         found = []
         for entry in entries:
@@ -266,7 +301,8 @@ def with_box(lists: dict, entries: list[dict]) -> dict:
                 continue
             found.append({"code": entry.get("code"), "level": (entry.get("level") or {}).get("value"),
                           "iv": entry.get("iv")})
-        return sorted(found, key=lambda f: -(f["level"] or 0))
+        return sorted(found, key=lambda f: (-(f["level"] or 0), -_iv_sum(f)))
 
-    return {kind: {t: [{**item, "owned": owned(item, kind)} for item in items] for t, items in by_type.items()}
+    return {kind: {t: [{**item, "owned": owned(item, kind), "evolve": evolve(item, kind)} for item in items]
+                   for t, items in by_type.items()}
             for kind, by_type in lists.items()}
