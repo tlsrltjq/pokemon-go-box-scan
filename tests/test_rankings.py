@@ -37,14 +37,72 @@ class RankingTests(unittest.TestCase):
     def test_raid_attackers_by_move_type(self):
         lists = rankings.raid_attackers(reference())
         labels = [i["label"] for i in sorted(lists["ELECTRIC"], key=lambda i: -i["score"])]
-        # shadow first (attack ×1.2), then the regular, then a non-electric Pokémon with an electric move
-        self.assertEqual(labels, ["그림자 전기몬", "전기몬", "약한몬", "벽몬"])
+        # shadow first (attack ×1.2), then the regular; 약한몬·벽몬 have an electric charged move but a
+        # normal fast move, and a type list counts only movesets with both moves of the type
+        self.assertEqual(labels, ["그림자 전기몬", "전기몬"])
         best = max(lists["ELECTRIC"], key=lambda i: i["score"])
         self.assertEqual(best["fast"], "스파크")
         self.assertIn(best["charged"], ("10만볼트", "번개"))
         if best["charged"] == "번개":
             self.assertEqual(best["elite"], ["번개"])
         self.assertEqual(lists["GROUND"], [])  # nobody has a ground move
+
+    def test_random_type_move_and_unreleased_forms_are_left_out(self):
+        data = reference()
+        data.move_stats = {**MOVES, "HIDDEN_POWER_FAST": {**MOVES["SPARK_FAST"], "power": 15}}
+        data.learnsets["2|Normal"] = {"fast": ["HIDDEN_POWER_FAST"], "charged": ["BOLT"], "shadow": True}
+        # 잠재파워's type differs per Pokémon: 약한몬 is not an electric attacker with it
+        self.assertNotIn("약한몬", [i["label"] for i in rankings.raid_attackers(data)["ELECTRIC"]])
+
+        class Available:
+            version = "v"
+
+            def released(self, dex, form=None, temp=None, shadow=False):
+                return dex == 1 and not shadow
+
+        labels = [i["label"] for i in rankings.raid_attackers(reference(), available=Available())["ELECTRIC"]]
+        self.assertEqual(labels, ["전기몬"])  # the Shadow form is not out
+        attackers, _ = rankings.max_lists(reference(), {(1, "Normal"): {"dynamax"}, (2, "Normal"): {"dynamax"}},
+                                          Available())
+        self.assertEqual([i["label"] for i in attackers["ELECTRIC"]], ["다이맥스 전기몬"])
+        self.assertEqual(attackers["NORMAL"], [])  # 약한몬 is not out
+
+    def test_shared_stat_form_with_a_fusion_move(self):
+        data = reference()
+        data.move_stats = {**MOVES, "FUSION_BOLT": {**MOVES["BIG_BOLT"], "power": 160}}
+        data.move_names = {**NAMES, "FUSION_BOLT": "합체번개"}
+        data.move_forms = {"1|Fused": "Normal"}  # same stats and types as Normal, its own moves
+        data.learnsets["1|Fused"] = {"fast": ["SPARK_FAST"], "charged": ["BOLT"]}
+        data.form_changes = {1: [{"target": "Fused", "existing_moves": ["BIG_BOLT"],
+                                  "replacement_moves": ["FUSION_BOLT"]}]}
+        learnset = rankings._learnset(data, 1, "Fused")
+        self.assertEqual(learnset["elite_charged"], ["FUSION_BOLT"])  # replaces an Elite TM move
+        data.form_changes[1][0]["existing_moves"] = []
+        self.assertEqual(rankings._learnset(data, 1, "Fused")["charged"], ["BOLT", "FUSION_BOLT"])
+        fused = [i for i in rankings.raid_attackers(data)["ELECTRIC"] if i["form"] == "Fused"]
+        self.assertEqual([(i["charged"], i["elite"]) for i in fused], [("합체번개", [])])
+
+    def test_shared_stat_forms_with_other_moves_are_kept(self):
+        from boxscan.reference import _move_forms
+        stats = {646: [BaseStats(646, "Kyurem", "Normal", 246, 170, 245),
+                       BaseStats(646, "Kyurem", "Black", 310, 183, 245)]}
+        lines = {"646|Normal": (246, 170, 245), "646|Black": (310, 183, 245), "646|White": (310, 183, 245),
+                 "646|Costume": (246, 170, 245)}
+        learnsets = {"646|Black": {"fast": {"DRAGON_TAIL_FAST"}, "charged": {"FREEZE_SHOCK"}},
+                     "646|White": {"fast": {"DRAGON_TAIL_FAST"}, "charged": {"ICE_BURN"}},
+                     "646|Normal": {"fast": {"DRAGON_BREATH_FAST"}, "charged": {"BLIZZARD"}},
+                     "646|Costume": {"fast": {"DRAGON_BREATH_FAST"}, "charged": {"BLIZZARD"}}}
+        self.assertEqual(_move_forms(stats, lines, learnsets, {}), {"646|White": "Black"})
+        self.assertEqual(_move_forms(stats, lines, learnsets, {"646|White": "Black"}), {})  # listed by type already
+
+    def test_gmax_move_of_a_species_given_only_to_its_forms(self):
+        data = reference()
+        data.max_moves = {**data.max_moves, "VN_BM_GMAX_PUNK": {"type": "POISON", "kind": "gmax", "name": None}}
+        data.species_max_moves = {"5|Amped": "VN_BM_GMAX_PUNK", "5|Low_Key": "VN_BM_GMAX_PUNK"}
+        self.assertEqual(rankings._gmax_move(data, 5, "Normal"), "VN_BM_GMAX_PUNK")
+        self.assertEqual(rankings._gmax_move(data, 5, "Amped"), "VN_BM_GMAX_PUNK")
+        data.species_max_moves["5|Low_Key"] = "VN_BM_GMAX_VOLT"
+        self.assertIsNone(rankings._gmax_move(data, 5, "Normal"))  # two different moves: unknown
 
     def test_max_lists_only_known_dynamax(self):
         data = reference()
@@ -56,6 +114,28 @@ class RankingTests(unittest.TestCase):
         self.assertEqual([i["label"] for i in attackers["NORMAL"]], ["다이맥스 약한몬"])
         self.assertNotIn("벽몬", str(tanks))  # not known as Dynamax
 
+    def test_forms_with_their_own_max_move_without_dynamax(self):
+        data = reference()
+        data.max_moves = {**data.max_moves, "VN_BM_062": {"type": "ELECTRIC", "kind": "attack", "name": "전용포",
+                                                          "vfx": "max_dynamax_cannon"}}
+        data.species_max_moves = {"3|Normal": "VN_BM_062"}  # 벽몬 cannot Dynamax but fights with its own move
+
+        class Available:
+            version = "v"
+
+            def released(self, dex, form=None, temp=None, shadow=False):
+                return True
+
+        attackers, tanks = rankings.max_lists(data, {}, Available())
+        own = attackers["ELECTRIC"][0]
+        self.assertEqual((own["label"], own["charged"], own["state"], own["special"]), ("벽몬", "전용포", "dynamax", True))
+        attack = (120 + rankings.IV) * 0.7903
+        self.assertEqual(own["score"], round(0.5 * 350 * attack / rankings.BOSS_DEFENSE * rankings.SUPER_EFFECTIVE))
+        self.assertEqual([i["label"] for i in tanks["GROUND"]], ["벽몬"])
+        self.assertEqual(rankings.max_lists(data, {})[0]["ELECTRIC"], [])  # no release list: only when known from a box
+        listed = rankings.max_lists(data, {(3, "Normal"): {"dynamax"}})[0]["ELECTRIC"]
+        self.assertEqual([i["label"] for i in listed], ["벽몬"])
+
     def test_tank_score_follows_effectiveness(self):
         data = reference()
         _, tanks = rankings.max_lists(data, {(3, "Normal"): {"dynamax"}})
@@ -65,7 +145,7 @@ class RankingTests(unittest.TestCase):
         self.assertGreater(resisted[0]["score"], weak[0]["score"])
 
     def test_limit_one_line_per_label_and_box_marks(self):
-        items = [{"label": f"몬{i % 40}", "score": i} for i in range(80)]
+        items = [{"label": f"몬{i % (rankings.LIMIT + 10)}", "score": i} for i in range(rankings.LIMIT * 2 + 20)]
         top = rankings._top(items)
         self.assertEqual(len(top), rankings.LIMIT)
         self.assertEqual(len({i["label"] for i in top}), rankings.LIMIT)

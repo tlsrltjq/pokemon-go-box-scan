@@ -840,19 +840,65 @@ button.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, 
 .tier-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
 .tier-picker > span:first-child { font-weight: 600; }
 
-/* Rankings page. */
-.rank-types { display: flex; flex-wrap: wrap; gap: .35rem; margin: .25rem 0 1rem; }
-.rank-types button { min-height: 2rem; padding: .2rem .7rem; border: 2px solid transparent; opacity: .55; }
-.rank-types button[aria-pressed="true"] { opacity: 1; border-color: var(--text); }
+/* Rankings page. The list switches stay under the app bar while the list scrolls; each line is one row on
+   wide screens (rank, image, name and moves, score, box) and stacks on narrow ones. */
+.rank-controls { position: sticky; top: var(--appbar-height, 4.1rem); z-index: 6; background: var(--bg); margin: 0 -.5rem; padding: .55rem .5rem .5rem;
+  border-bottom: 1px solid var(--line); }
+.rank-bar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.rank-controls .tabs { margin: 0; }
+.rank-filters { display: flex; flex-wrap: wrap; gap: .3rem; }
+.rank-filters button { min-height: 2.1rem; padding: .2rem .75rem; border-radius: 99rem; font-size: .85rem; font-weight: 600;
+  background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+.rank-filters button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.rank-filters button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.rank-filters button[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); }
+.rank-filters button[aria-pressed="true"]::before { content: "✓ "; }
+.rank-types { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .5rem; }
+.rank-types .type-chip { min-height: 2rem; padding: .2rem .7rem; font-size: .82rem; border: 0; cursor: pointer;
+  background: color-mix(in srgb, var(--t) 12%, var(--surface)); }
+.rank-types .type-chip:hover { background: color-mix(in srgb, var(--t) 24%, var(--surface)); }
+.rank-types .type-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--t) 30%, var(--surface));
+  box-shadow: inset 0 0 0 2px var(--t); color: var(--text); font-weight: 800; }
+.rank-note { margin: .8rem 0 .3rem; color: var(--muted); font-size: .9rem; }
+.rank-note strong { color: var(--text); }
 .rank-list { list-style: none; padding: 0; margin: 0; }
-.rank-row { display: grid; grid-template-columns: 2rem auto 1fr; gap: .75rem; align-items: center; padding: .6rem .25rem; border-bottom: 1px solid var(--line); }
-.rank-row.owned { background: var(--surface-2); border-left: 3px solid var(--accent); }
-.rank-no { font-weight: 700; text-align: right; color: var(--muted); }
-.rank-name { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.rank-score { display: flex; gap: .6rem; align-items: center; font-size: .85rem; }
-.rank-track { flex: 1; max-width: 18rem; height: .45rem; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
-.rank-bar { display: block; height: 100%; background: var(--accent); }
-.rank-owned { display: inline-block; margin-top: .2rem; font-size: .85rem; font-weight: 600; color: var(--accent); }
+.rank-row { display: grid; grid-template-columns: 2rem 3.2rem minmax(0, 1.5fr) minmax(8.5rem, .9fr) minmax(0, 1.25fr);
+  grid-template-areas: "no img who score box"; gap: .3rem .8rem; align-items: center; padding: .45rem .35rem;
+  border-bottom: 1px solid var(--line); }
+.rank-row > .avatar { grid-area: img; }
+.rank-no { grid-area: no; font-weight: 700; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rank-row.podium .rank-no { color: var(--text); font-size: 1.05rem; }
+.rank-who { grid-area: who; min-width: 0; }
+.rank-name { display: flex; flex-wrap: wrap; gap: .2rem .4rem; align-items: center; }
+.rank-moves { margin-top: .1rem; font-size: .85rem; color: var(--muted); }
+.rank-score { grid-area: score; min-width: 0; }
+.rank-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .25rem; font-size: .8rem; color: var(--muted); }
+.rank-value strong { font-size: 1rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.rank-value small { flex-basis: 100%; font-size: .75rem; }
+.rank-track { display: block; margin-top: .25rem; height: .35rem; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.rank-bar { display: block; height: 100%; background: var(--t, var(--accent)); }
+.rank-box { grid-area: box; display: grid; gap: .25rem; min-width: 0; }
+.rank-pills { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; font-size: .78rem; }
+.rank-pill-label { font-weight: 700; color: var(--muted); margin-right: .1rem; }
+.rank-pill { padding: .05rem .45rem; border-radius: 99rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: var(--done-soft); color: var(--done-text); }
+.rank-pills.owned .rank-pill-label { color: var(--done-text); }
+.rank-pills.evolve .rank-pill { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.rank-pill.more { background: none; color: var(--muted); box-shadow: none; }
 .rank-help { margin-top: 1.5rem; }
-.rank-row.evolvable { border-left: 3px dashed var(--accent); }
-.rank-evolve { display: block; margin-top: .2rem; font-size: .85rem; color: var(--muted); font-weight: 600; }
+@media (max-width: 52rem) {
+  .rank-row { grid-template-columns: 1.6rem 3.2rem minmax(0, 1fr) minmax(6.5rem, auto);
+    grid-template-areas: "no img who score" "no img box box"; }
+  .rank-box.empty { display: none; }
+}
+@media (max-width: 34rem) {
+  .rank-controls .tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .rank-controls .tabs button { padding: .3rem .6rem; font-size: .88rem; }
+  .rank-types { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -.5rem; padding-right: .5rem; }
+  .rank-no { align-self: start; padding-top: .7rem; }
+  .rank-types .type-chip { flex: none; }
+  .rank-row { grid-template-columns: 1.4rem 2.6rem minmax(0, 1fr); grid-template-areas: "no img who" "no img score" ". . box"; }
+  .rank-row > .avatar { --size: 2.6rem; align-self: start; }
+  .rank-value small { flex-basis: auto; margin-left: .3rem; }
+  .rank-value small::before { content: "· "; }
+}

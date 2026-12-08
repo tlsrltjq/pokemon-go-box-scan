@@ -516,7 +516,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn("· 맥스배틀", text)
         self.assertIn("- 추천: 물몬(Lv40.0)", text)  # the only 물몬: no number
         self.assertNotIn("현재 레이드·맥스배틀 추천", self.client.get("/api/exports/box-ai.md?raids=false").text)
-        self.assertEqual(self.calls[4:], [])  # the export never downloads
+        self.assertEqual(self.calls[5:], [])  # the export never downloads
 
     def test_list_refresh_and_recommend(self):
         empty = self.client.get("/api/raids/current").json()
@@ -524,8 +524,10 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIsNone(empty["calendar_check"])
         self.assertEqual(self.calls, [])  # opening the page never downloads
         listing = self.client.post("/api/raids/current/refresh").json()
-        # raid list, max battle list, event calendar, then the release list (its first page fails here)
-        self.assertEqual(len(self.calls), 4)
+        # raid list, max battle list, event calendar, the release list (its first page fails here), then
+        # PvPoke's released forms (not a game master here: fails too)
+        self.assertEqual(len(self.calls), 5)
+        self.assertIn("포켓몬·폼 출시 목록을 갱신하지 못했습니다", listing["releases_error"])
         self.assertIsNone(listing["events_error"])
         self.assertIn("출시 목록을 갱신하지 못했습니다", listing["releases_error"])
         calendar = self.client.get("/api/events").json()
@@ -543,7 +545,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         saved = self.client.get("/api/raids/current").json()["calendar_check"]
         self.assertEqual(saved["list_fetched_at"], listing["calendar_check"]["list_fetched_at"])
         self.client.get("/api/events")
-        self.assertEqual(len(self.calls), 4)  # reading, checking the list against the calendar never downloads
+        self.assertEqual(len(self.calls), 5)  # reading, checking the list against the calendar never downloads
 
         boss = next(b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == "5")
         body = {"version": listing["version"], "kind": "raid", "index": boss["index"]}

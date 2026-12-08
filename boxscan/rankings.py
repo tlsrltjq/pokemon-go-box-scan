@@ -1,7 +1,9 @@
 """Type rankings from the game data, like the "best attackers by type" charts players share, with the
 user's own box marked on each line. Three lists:
 
-- raid attackers by move type: the ER of each Pokémon's best moveset against a boss weak to that type;
+- raid attackers by move type: the ER of each Pokémon's best moveset with both moves of that type (as
+  the "best Ice attackers" charts do: 화이트큐레무 얼음엄니/콜드플레어, not 메가뮤츠 염동력/냉동빔) against a
+  boss weak to that type;
 - Max Battle attackers by Max move type: the damage of one Max Attack;
 - Max Battle tanks by incoming attack type: how much damage of that type a Pokémon can take.
 
@@ -23,18 +25,28 @@ for others) are listed separately. Moves only an Elite TM teaches are marked.
 Max Battles: a Max Attack's power does not depend on the moves, only on its level (Lv1 250, G-Max 350), and
 its type is the fast attack's (G-Max: its own move). So the attack ranking is attack × STAB × power. The
 game data does not say which species have been released as Dynamax, so the Max lists hold only species
-known to be Dynamax: those with a G-Max move in the game data, those recorded as Dynamax in a box, and
-current Max Battle bosses.
+known to be Dynamax: the release list (releases.py) and current Max Battle bosses, or before the first
+refresh those with a G-Max move in the game data. The user's box does not change what is ranked. 검왕 자시안, 방패왕 자마젠타 and 무한다이노 cannot Dynamax but fight in Max Battles
+with their own Max move (거수참·거수탄 at a Max Attack's power, 다이맥스포 at a G-Max move's): they are listed
+when released, without the 다이맥스 prefix.
+
+Only what is out in the game is listed when the lists are saved (they come with the raid boss refresh):
+species, regional and other forms and Shadow forms by PvPoke's released flags (availability.py), Megas
+and Dynamax·Gigantamax by Bulbapedia's release dates (releases.py). Forms that share another form's stats
+(화이트큐레무, 게노세크트 카세트) are listed with their own moves, and a fusion or form change adds the move it
+gives (화이트큐레무 콜드플레어, 블랙큐레무 프리즈볼트, 검왕 자시안 거수참).
 """
 import math
 import threading
 
 from . import raid
 from .forms import display_name
-from .max_battle import GMAX_POWER, MAX_ATTACK_POWER
+from .max_battle import GMAX_POWER, MAX_ATTACK_POWER, attack_power
 from .reference import Reference
 
-LIMIT = 30
+# Lines kept per list, and shown: the screen can hide Shadow and Mega lines and still show SHOW lines.
+LIMIT = 60
+SHOW = 30
 LEVEL = 40.0
 IV = 15
 BOSS_DEFENSE = 180.0
@@ -49,10 +61,15 @@ _cache_lock = threading.Lock()
 
 
 def _forms(reference: Reference):
-    """(pokemon_id, form, BaseStats, Korean species) for every form with stats and a Korean name."""
+    """(pokemon_id, form, BaseStats, Korean species) for every form with stats and a Korean name, and
+    the forms that share another form's stats (their own types or moves)."""
     korean = {}
     for name, pokemon_id in reference.korean_names.items():
         korean.setdefault(pokemon_id, name)
+    shared: dict[int, list[tuple[str, str]]] = {}
+    for key, same in list((reference.type_forms or {}).items()) + list((reference.move_forms or {}).items()):
+        pokemon_id, form = key.split("|", 1)
+        shared.setdefault(int(pokemon_id), []).append((form, same))
     for pokemon_id, forms in sorted(reference.stats.items()):
         if pokemon_id not in korean:
             continue
@@ -63,10 +80,41 @@ def _forms(reference: Reference):
                 continue
             seen.add(form)
             yield pokemon_id, form, stats, korean[pokemon_id]
+        for form, same in shared.get(pokemon_id, []):
+            stats = next((s for s in forms if (s.form or "Normal") == same), None)
+            if stats is not None and form not in seen:
+                seen.add(form)
+                yield pokemon_id, form, stats, korean[pokemon_id]
+
+
+def _learnset(reference: Reference, pokemon_id: int, form: str) -> dict[str, list[str]]:
+    """The form's moves plus what a fusion or form change into it gives. A move that replaces an Elite TM
+    move (큐레무's 얼어붙은세계 -> 콜드플레어) is marked elite too; one that comes with the change itself
+    (네크로즈마 합체, 자시안 검왕의 모습 from 아이언헤드) is not."""
+    learnset = {role: list(moves) for role, moves in ((reference.learnsets or {}).get(f"{pokemon_id}|{form}") or {}).items()
+                if isinstance(moves, list)}
+    if (reference.learnsets or {}).get(f"{pokemon_id}|{form}", {}).get("shadow"):
+        learnset["shadow"] = True
+    regular = (reference.learnsets or {}).get(f"{pokemon_id}|Normal") or {}
+    elite = set(regular.get("elite_fast") or []) | set(regular.get("elite_charged") or [])
+    for change in (reference.form_changes or {}).get(pokemon_id, []):
+        if change.get("target") != form:
+            continue
+        from_elite = bool(change.get("existing_moves")) and set(change["existing_moves"]) <= elite
+        for move_id in change.get("replacement_moves") or []:
+            role = "fast" if move_id.endswith("_FAST") else "charged"
+            if move_id in (learnset.get(role) or []) + (learnset.get("elite_" + role) or []):
+                continue
+            learnset.setdefault(("elite_" if from_elite else "") + role, []).append(move_id)
+    return learnset
+
+
+# 잠재파워 has a random type per Pokémon; the game data calls it Normal.
+RANDOM_TYPE = {"HIDDEN_POWER_FAST"}
 
 
 def _moves(reference: Reference, ids) -> list[raid.Move]:
-    return [m for m in (raid._move(reference, move_id) for move_id in ids) if m]
+    return [m for m in (raid._move(reference, move_id) for move_id in ids if move_id not in RANDOM_TYPE) if m]
 
 
 def _label(species: str, pokemon_id: int, form: str, temp: str | None = None, shadow: bool = False) -> str:
@@ -96,15 +144,18 @@ def _dps(reference, fast, charged, attack, types, target, boost) -> float:
     return max(cycle, only_fast)
 
 
-def raid_attackers(reference: Reference, megas: set | None = None) -> dict[str, list[dict]]:
-    """megas: the released (pokemon id, temp) pairs; None lists every mega form in the game data."""
+def raid_attackers(reference: Reference, megas: set | None = None, available=None) -> dict[str, list[dict]]:
+    """megas: the released (pokemon id, temp) pairs; None lists every mega form in the game data (or
+    those `available` knows). available: an availability.Checker; None lists every form."""
     cpm = reference.cpm[LEVEL]
     boosts = reference.temp_boosts or {}
     shadow_attack = reference.battle.get("shadowPokemonAttackBonusMultiplier", 1.2)
     shadow_defense = reference.battle.get("shadowPokemonDefenseBonusMultiplier", 0.8333333)
     found: dict[str, list[dict]] = {t: [] for t in TYPES}
     for pokemon_id, form, stats, species in _forms(reference):
-        learnset = (reference.learnsets or {}).get(f"{pokemon_id}|{form}") or {}
+        if available is not None and not available.released(pokemon_id, form):
+            continue
+        learnset = _learnset(reference, pokemon_id, form)
         fasts = [(m, m.move_id in learnset.get("elite_fast", [])) for m in _moves(
             reference, learnset.get("fast", []) + learnset.get("elite_fast", []))]
         chargeds = [(m, m.move_id in learnset.get("elite_charged", [])) for m in _moves(
@@ -113,11 +164,13 @@ def raid_attackers(reference: Reference, megas: set | None = None) -> dict[str, 
             continue
         types = raid._types(reference, pokemon_id, form)
         variants = [(None, False, stats, types, None)]
-        if learnset.get("shadow"):
+        if learnset.get("shadow") and (available is None or available.released(pokemon_id, form, shadow=True)):
             variants.append((None, True, stats, types, None))
         if form == "Normal":
             for temp, temp_stats in ((reference.temp_stats or {}).get(pokemon_id) or {}).items():
                 if megas is not None and (pokemon_id, temp) not in megas:
+                    continue
+                if megas is None and available is not None and not available.released(pokemon_id, temp=temp):
                     continue
                 temp_types = raid._types(reference, pokemon_id, None, temp)
                 boosted = (boosts.get("types") or {}).get(str(pokemon_id)) or temp_types
@@ -132,7 +185,7 @@ def raid_attackers(reference: Reference, megas: set | None = None) -> dict[str, 
                 best = None
                 for fast, fast_elite in fasts:
                     for charged, charged_elite in chargeds:
-                        if target not in (fast.type, charged.type):
+                        if fast.type != target or charged.type != target:
                             continue
                         dps = _dps(reference, fast, charged, attack, kinds, target, boost)
                         tdo = dps * hp / (BOSS_DPS_SCALE / defense)
@@ -154,11 +207,13 @@ def known_dynamax(reference: Reference, extra: list[tuple[str, str | None, str]]
                   released: dict | None = None) -> dict[tuple[int, str], set]:
     """{(pokemon_id, form): {"dynamax", "gigantamax"}} known to exist: the released lists
     (releases.released: {"dynamax": {(dex, form)}, "gigantamax": ...}, form "*" = every form) or, without
-    them, G-Max moves in the game data; plus (species, form, state) seen in boxes or current Max Battle lists."""
+    them, G-Max moves in the game data; plus (species, form, state) of the current Max Battle lists."""
     known: dict[tuple[int, str], set] = {}
     for state, kind in (("dynamax", "dynamax"), ("gigantamax", "gigantamax")):
         for dex, form in (released or {}).get(kind, ()):
-            forms = [s.form or "Normal" for s in reference.stats.get(dex, [])] if form == "*" else [form]
+            shared = [key.split("|", 1)[1] for key in list(reference.type_forms or {}) + list(reference.move_forms or {})
+                      if key.startswith(f"{dex}|")]
+            forms = [s.form or "Normal" for s in reference.stats.get(dex, [])] + shared if form == "*" else [form]
             for each in forms:
                 known.setdefault((dex, each), set()).add(state)
     moves = reference.max_moves or {}
@@ -175,17 +230,40 @@ def known_dynamax(reference: Reference, extra: list[tuple[str, str | None, str]]
     return known
 
 
-def max_lists(reference: Reference, known: dict[tuple[int, str], set]) -> tuple[dict, dict]:
+def _gmax_move(reference: Reference, pokemon_id: int, form: str) -> str | None:
+    """The form's G-Max move; else the species' (the game data gives 스트린더's only to its 하이한·로우한
+    forms, while the game and PvPoke treat 스트린더 as one)."""
+    moves = reference.species_max_moves or {}
+    found = moves.get(f"{pokemon_id}|{form}") or moves.get(f"{pokemon_id}|*")
+    if found or form != "Normal":
+        return found
+    gmax = [move for key, move in sorted(moves.items()) if key.startswith(f"{pokemon_id}|")
+            and ((reference.max_moves or {}).get(move) or {}).get("kind") == "gmax"]
+    return gmax[0] if len(set(gmax)) == 1 else None
+
+
+def _special_move(reference: Reference, pokemon_id: int, form: str) -> dict | None:
+    """The Max move of a form that fights in Max Battles without Dynamaxing (검왕 자시안 거수참, 무한다이노
+    다이맥스포): the game data gives it to that form only, and it is not a G-Max move."""
+    move_id = (reference.species_max_moves or {}).get(f"{pokemon_id}|{form}")
+    data = (reference.max_moves or {}).get(move_id or "")
+    return data if data and data.get("kind") == "attack" else None
+
+
+def max_lists(reference: Reference, known: dict[tuple[int, str], set], available=None) -> tuple[dict, dict]:
     cpm = reference.cpm[LEVEL]
     stab_rate = reference.battle.get("sameTypeAttackBonusMultiplier", 1.2)
     moves = reference.max_moves or {}
     attackers: dict[str, list[dict]] = {t: [] for t in TYPES}
     tanks: dict[str, list[dict]] = {t: [] for t in TYPES}
     for pokemon_id, form, stats, species in _forms(reference):
+        special = _special_move(reference, pokemon_id, form)
         states = known.get((pokemon_id, form))
-        if not states:
+        if special and (states or (available is not None and available.released(pokemon_id, form))):
+            states = {"dynamax"}  # the state a box records for them (they use Max moves); 무한다이노 무한다이맥스 is not out
+        if not states or (available is not None and not available.released(pokemon_id, form)):
             continue
-        learnset = (reference.learnsets or {}).get(f"{pokemon_id}|{form}") or {}
+        learnset = _learnset(reference, pokemon_id, form)
         types = raid._types(reference, pokemon_id, form)
         attack = (stats.attack + IV) * cpm
         defense = (stats.defense + IV) * cpm
@@ -194,11 +272,13 @@ def max_lists(reference: Reference, known: dict[tuple[int, str], set]) -> tuple[
                 "shadow": False, "types": [raid.TYPE_NAMES.get(t, t) for t in types]}
         for state in sorted(states):
             gmax = state == "gigantamax"
-            label = ("거다이맥스 " if gmax else "다이맥스 ") + _label(species, pokemon_id, form)
+            label = ("" if special else "거다이맥스 " if gmax else "다이맥스 ") + _label(species, pokemon_id, form)
             options = []
-            if gmax:
-                move_id = (reference.species_max_moves or {}).get(f"{pokemon_id}|{form}") or \
-                    (reference.species_max_moves or {}).get(f"{pokemon_id}|*")
+            if special:
+                options.append((special["type"], special.get("name") or "전용 맥스 기술", None,
+                                attack_power(special, False)[1]))
+            elif gmax:
+                move_id = _gmax_move(reference, pokemon_id, form)
                 data = moves.get(move_id or "")
                 if data:
                     options.append((data["type"], data.get("name") or "거다이맥스 기술", None, GMAX_POWER[1]))
@@ -214,24 +294,27 @@ def max_lists(reference: Reference, known: dict[tuple[int, str], set]) -> tuple[
                     best[move_type] = (hit, name, fast_name)
             for move_type, (hit, name, fast_name) in best.items():
                 attackers[move_type].append({**base, "label": label, "state": state, "fast": fast_name, "charged": name,
-                                             "elite": [], "score": round(hit)})
+                                             "elite": [], "score": round(hit), "special": bool(special)})
             for incoming in TYPES:
                 effective = math.prod(reference.type_chart[incoming][t] for t in types)
                 tanks[incoming].append({**base, "label": label, "state": state, "fast": None, "charged": None,
+                                        "special": bool(special),
                                         "elite": [], "score": round(hp * defense / effective / 100, 1),
                                         "effective": round(effective, 3), "hp": hp, "defense": round(defense, 1)})
     return attackers, tanks
 
 
-def compute(reference: Reference, known: dict[tuple[int, str], set], megas: set | None = None) -> dict:
-    """All three lists, sorted and cut to LIMIT, cached per game data, known Dynamax set and released megas."""
+def compute(reference: Reference, known: dict[tuple[int, str], set], megas: set | None = None,
+            available=None) -> dict:
+    """All three lists, sorted and cut to LIMIT, cached per game data, known Dynamax set, released megas
+    and released forms (availability.Checker)."""
     key = (reference.version, tuple(sorted((k, tuple(sorted(v))) for k, v in known.items())),
-           None if megas is None else tuple(sorted(megas)))
+           None if megas is None else tuple(sorted(megas)), None if available is None else available.version)
     with _cache_lock:
         if key in _cache:
             return _cache[key]
-    attackers, tanks = max_lists(reference, known)
-    lists = {"raid": raid_attackers(reference, megas), "max": attackers, "tank": tanks}
+    attackers, tanks = max_lists(reference, known, available)
+    lists = {"raid": raid_attackers(reference, megas, available), "max": attackers, "tank": tanks}
     result = {kind: {t: _top(items) for t, items in by_type.items()} for kind, by_type in lists.items()}
     with _cache_lock:
         _cache.clear()

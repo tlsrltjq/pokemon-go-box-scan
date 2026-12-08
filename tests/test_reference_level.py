@@ -298,7 +298,9 @@ class LevelTests(unittest.TestCase):
         from boxscan.forms import display_name
         self.assertIsNone(display_name(1, "Normal"))
         self.assertEqual(display_name(103, "Alola"), "알로라의 모습")
-        self.assertEqual(display_name(128, "Paldea_Combat"), "팔데아의 모습 (Combat)")
+        self.assertEqual(display_name(555, "Galarian_Zen"), "가라르의 모습 (Zen)")  # region, then the code
+        self.assertEqual(display_name(128, "Paldea_Combat"), "팔데아의 모습 (컴뱃종)")
+        self.assertEqual(display_name(646, "White"), "화이트큐레무")
         self.assertEqual(display_name(150, "A"), "아머드")
         self.assertEqual(display_name(1, "Fall_2019"), "Fall_2019")  # unknown codes stay as data
         self.assertEqual((display_name(642, "Therian"), display_name(642, "Incarnate")), ("영물폼", "화신폼"))

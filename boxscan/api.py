@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, releases, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, availability, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, releases, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
 from . import species as species_names
 from .species import TEMP_NAMES
@@ -223,12 +223,11 @@ def create_app(
         return FileResponse(WEB / "rankings.html")
 
     def ranking_inputs(data):
-        """What the type rankings take besides the game data: the Dynamax species known from every profile's
-        box and the current Max list, the released Dynamax·mega list and the saved release file it came from."""
+        """What the type rankings take besides the game data: the Dynamax species known from the release list
+        and the current Max list, the released Dynamax·mega list, the saved release file it came from, and the
+        released forms (availability.Checker, None before the first refresh) with their saved file. The boxes
+        do not change which Pokémon are ranked (a reference the same for everyone); they only mark the lines."""
         extra = []
-        for pid in [p["id"] for p in profiles.listing(store.root)] or [profiles.DEFAULT]:
-            extra += [(e.get("species"), e.get("form"), e.get("max_state")) for e in box_of(pid).list()
-                      if e.get("max_state")]
         try:
             bosses = raid_listing(data)["max_battles"]
         except HTTPException:
@@ -241,21 +240,33 @@ def create_app(
         except (OSError, ValueError, KeyError):
             saved = None
         out = releases.released(saved)
-        return rankings.known_dynamax(data, extra, out), out, saved
+        try:
+            forms = availability.current(store.root)
+        except (OSError, ValueError, KeyError):
+            forms = None
+        return rankings.known_dynamax(data, extra, out), out, saved, availability.checker(forms, data), forms
 
     @app.get("/api/rankings")
     def rankings_current():
         """Type rankings (raid attackers, Max attackers, Max tanks), each line with this profile's box.
-        Dynamax species are those known from every profile's box, G-Max moves and the current Max list."""
+        Dynamax species are those of the release list and the current Max list (G-Max moves before the
+        first refresh)."""
         data = load_reference()
-        known, out, saved = ranking_inputs(data)
-        lists = rankings.with_box(rankings.compute(data, known, out["mega"] if out else None), box_of().list(), data)
+        known, out, saved, available, forms = ranking_inputs(data)
+        lists = rankings.with_box(rankings.compute(data, known, out["mega"] if out else None, available),
+                                  box_of().list(), data)
         source = None
         if saved:
             manifest = saved["manifest"]
             source = {"credit": manifest["credit"], "fetched_at": manifest["fetched_at"],
                       "counts": {kind: len(rows) for kind, rows in out.items()}}
-        return {"kinds": rankings.KINDS, "limit": rankings.LIMIT, "level": rankings.LEVEL, "releases": source,
+        forms_source = None
+        if forms:
+            manifest = forms["manifest"]
+            forms_source = {"credit": manifest["credit"], "fetched_at": manifest["fetched_at"],
+                            "released": manifest["counts"]["released"]}
+        return {"kinds": rankings.KINDS, "limit": rankings.LIMIT, "show": rankings.SHOW, "level": rankings.LEVEL, "releases": source,
+                "availability": forms_source,
                 "types": [{"code": t, "name": raid.TYPE_NAMES.get(t, t)} for t in rankings.TYPES], "lists": lists}
 
     @app.get("/raids")
@@ -404,6 +415,11 @@ def create_app(
             releases_error = None
         except (OSError, ValueError) as error:
             releases_error = f"다이맥스·메가 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}"
+        try:  # the released species, forms and Shadow forms (rankings); a failure keeps the previous list
+            availability.update(store.root, fetch=raid_fetch)
+        except (OSError, ValueError) as error:
+            releases_error = ((releases_error + " ") if releases_error else "") + \
+                f"포켓몬·폼 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}"
         listing = raid_listing(data)  # after the calendar, whose Max Battles join the list
         listing["events_error"] = events_error
         listing["releases_error"] = releases_error
@@ -420,8 +436,8 @@ def create_app(
         if data is not None and data.move_stats:
             listing = raid_listing(data)
             bosses += [b for b in listing["raids"] + listing["max_battles"] if b["status"] == "ok"]
-            known, out, _ = ranking_inputs(data)
-            lists = rankings.compute(data, known, out["mega"] if out else None)
+            known, out, _, available, _ = ranking_inputs(data)
+            lists = rankings.compute(data, known, out["mega"] if out else None, available)
             bosses += [line for by_type in lists.values() for lines in by_type.values() for line in lines]
         try:
             calendar = events.view(events.current(store.root), data)

@@ -206,6 +206,13 @@ def main() -> None:
                 print("  " + " · ".join(f"{kind} {count}줄" for kind, count in found["counts"].items()))
             except (OSError, ValueError) as error:
                 print(f"  갱신하지 못했습니다. 기존 목록을 유지합니다: {error}")
+            from . import availability
+            print(f"포켓몬·폼·그림자 출시 여부를 내려받습니다 ({availability.CREDIT}): {availability.PAGE_URL}")
+            try:
+                found = availability.update(args.data_dir)
+                print(f"  항목 {found['counts']['forms']}개 · 출시 {found['counts']['released']}개")
+            except (OSError, ValueError) as error:
+                print(f"  갱신하지 못했습니다. 기존 목록을 유지합니다: {error}")
         listing = raid_bosses.current(args.data_dir)
         if listing is None:
             raise SystemExit("저장된 보스 목록이 없습니다. `raids update`를 실행하세요.")

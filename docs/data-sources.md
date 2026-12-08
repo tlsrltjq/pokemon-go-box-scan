@@ -9,9 +9,11 @@
 | 기준 데이터(종족값·CP 배율·기술·한국어 이름) | alexelgt/game_masters, PoGo API, PokeAPI | `reference update` 명령 | `data/reference/<버전>/` | 아니요 |
 | 현재 레이드·맥스배틀 보스 | pokemon-go-api | `레이드 추천`의 `보스 목록·이벤트 갱신`(또는 `이벤트`의 `이벤트·보스 목록 갱신`), 또는 `raids update` | `data/raid-bosses/<UTC 시각>-pokemon-go-api/` | 아니요 |
 | 이벤트 달력 | ScrapedDuck(LeekDuck 정리) | 위와 같은 버튼·명령(보스 목록과 함께) | `data/events/<UTC 시각>/` | 아니요 |
+| 메가·다이맥스·거다이맥스 출시 목록 | Bulbapedia(커뮤니티 위키) | 보스 목록과 함께(같은 버튼·명령) | `data/releases/<UTC 시각>-Bulbapedia/` | 아니요 |
+| 포켓몬·폼·그림자 출시 목록 | PvPoke 게임 데이터 | 보스 목록과 함께(같은 버튼·명령) | `data/availability/<UTC 시각>-PvPoke/` | 아니요 |
 | 포켓몬 이미지 | Pokémon Showdown 픽셀 스프라이트 | `내 박스`·`레이드 추천`·`이벤트`의 `포켓몬 이미지 받기` | `data/sprites/` | 아니요(개인 사용만) |
 
-인터넷 접속은 위 네 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/reference.py`, `boxscan/raid_bosses.py`, `boxscan/events.py`, `boxscan/sprites.py`의 `urlopen` 호출 네 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
+인터넷 접속은 위 여섯 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/reference.py`, `boxscan/raid_bosses.py`, `boxscan/events.py`, `boxscan/releases.py`(PvPoke를 받는 `boxscan/availability.py`도 이것을 씀), `boxscan/sprites.py`의 `urlopen` 호출 다섯 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
 
 외부로 보내는 것은 받을 파일의 주소뿐입니다. 박스 값, 영상, 판독 결과, 별명은 보내지 않습니다. 포켓몬 이미지를 받을 때는 어떤 포켓몬 이미지를 요청했는지가 출처 사이트에 보입니다.
 
@@ -21,7 +23,7 @@
 
 ```sh
 uv run --locked python -m boxscan reference update   # 기준 데이터, 약 20MB
-uv run --locked python -m boxscan raids update       # 보스 목록과 이벤트 달력
+uv run --locked python -m boxscan raids update       # 보스 목록, 이벤트 달력, 출시 목록
 uv run --locked python -m boxscan serve
 ```
 
@@ -83,12 +85,26 @@ uv run --locked python -m boxscan serve
 - 게임 회사의 저작물입니다. 내 컴퓨터에서 개인적으로 보는 용도로만 받고 저장소에 넣거나 다시 배포하지 않습니다. 공개 출시 때는 쓸 수 없습니다. 이용 조건은 따로 확인하지 않았습니다.
 - 2026-11-27 Windows에서 합성 데이터와 가짜 내려받기로만 확인했고, Mac에서 실제로 받아 보지는 않았습니다.
 
+### 출시 목록
+
+`순위` 화면이 게임에 나온 것만 보여 주려고 씁니다. 게임 데이터에는 아직 나오지 않은 포켓몬·폼·메가·거다이맥스도 들어 있고(2026-12-08 코라이돈, 가라르 불비달마 달마모드, 이올브의 거다이맥스 기술), 출시된 다이맥스 종 목록은 아예 없기 때문입니다.
+
+| 파일 | 주소 | 쓰는 곳 |
+| --- | --- | --- |
+| `dynamax.wiki` 등 위키 원문 3개 | `https://bulbapedia.bulbagarden.net/w/index.php?title=<페이지>&action=raw` (Dynamax_(GO), Gigantamax_(GO), Mega_Evolution_(GO)) | 메가·원시, 다이맥스, 거다이맥스의 출시일 |
+| `gamemaster.json` | https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster.json | 종·지역 모습·폼·그림자의 출시 여부(`released`) |
+
+- Bulbapedia: 사람이 고치는 커뮤니티 위키(CC BY-NC-SA, 비상업 조건)입니다. 출시일 표를 읽어 오늘까지 나온 것만 씁니다. 표에서 읽은 줄이 너무 적으면 형식이 바뀐 것으로 보고 이전 목록을 씁니다. 코드는 `boxscan/releases.py`.
+- PvPoke: 커뮤니티 PvP 도구의 게임 데이터(코드와 데이터 MIT 라이선스)로, 폼·그림자·메가마다 `released` 표시가 있습니다. 2026-12-08 기준 약 0.9MB, 1,753개 항목 중 1,623개가 출시로 표시되어 있습니다. PvPoke와 게임 데이터의 폼 이름(`kyurem_white` ↔ `White`, `tauros_aqua` ↔ `Paldea_Aqua`)을 맞추는 규칙과 기본 폼("Normal")을 정하는 규칙은 `boxscan/availability.py`에 있습니다. PvPoke에 없는 폼은 나오지 않은 것으로 봅니다. 읽은 항목이 1,000개보다 적거나 형식이 다르면 이전 목록을 씁니다.
+- 두 자료 모두 원문·읽은 표·SHA-256이 담긴 `manifest.json`을 버전 폴더에 두고 최근 5개 버전을 남깁니다. 실패하면 `레이드 추천`에 이유를 알리고 이전 목록을 씁니다. 목록을 받기 전에는 순위가 게임 데이터의 모든 폼·메가를 쓰고 화면 위에 그렇다고 알립니다.
+- 둘 다 2차 자료라 틀릴 수 있습니다. 공개 출시 때는 Bulbapedia의 비상업 조건을 다시 확인해야 합니다.
+
 ## 다시 받기와 지우기
 
 | 하고 싶은 일 | 방법 |
 | --- | --- |
 | 기준 데이터 갱신 | `reference update` (이전 버전도 남고, `저장 공간 정리`에서 최근 두 버전만 남김) |
-| 보스 목록·이벤트 갱신 | 버튼 또는 `raids update` |
+| 보스 목록·이벤트·출시 목록 갱신 | 버튼 또는 `raids update` |
 | 포켓몬 이미지를 처음부터 다시 받기 | `data/sprites/` 폴더를 지우고 `포켓몬 이미지 받기` |
 | 출처에 없다고 기억한 이미지만 다시 시도 | `data/sprites/`의 `*.none` 파일만 지우기 |
 | 받은 자료가 언제 어디서 왔는지 확인 | 각 폴더의 `manifest.json` |

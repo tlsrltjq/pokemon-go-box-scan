@@ -107,6 +107,10 @@ class Reference:
     # Forms that evolve into another species (evolutionBranch with `evolution`): pokemon id -> forms
     # (133 -> ["Normal"], 83 -> ["Galarian"]). Megas are temporary evolutions and are not listed.
     evolves: dict[int, list[str]] | None = None
+    # Forms with another form's stats and the same types but their own moves: "id|form" -> that form
+    # ("646|White" -> "Black": 화이트큐레무 has 블랙큐레무's stats; 게노세크트's drives; costumes with
+    # event moves). Only the type rankings list them; form pickers keep `type_forms`.
+    move_forms: dict[str, str] | None = None
 
     def can_evolve(self, korean_name: str | None, form: str | None = None) -> bool | None:
         """Whether this species (in this form, the first stat line when none) evolves further.
@@ -188,7 +192,9 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
         raise ValueError("기술 이름을 거의 연결하지 못했습니다.")
     types, move_stats, type_chart, weather, battle = _battle_data(master)
     type_forms = _type_forms(stats, lines, types)
-    kept = {f"{form.pokemon_id}|{form.form}" for forms in stats.values() for form in forms} | set(type_forms)
+    move_forms = _move_forms(stats, lines, learnsets, type_forms)
+    kept = ({f"{form.pokemon_id}|{form.form}" for forms in stats.values() for form in forms}
+            | set(type_forms) | set(move_forms))
     learnsets = {key: _resolve(value, numbers) for key, value in learnsets.items() if key in kept}
     notes = {"cpm_checked_levels": len(shared), "cpm_max_difference": worst,
              "stats_from_pogoapi": fallback, "moves_without_korean_name": unmatched}
@@ -211,7 +217,7 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
     return Reference(version, fetched_at, stats, cpm, names, notes, move_names, move_power, learnsets,
                      temp_stats, form_changes, mega_moves, types, move_stats, type_chart, weather, battle,
                      max_moves, max_move_by_type, species_max_moves, temp_boosts, families, upgrades,
-                     type_forms, evolves)
+                     type_forms, evolves, move_forms)
 
 
 def _evolves(master: list[dict]) -> dict[int, list[str]]:
@@ -243,6 +249,28 @@ def _type_forms(stats: dict[int, list[BaseStats]], lines: dict[str, tuple[int, i
             continue
         same = next((f for f in forms if (f.attack, f.defense, f.stamina) == line), None)
         if same is not None and types.get(key) and types.get(key) != types.get(f"{pokemon_id}|{same.form}"):
+            found[key] = same.form
+    return found
+
+
+def _move_forms(stats: dict[int, list[BaseStats]], lines: dict[str, tuple[int, int, int]],
+                learnsets: dict[str, dict[str, set[str]]], type_forms: dict[str, str]) -> dict[str, str]:
+    """Forms merged into another form's stat line with the same types but other moves (화이트큐레무 into
+    블랙큐레무, 게노세크트 카세트 into the regular form): "id|form" -> the form whose stats they share."""
+    roles = set(LEARNSET_KEYS.values())
+
+    def moves(key):
+        return {role: set(found) for role, found in (learnsets.get(key) or {}).items() if role in roles and found}
+
+    found = {}
+    for key, line in lines.items():
+        pokemon_id, form = key.split("|", 1)
+        forms = stats.get(int(pokemon_id), [])
+        if key in type_forms or any(f.form == form for f in forms):
+            continue
+        same = next((f for f in forms if (f.attack, f.defense, f.stamina) == line), None)
+        own = moves(key)
+        if same is not None and own and own != moves(f"{pokemon_id}|{same.form}"):
             found[key] = same.form
     return found
 
@@ -623,6 +651,7 @@ def to_json(reference: Reference) -> dict:
         "upgrades": reference.upgrades,
         "type_forms": reference.type_forms,
         "evolves": None if reference.evolves is None else {str(k): v for k, v in reference.evolves.items()},
+        "move_forms": reference.move_forms,
     }
 
 
@@ -645,7 +674,8 @@ def from_json(data: dict) -> Reference:
                      data.get("max_move_by_type"), data.get("species_max_moves"), data.get("temp_boosts"),
                      {int(k): v for k, v in (data.get("families") or {}).items()}, data.get("upgrades"),
                      data.get("type_forms"),
-                     None if data.get("evolves") is None else {int(k): v for k, v in data["evolves"].items()})
+                     None if data.get("evolves") is None else {int(k): v for k, v in data["evolves"].items()},
+                     data.get("move_forms"))
 
 
 def rebuild(data_dir: Path) -> dict:

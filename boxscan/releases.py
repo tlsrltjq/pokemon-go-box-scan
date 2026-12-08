@@ -108,11 +108,11 @@ def root(data_dir: Path) -> Path:
     return data_dir / "releases"
 
 
-def _fetch(url: str) -> bytes:
+def _fetch(url: str, limit: int = MAX_BYTES) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
+        data = response.read(limit + 1)
+    if len(data) > limit:
         raise ValueError(f"예상보다 큰 파일입니다: {url}")
     return data
 
