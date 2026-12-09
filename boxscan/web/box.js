@@ -182,7 +182,7 @@ function editForm(entry, onDone) {
           method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(candy),
         }));
       }
-      onDone(true, added);
+      onDone(true, added, [entry?.species, get("species") || null]);
     } catch (error) {
       message.textContent = error.status === 409 ? `${error.message} 목록을 새로 불러옵니다.` : error.message;
       message.scrollIntoView({ block: "center", behavior: "smooth" });  // saved from the top bar: show why
@@ -271,6 +271,7 @@ function openEntry(entry) {
   dialog.scrollTop = 0;
   history.replaceState(null, "", `#${entry.id}`);
   document.querySelectorAll("tr.entry.highlight").forEach(row => row.classList.remove("highlight"));
+  drawUntil(entry.id);
   document.getElementById(entry.id)?.classList.add("highlight");
 }
 
@@ -282,7 +283,7 @@ function openAdd() {
       const others = (added.numbered ?? []).filter(item => item.id !== added.id);
       status.textContent = (added.code ? `${added.species} ${added.code}번으로 추가했습니다.` : `${added.species}을(를) 번호 없이 추가했습니다.`) +
         (others.length ? ` 같은 종이 둘이 되어 ${others.map(item => `${item.species} ${item.code}번`).join(", ")}에도 번호가 붙었습니다. 게임 별명도 바꿔 주세요.` : "");
-      await load();
+      await load({ species: [added.species] });
       const fresh = entries.find(entry => entry.id === added.id);
       if (fresh) openEntry(fresh);
     }
@@ -324,10 +325,10 @@ function entryPanel(entry) {
   // save and cancel (a second "수정" button above the form read like a save button but closed it).
   editButton.addEventListener("click", () => {
     view.hidden = true;
-    editArea.replaceChildren(editForm(entry, async saved => {
+    editArea.replaceChildren(editForm(entry, async (saved, added, changedSpecies) => {
       editArea.replaceChildren();
       view.hidden = false;
-      if (saved) await load();  // load() shows the saved values in this panel
+      if (saved) await load({ species: changedSpecies });  // load() shows the saved values in this panel
     }));
     dialog.scrollTop = 0;
   });
@@ -348,7 +349,7 @@ function entryPanel(entry) {
     try {
       await jsonResponse(await fetch(`api/pokemon/${entry.id}?revision=${entry.revision}`, { method: "DELETE" }));
       closePanel(true);
-      await load();
+      await load({ species: [entry.species] });
     } catch (error) {
       status.textContent = error.message;
     }
@@ -421,7 +422,7 @@ function codeChanger(entry) {
       alert(`${species} ${entry.code ?? "-"} → ${saved.code}번으로 바꿨습니다.\n게임 별명도 ${species}${saved.code}(으)로 바꿔 주세요.` +
         (other ? `\n맞바꾼 개체(지금 ${entry.code}번)의 별명은 ${species}${entry.code}(으)로 바꿔 주세요.` : ""));
       location.hash = entry.id;
-      await load();
+      await load({ species: [entry.species] });
     } catch (error) {
       message.textContent = error.message;
     } finally {
@@ -546,25 +547,82 @@ function renderFilters() {
   }));
 }
 
+// Search, filters and sorting work on the whole box; only the rows are drawn in steps (2026-12-09: drawing all
+// 900+ rows took 0.4-0.5 s on a PC for the 10-20 a screen shows). More rows are added before the list's end
+// comes into view, and a row opened from a link is drawn first.
+const FIRST_ROWS = 60;
+const MORE_ROWS = 120;
+let shown = [];
+let drawn = 0;
+let tbody = null;
+const moreRows = new IntersectionObserver(found => {
+  if (!found.some(item => item.isIntersecting)) return;
+  drawRows(drawn + MORE_ROWS);
+  moreRows.unobserve(rowsEnd);  // observing again reports at once if the marker is still near the screen
+  if (rowsEnd.isConnected) moreRows.observe(rowsEnd);
+}, { rootMargin: "1200px 0px" });
+const rowsEnd = element("tr", { class: "rows-end", "aria-hidden": "true" }, element("td", { colspan: "99" }));
+
+function drawRows(upTo) {
+  if (!tbody || drawn >= shown.length) return;
+  const end = Math.min(upTo, shown.length);
+  tbody.append(...shown.slice(drawn, end).flatMap(entryRows));
+  drawn = end;
+  if (drawn < shown.length) tbody.append(rowsEnd);  // keep the marker last
+  else rowsEnd.remove();
+}
+
+function drawUntil(id) {
+  const index = shown.findIndex(entry => entry.id === id);
+  if (index >= drawn) drawRows(index + 1);
+}
+
 function render() {
   renderFilters();
   const words = search.value.trim().split(/\s+/).filter(Boolean);
   const tests = FILTERS.filter(([key]) => activeFilters.has(key)).map(([, , test]) => test);
-  const shown = entries.filter(entry => words.every(word => matches(entry, word)) && tests.every(test => test(entry)))
+  shown = entries.filter(entry => words.every(word => matches(entry, word)) && tests.every(test => test(entry)))
     .sort(SORTS[sort.value] ?? SORTS.recent);
   status.textContent = entries.length
     ? `${entries.length}개체 중 ${shown.length}개체를 보여줍니다.`
     : "아직 저장한 개체가 없습니다. 스캔 화면의 판독 카드에서 저장하세요.";
-  list.replaceChildren(...(shown.length ? [element("table", { class: "box-table" }, tableHead(),
-    element("tbody", {}, ...shown.flatMap(entryRows)))] : []));
+  // A redraw after a save keeps as many rows as were drawn, so the list does not jump while scrolled down.
+  const keep = Math.max(FIRST_ROWS, drawn);
+  drawn = 0;
+  tbody = shown.length ? element("tbody", {}) : null;
+  list.replaceChildren(...(tbody ? [element("table", { class: "box-table" }, tableHead(), tbody)] : []));
+  drawRows(keep);
+  moreRows.disconnect();
+  moreRows.observe(rowsEnd);
 }
 
 spriteDownloader(document.querySelector("#sprite-tools"));
 
-async function load() {
-  const [pokemon, resources] = await Promise.all([
-    fetch("api/pokemon").then(jsonResponse), fetch("api/candies").then(jsonResponse)]);
-  entries = pokemon.pokemon;
+// load() fetches the whole box; load({ species: [...] }) only those species (a save changes one entry and
+// maybe the numbers of its species), load({ species: [] }) only the candies and items.
+async function load({ species = null } = {}) {
+  const names = species ? [...new Set(species)] : null;
+  if (names && names.some(name => !name)) return load();  // an entry without a species: fetch everything
+  const [parts, resources] = await Promise.all([
+    names ? Promise.all(names.map(name => fetch(`api/pokemon?species=${encodeURIComponent(name)}`).then(jsonResponse)))
+      : fetch("api/pokemon").then(jsonResponse).then(pokemon => [pokemon]),
+    fetch("api/candies").then(jsonResponse)]);
+  const fresh = parts.flatMap(part => part.pokemon);
+  if (!names) {
+    entries = fresh;
+  } else {
+    // Entries keep their place; one that changed species or was removed drops out, a new one is added.
+    const byId = new Map(fresh.map(entry => [entry.id, entry]));
+    const changed = new Set(names);
+    entries = entries.flatMap(entry => {
+      if (byId.has(entry.id)) {
+        const found = byId.get(entry.id);
+        byId.delete(entry.id);
+        return [found];
+      }
+      return changed.has(entry.species) ? [] : [entry];
+    }).concat([...byId.values()]);
+  }
   candies = resources.candies;
   showCandies(resources);
   showItems(resources);
@@ -572,11 +630,11 @@ async function load() {
   // The open panel shows the fresh values (after a save or a number change), or closes when removed.
   // A link with #id (from other pages) opens that Pokémon.
   const id = shownId ?? (dialog.open ? null : location.hash.slice(1));
-  const fresh = id ? entries.find(entry => entry.id === id) : null;
-  if (fresh && !dialog.querySelector(".edit-form")) {
-    openEntry(fresh);
+  const opened = id ? entries.find(entry => entry.id === id) : null;
+  if (opened && !dialog.querySelector(".edit-form")) {
+    openEntry(opened);
     document.getElementById(id)?.scrollIntoView({ block: "center" });
-  } else if (shownId && !fresh) {
+  } else if (shownId && !opened) {
     closePanel(true);
   }
 }
@@ -627,7 +685,7 @@ itemsForm.addEventListener("submit", async event => {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values),
     }));
     itemsStatus.textContent = `저장했습니다 (${new Date().toLocaleTimeString("ko-KR")}).`;
-    await load();
+    await load({ species: [] });
   } catch (error) {
     itemsStatus.textContent = error.message;
   } finally {
@@ -661,7 +719,7 @@ function showCandies(resources) {
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ candy: get("candy"), xl: get("xl"), energy: get("energy"), energy_kind: values.energy_kind }),
         }));
-        await load();
+        await load({ species: [] });
       } catch (error) {
         candyStatus.textContent = error.message;
       } finally {

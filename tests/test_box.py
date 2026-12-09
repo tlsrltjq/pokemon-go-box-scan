@@ -482,3 +482,15 @@ class ApprovalApiTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/pokemon/{entry['id']}", params={"revision": 1}).status_code, 204)
         self.assertEqual(self.client.get(f"/api/pokemon/{entry['id']}").status_code, 404)
         self.assertEqual(self.client.get("/box").status_code, 200)
+
+    def test_answers_are_compressed_only_when_the_browser_asks(self):
+        for index in range(2):
+            self.approve(index, {"values": {"species": "하나몬", "cp": 100 + index}, "new": True})
+        big = self.client.get("/box", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(big.headers.get("content-encoding"), "gzip")
+        self.assertIn("내 박스", big.text)  # the client undoes the compression
+        listed = self.client.get("/api/pokemon", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(listed.status_code, 200)
+        self.assertTrue(listed.json()["pokemon"])
+        plain = self.client.get("/api/pokemon", headers={"Accept-Encoding": "identity"})
+        self.assertIsNone(plain.headers.get("content-encoding"))

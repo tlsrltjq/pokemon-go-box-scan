@@ -1019,3 +1019,6 @@ button.secondary, a.button.secondary { background: var(--surface); border: 1.5px
 button.secondary:hover:not(:disabled), a.button.secondary:hover { background: var(--surface-2); border-color: var(--field-hover); }
 .fab { background: linear-gradient(145deg, #ff6b4f, var(--accent)); color: #fff; }
 .fab[aria-expanded="true"] { background: var(--ink); color: var(--on-ink); }
+
+/* The marker after the drawn rows of the box list (more are drawn as it nears the screen). */
+.box-table tr.rows-end, .box-table tr.rows-end td { display: block; height: 1px; padding: 0; border: 0; background: none; }

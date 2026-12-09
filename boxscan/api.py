@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
@@ -202,6 +203,9 @@ def create_app(
         allowed_hosts=["127.0.0.1", "localhost"] if host == "127.0.0.1" else [host],
     )
     app.add_middleware(ProfilePath, root=store.root)
+    # Text and JSON are compressed for a phone on the home Wi-Fi (the box list: 716KB -> about 100KB). Starlette
+    # already leaves pictures, video, zips and live event streams as they are.
+    app.add_middleware(GZipMiddleware, minimum_size=2048)
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
 
     @app.get("/")
