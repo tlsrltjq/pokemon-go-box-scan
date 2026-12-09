@@ -17,10 +17,15 @@ TRUNCATED = (f"영상이 {MAX_VIDEO_SECONDS // 60}분보다 길어 처음 {MAX_V
 
 
 Analyzer = Callable[[str], object]
+# Run after an analysis that finished: the worker passes autosave.after_analysis. Given by the caller so that
+# frame extraction never knows the box's saving rules (before 2026-12-09 it imported autosave, a cycle:
+# analysis → video → autosave → analysis).
+AfterAnalysis = Callable[[JobStore, str], None]
 SKIPPED = "이 컴퓨터에서 OCR을 실행할 수 없어 분석을 건너뛰었습니다. doctor 명령으로 OCR 상태를 확인하세요."
 
 
-def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, frame_side: int | None = None) -> bool:
+def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, frame_side: int | None = None,
+             after: AfterAnalysis | None = None) -> bool:
     """Extract review frames for the next queued scan, then analyze them if possible.
     The frames are sized for this computer's OCR engine (`frame_side` overrides it).
 
@@ -67,11 +72,12 @@ def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, fra
             path.unlink(missing_ok=True)
     store.finish(scan_id, error, notice)
     if not error:
-        record_analysis(store, scan_id, analyzer)
+        record_analysis(store, scan_id, analyzer, after)
     return True
 
 
-def record_analysis(store: JobStore, scan_id: str, analyzer: Analyzer | None) -> None:
+def record_analysis(store: JobStore, scan_id: str, analyzer: Analyzer | None,
+                    after: AfterAnalysis | None = None) -> None:
     if analyzer is None:
         store.set_analysis(scan_id, "skipped", SKIPPED)
         return
@@ -83,6 +89,5 @@ def record_analysis(store: JobStore, scan_id: str, analyzer: Analyzer | None) ->
         store.set_analysis(scan_id, "failed", "분석 중 오류가 발생했습니다. 워커 로그를 확인하세요.")
     else:
         store.set_analysis(scan_id, "done")
-        from . import autosave  # here: autosave needs analysis, which imports this module
-
-        autosave.after_analysis(store, scan_id)
+        if after is not None:
+            after(store, scan_id)

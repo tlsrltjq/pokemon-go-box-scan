@@ -108,7 +108,7 @@ def root(data_dir: Path) -> Path:
     return data_dir / "releases"
 
 
-def _fetch(url: str, limit: int = MAX_BYTES) -> bytes:
+def fetch_limited(url: str, limit: int = MAX_BYTES) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = response.read(limit + 1)
@@ -120,7 +120,7 @@ def _fetch(url: str, limit: int = MAX_BYTES) -> bytes:
 def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
     """Download the three wiki pages, read their tables and save them as a new version. Any page that
     fails or reads too few rows keeps the previous list (nothing is saved)."""
-    fetch = fetch or _fetch
+    fetch = fetch or fetch_limited
     now = now or datetime.now(timezone.utc)
     raw, lists = {}, {}
     for kind, title in PAGES.items():

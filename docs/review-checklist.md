@@ -67,7 +67,8 @@
     - (나): `autosave.match_target`. 검토 카드 제안(`api._code_match`는 모양만 바꿈)과 자동 저장(`autosave.plan`)이 함께 쓰고, 카드도 자동 저장과 같은 정리한 종·IV를 씁니다. 실제 스캔 2개(25마리)에서 카드 제안·자동 저장 판단·진화 의심이 고치기 전 서버와 모두 같았습니다.
     - (다): 새 모듈 `boxscan/sources.py`의 `refresh`. 웹 `갱신`과 명령줄 `raids update`가 함께 씁니다.
     - 테스트: 명령줄과 화면의 보스 목록이 같은지, 뒤 단계가 실패해도 나머지를 받는지 테스트를 더했습니다. 전체 392개 통과(Mac 전용 7개 건너뜀).
-    - 작은 것들(밑줄 함수, 반복되는 기준 데이터 읽기, `_with_family`)과 `APIRouter` 나누기는 남았습니다.
+    - 작은 것들도 고쳤습니다(같은 날): 다른 모듈이 쓰던 밑줄 함수 7개를 공개 이름으로(`raid.types_of`·`find_move`·`mega_plus_move`, `events.english_names`, `releases.fetch_limited`, `analysis.load_reference`, `accuracy.duplicate_candidates`), 웹 경로 13곳의 기준 데이터 읽기를 `reference.load_or_none` 하나로, `_with_family`를 새 모듈 `boxscan/boxview.py`로. 실제 데이터에서 박스 목록 910마리·스캔 2개·보스 목록이 고치기 전 서버와 같았습니다.
+    - `APIRouter` 나누기는 남았습니다.
   - 결과 (2026-12-09): **고칠 것**. 경로 하나하나는 얇은데, 규칙 세 가지가 `api.py` 안에 있거나 두 곳에 따로 있습니다.
     - 경로 62개, 보조 함수 19개가 모두 `create_app` 안에 있습니다. 가장 긴 경로가 57줄(`raid_recommend`)이고, 대부분 입력 검사 후 도메인 함수를 부르는 얇은 모양입니다.
     - **(가) 지금 보스 목록을 정하는 규칙이 `api.py`에만 있습니다.** `raid_listing`(`api.py:394`)은 출처 목록(`raid_bosses.mapped`)에 이벤트 달력을 맞추고(`with_calendar`), 달력의 맥스배틀(`calendar_max`)과 사용자가 고른 등급을 더합니다. 명령줄 `raids show`(`__main__.py:185`)는 `mapped`만 부릅니다. 그래서 **명령줄과 웹이 다른 보스 목록을 보여 줍니다.** 2026-12-09 같은 데이터로 확인한 결과, 명령줄은 레이드 14개·맥스배틀 0개이고 웹은 레이드 22개·맥스배틀 1개(이브이)입니다. 이 규칙은 `raid_bosses`의 함수 하나(예: `current_bosses(data_dir, reference)`)로 옮기고 둘 다 그것을 부르면 됩니다.
@@ -107,9 +108,9 @@
     ```
     uv run --locked python -c "import ast,pathlib;[print(p.stem, sorted({(n.module or '').split('.')[0] or a.name for n in ast.walk(ast.parse(p.read_text(encoding='utf-8'))) if isinstance(n,ast.ImportFrom) and n.level==1 for a in n.names})) for p in sorted(pathlib.Path('boxscan').glob('*.py'))]"
     ```
-  - 지금 본 것: 순환이 하나 있습니다(2-1을 고친 뒤에도 그대로). `analysis → video → autosave → analysis`(+`accuracy`). `video.py`가 함수 안에서 `autosave`를 늦게 불러(`video.py:86`) 실행은 되지만, 판독 파이프라인이 박스 저장 규칙을 알고 있는 모양입니다.
+  - 지금 본 것: 순환이 하나 있었습니다. `analysis → video → autosave → analysis`(+`accuracy`). `video.py`가 함수 안에서 `autosave`를 늦게 불러(`video.py:86`) 실행은 되지만, 판독 파이프라인이 박스 저장 규칙을 알고 있는 모양입니다.
   - 판단 기준: 영상 처리가 끝난 뒤 자동 저장을 부르는 일을 호출하는 쪽(작업자·`api.py`)으로 옮기면 순환이 풀리는지.
-  - 결과:
+  - 결과 (2026-12-09): **고침**. `video.run_next`·`record_analysis`가 분석이 끝난 뒤 부를 함수(`after`)를 받고, 작업자(`__main__.py`)가 `autosave.after_analysis`를 넘깁니다. `video.py`는 이제 `autosave`를 모릅니다. 위 명령으로 다시 그려 보면 패키지 안에 순환이 없습니다. `video.py`가 `autosave`를 다시 불러오지 않는지 테스트로 지킵니다.
 
 - [ ] **3-2. 많이 기대는 모듈이 안정적인가**
   - 지금 본 것: 다른 모듈이 많이 부르는 순서로 `reference` 18곳, `forms` 8곳, `box`·`store` 7곳, `analysis`·`level`·`species` 6곳입니다. 반대로 많이 부르는 쪽은 `api` 26개, `__main__` 15개, `analysis` 10개입니다.

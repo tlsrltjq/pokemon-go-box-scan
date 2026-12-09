@@ -108,7 +108,7 @@ class AccuracyTests(unittest.TestCase):
         merged["appraisals"].append({"iv": {"attack": 1, "defense": 2, "stamina": 3}})
         self.assertIn("한 개체에 IV가 여러 개 (두 마리가 합쳐졌을 수 있음)", accuracy.gate(merged))
         twins = [candidate([1], "하나몬", 500, 80), candidate([2], "하나몬", 510, 80)]
-        self.assertEqual(accuracy._duplicates(twins), {0, 1})
+        self.assertEqual(accuracy.duplicate_candidates(twins), {0, 1})
         shaky = candidate([1], "하나몬", 500, 80)
         shaky["cp"] = read(500, votes=1, observations=3)
         self.assertIn("CP 판독 일치율 낮음", accuracy.gate(shaky))

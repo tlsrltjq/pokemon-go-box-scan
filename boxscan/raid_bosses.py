@@ -289,7 +289,7 @@ def map_boss(reference: Reference, entry: dict, kind: str = "raid") -> dict:
         "species": species, "pokemon_id": pokemon_id, "form": form, "form_name": form_name,
         "temp": temp, "temp_name": TEMP_NAMES.get(temp) if temp else None, "variant": variant,
         "tier": tier, "tier_name": tiers[tier]["name"], "shadow": shadow,
-        "types": [raid.TYPE_NAMES.get(t, t) for t in raid._types(reference, pokemon_id, form, temp)],
+        "types": [raid.TYPE_NAMES.get(t, t) for t in raid.types_of(reference, pokemon_id, form, temp)],
     }
 
 
@@ -444,7 +444,7 @@ def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict]
                 "tier_name": max_battle.RULESET["tiers"][tier]["name"] + {"chosen": " (직접 고름)", "page": "",
                                                                            "calendar": "", "guess": " (짐작)"}[tier_source],
                 "tier_source": tier_source, "shadow": False,
-                "types": [raid.TYPE_NAMES.get(t, t) for t in raid._types(reference, pokemon_id, form)],
+                "types": [raid.TYPE_NAMES.get(t, t) for t in raid.types_of(reference, pokemon_id, form)],
                 "calendar_event": {k: event.get(k) for k in ("name", "type_name", "start", "end", "status", "link")},
             })
     return found
@@ -498,7 +498,7 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
         return None
     now = now or datetime.now(tz).replace(tzinfo=None)
     fetched = _local(listing["fetched_at"], tz)
-    english = events._names(reference)
+    english = events.english_names(reference)
     rotations = [e for e in calendar["events"] if e["type"] == "raid-battles"]
 
     def live(event):
@@ -620,7 +620,7 @@ def _calendar_raid(reference: Reference, missing: dict, index: int) -> dict | No
         "species": species, "pokemon_id": pokemon_id, "form": form, "form_name": form_name,
         "temp": temp, "temp_name": TEMP_NAMES.get(temp) if temp else None, "variant": None,
         "tier": tier, "tier_name": raid.RULESET["tiers"][tier]["name"], "shadow": shadow,
-        "types": [raid.TYPE_NAMES.get(t, t) for t in raid._types(reference, pokemon_id, form, temp)],
+        "types": [raid.TYPE_NAMES.get(t, t) for t in raid.types_of(reference, pokemon_id, form, temp)],
         "calendar_event": {"name": missing["event"], "type_name": events.TYPE_NAMES.get(kind, kind),
                            "start": missing["start"], "end": missing["end"], "status": "live", "link": missing.get("link")},
     }

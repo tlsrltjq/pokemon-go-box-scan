@@ -82,7 +82,7 @@ class MegaPreviewTests(unittest.TestCase):
 class DamageTests(unittest.TestCase):
     def test_damage_formula_matches_a_hand_calculation(self):
         data = reference()
-        move = raid._move(data, "WAVE")
+        move = raid.find_move(data, "WAVE")
         # 0.5 * 100 * 200 / 100 * STAB 1.2 * weather 1.2 * super effective 1.6 = 230.4 -> 230 + 1
         self.assertEqual(raid.damage(data, move, 200, 100, ["WATER"], ["FIRE"], ["WATER"]), 231)
         # without STAB, weather or effectiveness: 0.5 * 100 * 2 = 100 -> 101
@@ -111,7 +111,7 @@ class SimulationTests(unittest.TestCase):
     def test_hits_land_at_the_damage_window_and_time_limit_stops_the_battle(self):
         fighter = self.fighter(1)
         harmless = raid.Move("X_FAST", "x", "FIRE", 0.0, 0, 1000, 500)  # deals 1 damage per hit
-        result = raid.simulate(self.data, [(fighter, 0)], self.foe, harmless, raid._move(self.data, "BLAST"), 30)
+        result = raid.simulate(self.data, [(fighter, 0)], self.foe, harmless, raid.find_move(self.data, "BLAST"), 30)
         fast = raid.damage(self.data, fighter.fast, fighter.attack, self.foe["defense"], ["WATER"], ["FIRE"], [])
         charged = raid.damage(self.data, fighter.charged[0], fighter.attack, self.foe["defense"], ["WATER"], ["FIRE"], [])
         # 30 s: cycles of 5 fast (5 s, 50 energy) + 1 charged (2 s); energy from the boss's 1-damage hits
@@ -124,8 +124,8 @@ class SimulationTests(unittest.TestCase):
     def test_boss_defeat_caps_damage_and_records_the_time(self):
         strong = self.fighter(1, level=50.0)
         foe = {**self.foe, "hp": 300}
-        result = raid.simulate(self.data, [(strong, 0)], foe, raid._move(self.data, "EMBER_FAST"),
-                               raid._move(self.data, "BLAST"), 180)
+        result = raid.simulate(self.data, [(strong, 0)], foe, raid.find_move(self.data, "EMBER_FAST"),
+                               raid.find_move(self.data, "BLAST"), 180)
         self.assertTrue(result["defeated"])
         self.assertEqual(result["damage"], 300)
         self.assertLess(result["end_ms"], 180_000)
@@ -133,7 +133,7 @@ class SimulationTests(unittest.TestCase):
     def test_party_swaps_and_optional_rejoin(self):
         weak = [self.fighter(n, "풀몬", iv=(0, 0, 0), level=5.0, fast="LEAF_FAST", charged=("BLADE",)) for n in (1, 2)]
         party = [(f, 0) for f in weak]
-        args = (self.foe, raid._move(self.data, "EMBER_FAST"), raid._move(self.data, "BLAST"), 180)
+        args = (self.foe, raid.find_move(self.data, "EMBER_FAST"), raid.find_move(self.data, "BLAST"), 180)
         once = raid.simulate(self.data, party, *args)
         self.assertEqual((once["faints"], once["rejoins"]), (2, 0))
         self.assertLess(once["end_ms"], 180_000)  # damage stops when everyone faints
@@ -144,7 +144,7 @@ class SimulationTests(unittest.TestCase):
     def test_the_last_one_flees_before_it_can_faint(self):
         fighter = self.fighter(1, "풀몬", iv=(0, 0, 0), level=15.0, fast="LEAF_FAST", charged=("BLADE",))
         foe = {**self.foe, "hp": 1_000_000}
-        args = (foe, raid._move(self.data, "EMBER_FAST"), raid._move(self.data, "BLAST"), 180)
+        args = (foe, raid.find_move(self.data, "EMBER_FAST"), raid.find_move(self.data, "BLAST"), 180)
         fainting = raid.simulate(self.data, [(fighter, 0)], *args, rejoin_delay_s=10)
         fleeing = raid.simulate(self.data, [(fighter, 0)], *args, rejoin_delay_s=10, flee=True)
         self.assertGreater(fainting["faints"], 0)
@@ -171,7 +171,7 @@ class ShadowAndWeatherTests(unittest.TestCase):
         self.assertAlmostEqual(shadow.attack, plain.attack * 1.2)
         self.assertAlmostEqual(shadow.defense, plain.defense * 0.8333333)
         self.assertTrue(shadow.name.endswith("(그림자)"))
-        args = (self.foe, raid._move(self.data, "EMBER_FAST"), raid._move(self.data, "BLAST"), 300)
+        args = (self.foe, raid.find_move(self.data, "EMBER_FAST"), raid.find_move(self.data, "BLAST"), 300)
         normal_run = raid.simulate(self.data, [(plain, 0)], *args)
         shadow_run = raid.simulate(self.data, [(shadow, 0)], *args)
         normal_dps = normal_run["damage"] / normal_run["members"][0]["time_ms"]
@@ -181,7 +181,7 @@ class ShadowAndWeatherTests(unittest.TestCase):
 
     def test_weather_boosts_both_sides_and_every_weather_is_compared(self):
         fighter, _ = raid.attacker(self.data, entry(1, "물몬"))
-        ember = raid._move(self.data, "EMBER_FAST")
+        ember = raid.find_move(self.data, "EMBER_FAST")
         sunny = raid.damage(self.data, ember, self.foe["attack"], fighter.defense, ["FIRE"], ["WATER"], ["FIRE"])
         plain = raid.damage(self.data, ember, self.foe["attack"], fighter.defense, ["FIRE"], ["WATER"], [])
         self.assertGreaterEqual(sunny, plain)  # the boss's fire attack is boosted in clear weather
@@ -338,7 +338,7 @@ class SoloRaidTests(unittest.TestCase):
     def test_dodged_charged_attacks_land_partly_and_cost_time(self):
         fighter, _ = raid.attacker(self.data, entry(1, "물몬"))
         harmless = raid.Move("X_FAST", "x", "FIRE", 0.0, 10, 1000, 500)  # 1 damage, lets the boss charge up
-        blast = raid._move(self.data, "BLAST")
+        blast = raid.find_move(self.data, "BLAST")
         args = ([(fighter, 0)], self.foe, harmless, blast, 300)
         taken = raid.simulate(self.data, *args)
         dodged = raid.simulate(self.data, *args, dodge=True)

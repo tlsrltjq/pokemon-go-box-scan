@@ -127,7 +127,7 @@ class Session:
         self.finished = threading.Event()
         self._ended = threading.Event()
         self._process: subprocess.Popen | None = None
-        self._data = analysis._reference(store.root)
+        self._data = analysis.load_reference(store.root)
         self._last_windows: list[dict] | None = None
 
     def start(self) -> None:

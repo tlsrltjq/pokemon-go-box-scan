@@ -110,7 +110,7 @@ def match_target(individual: dict, box, values: dict | None = None, entries: lis
 def plan(scan_id: str, individuals: list[dict], box, data) -> tuple[list[dict], dict[int, dict]]:
     """For every candidate: saved already, ready to save (new or which entry to update), or held
     for a check with the reasons. Also returns the normalized values to save, by candidate index."""
-    duplicates = accuracy._duplicates(individuals)
+    duplicates = accuracy.duplicate_candidates(individuals)
     entries = None
     items, normalized = [], {}
     for index, individual in enumerate(individuals):

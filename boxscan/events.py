@@ -228,7 +228,7 @@ def current(data_dir: Path) -> dict | None:
     return {"manifest": manifest, "events": parse((folder / FILE).read_bytes()), **pages}
 
 
-def _names(reference: Reference | None) -> dict[str, int]:
+def english_names(reference: Reference | None) -> dict[str, int]:
     """English species name (letters only, lower case) -> pokemon id, from the game master names."""
     if reference is None:
         return {}
@@ -239,7 +239,7 @@ def _names(reference: Reference | None) -> dict[str, int]:
 def pokemon(name: str, reference: Reference | None, english: dict[str, int] | None = None) -> dict:
     """Map a published name ("Shadow Tornadus (Incarnate)", "Mega Charizard Y", "Alolan Raichu") to
     the Korean species name and its state. Unknown names keep the published text."""
-    english = _names(reference) if english is None else english
+    english = english_names(reference) if english is None else english
     text = re.sub(r"\s*\(.*?\)\s*", " ", name).strip()
     words = text.split()
     shadow = bool(words) and words[0] == "Shadow"
@@ -282,7 +282,7 @@ def featured(name: str, reference: Reference | None, english: dict[str, int] | N
     """The Pokémon an event is named after when its details list none ("Regidrago Raid Hour",
     "Dynamax Cryogonal during Max Monday", "Tornadus, Thundurus and Landorus … Raid Hour"), so the page
     can show them in Korean. Whole words only, longer names first, in the order they appear (at most 3)."""
-    english = _names(reference) if english is None else english
+    english = english_names(reference) if english is None else english
     words = re.findall(r"[A-Za-z][A-Za-z'.\-]*", name)
     used, found = set(), []
     for size in (3, 2, 1):
@@ -313,7 +313,7 @@ def page_raid_bosses(event: dict, pages: dict | None, reference: Reference | Non
                      english: dict[str, int] | None = None) -> list[dict]:
     """The 1- and 3-star raid bosses read from an event's page (PAGE_RAID_FILE), mapped like pokemon(),
     each with its tier."""
-    english = _names(reference) if english is None else english
+    english = english_names(reference) if english is None else english
     found = (pages or {}).get(event["id"]) or {}
     return [pokemon(str(name), reference, english) | {"tier": tier}
             for tier in ("1", "3") for name in found.get(tier) or [] if isinstance(name, str) and name]
@@ -321,7 +321,7 @@ def page_raid_bosses(event: dict, pages: dict | None, reference: Reference | Non
 
 def raid_bosses(event: dict, reference: Reference | None, english: dict[str, int] | None = None) -> list[dict]:
     """The raid bosses an event lists, mapped like pokemon(), shadow when the event is a shadow raid."""
-    english = _names(reference) if english is None else english
+    english = english_names(reference) if english is None else english
     raid = event["extra"].get("raidbattles") or {}
     shadow = shadow_event(event)
     bosses = []
@@ -344,7 +344,7 @@ def view(listing: dict | None, reference: Reference | None, now: datetime | None
     if listing is None:
         return {"version": None, "events": []}
     now = now or datetime.now()
-    english = _names(reference)
+    english = english_names(reference)
     shown = []
     for event in listing["events"]:
         start, end = event["start"], event["end"]

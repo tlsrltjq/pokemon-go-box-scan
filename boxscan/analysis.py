@@ -51,7 +51,7 @@ def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None =
                 window["evidence"] = _save_evidence(ffmpeg, folder, window["evidence_seconds"], number)
         read_evidence(folder, windows, tool)
         recover = dense_reader(ffmpeg, folder, tool)
-    result = assemble(scan_id, frames, windows, _reference(store.root), iv, recover,
+    result = assemble(scan_id, frames, windows, load_reference(store.root), iv, recover,
                       all_shiny=job["options"].get("all_shiny") is True)
     write_result(folder, result)
     return result
@@ -422,7 +422,7 @@ def suspect_move(move: dict | None) -> bool:
     return bool(move) and (move.get("match") == "none" or move.get("marker_kind") in SUSPECT_KINDS)
 
 
-def _reference(data_dir: Path) -> reference.Reference | None:
+def load_reference(data_dir: Path) -> reference.Reference | None:
     try:
         return reference.load(data_dir)
     except (OSError, ValueError, KeyError) as error:

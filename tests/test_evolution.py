@@ -70,7 +70,7 @@ class EvolutionTests(unittest.TestCase):
         individual = {**candidate("신뇽", "미뇽01"), "appraisals": [{"iv": IV}]}
         values = {"species": "신뇽", "iv": IV, "cp": 1200}
         with mock.patch.object(autosave.accuracy, "gate", return_value=[]), \
-                mock.patch.object(autosave.accuracy, "_duplicates", return_value=set()), \
+                mock.patch.object(autosave.accuracy, "duplicate_candidates", return_value=set()), \
                 mock.patch.object(autosave.review, "normalize", return_value=values):
             (item,), _ = autosave.plan("s", [individual], box, DATA)
         self.assertEqual((item["status"], item["action"], item["target"]["id"]), ("check", "update", "a"))

@@ -696,6 +696,15 @@ def rebuild(data_dir: Path) -> dict:
     return manifest
 
 
+def load_or_none(data_dir: Path) -> Reference | None:
+    """load(), or None when the saved data cannot be read: for the pages and checks that work without it
+    (a missing level or a name left as read). Written in each web route before 2026-12-09."""
+    try:
+        return load(data_dir)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def load(data_dir: Path) -> Reference | None:
     pointer = root(data_dir) / "current"
     if not pointer.is_file():

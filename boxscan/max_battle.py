@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 
 from . import level as level_rules
 from .forms import display_name
-from .raid import (DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, _move, _types, damage,
+from .raid import (DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, find_move, types_of, damage,
                    dodge_settings, rank)
 from .reference import Reference
 
@@ -122,12 +122,12 @@ def boss(reference: Reference, species: str, tier: str, form: str | None = None)
     stats, rule = options[0], RULESET["tiers"][tier]
     learnset = (reference.learnsets or {}).get(f"{stats.pokemon_id}|{form or 'Normal'}") \
         or (reference.learnsets or {}).get(f"{stats.pokemon_id}|Normal") or {}
-    charged = [m for m in (_move(reference, i) for i in learnset.get("charged", [])) if m]
+    charged = [m for m in (find_move(reference, i) for i in learnset.get("charged", [])) if m]
     if not charged:
         raise RaidError("보스의 스페셜어택 데이터를 찾지 못했습니다.")
     return {"species": species, "form_name": display_name(stats.pokemon_id, form), "tier": tier,
             "tier_name": rule["name"], "hp": rule["hp"], "attack": (stats.attack + 15) * rule["cpm"] * rule["attack"],
-            "defense": (stats.defense + 15) * rule["cpm"], "types": _types(reference, stats.pokemon_id, form),
+            "defense": (stats.defense + 15) * rule["cpm"], "types": types_of(reference, stats.pokemon_id, form),
             "charged": charged, "rule": rule}
 
 
@@ -171,10 +171,10 @@ def fighter(reference: Reference, entry: dict) -> tuple[MaxFighter | None, str |
         return None, "모습의 종족값을 찾지 못함"
     stats = options[0]
     moves = entry.get("moves") or {}
-    fast = _move(reference, (moves.get("fast") or {}).get("move_id"))
+    fast = find_move(reference, (moves.get("fast") or {}).get("move_id"))
     if fast is None:
         return None, "노말어택을 기술 사전과 연결하지 못함"
-    charged = [m for m in (_move(reference, (c or {}).get("move_id")) for c in moves.get("charged") or []) if m]
+    charged = [m for m in (find_move(reference, (c or {}).get("move_id")) for c in moves.get("charged") or []) if m]
     cpm = reference.cpm.get(float(lvl))
     if cpm is None:
         return None, "레벨의 CP 배율이 없음"
@@ -207,7 +207,7 @@ def fighter(reference: Reference, entry: dict) -> tuple[MaxFighter | None, str |
              f"{species}{marks} ({form_name})" if form_name else species + marks)
     if entry.get("shadow") is True:
         label += " (그림자)"
-    return MaxFighter(entry["id"], label, attack, defense, int(hp), _types(reference, stats.pokemon_id, form), fast,
+    return MaxFighter(entry["id"], label, attack, defense, int(hp), types_of(reference, stats.pokemon_id, form), fast,
                       charged, {"type": move_type, "power": power, "name": name, "level": attack_level, "gmax": gmax},
                       level_of("guard"), level_of("spirit"),
                       {"code": entry.get("code"), "revision": entry.get("revision"), "level": lvl, "iv": iv,

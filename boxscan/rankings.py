@@ -119,7 +119,7 @@ RANDOM_TYPE = {"HIDDEN_POWER_FAST"}
 
 
 def _moves(reference: Reference, ids) -> list[raid.Move]:
-    return [m for m in (raid._move(reference, move_id) for move_id in ids if move_id not in RANDOM_TYPE) if m]
+    return [m for m in (raid.find_move(reference, move_id) for move_id in ids if move_id not in RANDOM_TYPE) if m]
 
 
 def _label(species: str, pokemon_id: int, form: str, temp: str | None = None, shadow: bool = False) -> str:
@@ -177,7 +177,7 @@ def raid_lists(reference: Reference, megas: set | None = None,
             reference, learnset.get("charged", []) + learnset.get("elite_charged", []))]
         if not fasts or not chargeds:
             continue
-        types = raid._types(reference, pokemon_id, form)
+        types = raid.types_of(reference, pokemon_id, form)
         variants = [(None, False, stats, types, None)]
         if learnset.get("shadow") and (available is None or available.released(pokemon_id, form, shadow=True)):
             variants.append((None, True, stats, types, None))
@@ -187,7 +187,7 @@ def raid_lists(reference: Reference, megas: set | None = None,
                     continue
                 if megas is None and available is not None and not available.released(pokemon_id, temp=temp):
                     continue
-                temp_types = raid._types(reference, pokemon_id, None, temp)
+                temp_types = raid.types_of(reference, pokemon_id, None, temp)
                 boosted = (boosts.get("types") or {}).get(str(pokemon_id)) or temp_types
                 variants.append((temp, False, temp_stats, temp_types,
                                  {"types": boosted, "same_type": boosts.get("same_type", 1.0),
@@ -195,7 +195,7 @@ def raid_lists(reference: Reference, megas: set | None = None,
         for temp, shadow, base, kinds, boost in variants:
             # A mega with a "+" charged attack in the game data gets it while mega evolved, as in the raid
             # engine (its lowest unlocking mega level's multiplier).
-            plus = raid._mega_plus(reference, {}, pokemon_id, temp)[0] if temp else None
+            plus = raid.mega_plus_move(reference, {}, pokemon_id, temp)[0] if temp else None
             options = chargeds + [(plus, False)] if plus else chargeds
             attack = (base.attack + IV) * cpm * (shadow_attack if shadow else 1.0)
             defense = (base.defense + IV) * cpm * (shadow_defense if shadow else 1.0)
@@ -294,7 +294,7 @@ def max_lists(reference: Reference, known: dict[tuple[int, str], set], available
         if not states or (available is not None and not available.released(pokemon_id, form)):
             continue
         learnset = _learnset(reference, pokemon_id, form)
-        types = raid._types(reference, pokemon_id, form)
+        types = raid.types_of(reference, pokemon_id, form)
         attack = (stats.attack + IV) * cpm
         defense = (stats.defense + IV) * cpm
         hp = math.floor((stats.stamina + IV) * cpm)

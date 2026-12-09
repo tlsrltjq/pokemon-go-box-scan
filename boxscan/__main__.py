@@ -245,7 +245,8 @@ def main() -> None:
         job = store.get(args.scan_id)
         if job is None or job["status"] != "ready":
             analyze.error("프레임 추출을 마친 스캔만 분석할 수 있습니다.")
-        record_analysis(store, args.scan_id, lambda scan_id: analyze_scan(store, scan_id, ffmpeg))
+        from .autosave import after_analysis
+        record_analysis(store, args.scan_id, lambda scan_id: analyze_scan(store, scan_id, ffmpeg), after_analysis)
         job = store.get(args.scan_id)
         if job["analysis_status"] != "done":
             raise SystemExit(job["analysis_error"])
@@ -255,12 +256,13 @@ def main() -> None:
         print("자동 판독 후보입니다. 원본 프레임과 비교한 뒤 사용하세요.")
         return
     from .analysis import make_analyzer
+    from .autosave import after_analysis
     analyzer, message = make_analyzer(store, ffmpeg)
     print(f"Watching {store.root}", flush=True)
     print(message, flush=True)
     try:
         while True:
-            processed = run_next(store, ffmpeg, analyzer)
+            processed = run_next(store, ffmpeg, analyzer, after=after_analysis)  # the automatic save, when on
             if args.once:
                 break
             if not processed:

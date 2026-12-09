@@ -94,7 +94,7 @@ def root(data_dir: Path) -> Path:
 def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
     """Download PvPoke's game master, read its released flags and save them as a new version. A failed
     download or a file that reads too few entries keeps the previous version (nothing is saved)."""
-    fetch = fetch or (lambda url: releases._fetch(url, MAX_BYTES))
+    fetch = fetch or (lambda url: releases.fetch_limited(url, MAX_BYTES))
     now = now or datetime.now(timezone.utc)
     raw = fetch(URL)
     if len(raw) > MAX_BYTES:

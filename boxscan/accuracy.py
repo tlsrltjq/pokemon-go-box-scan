@@ -147,7 +147,7 @@ def gate(individual: dict) -> list[str]:
     return reasons
 
 
-def _duplicates(individuals: list[dict]) -> set[int]:
+def duplicate_candidates(individuals: list[dict]) -> set[int]:
     """Candidates of one scan that look like the same Pokémon (an individual split in two)."""
     seen: dict[tuple, list[int]] = {}
     for index, individual in enumerate(individuals):
@@ -230,7 +230,7 @@ def measure(data_dir: Path, scan_ids: list[str] | None = None, box_dir: Path | N
         individuals = json.loads(path.read_text(encoding="utf-8")).get("individuals", [])
         report["scans"] += 1
         report["candidates"] += len(individuals)
-        duplicates = _duplicates(individuals)
+        duplicates = duplicate_candidates(individuals)
         used = set()
         for approval in by_scan.get(scan_id, []):
             history = revisions.get(approval["pokemon_id"], [])

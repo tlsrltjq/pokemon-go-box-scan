@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from boxscan import backup
 from boxscan.api import create_app
 from boxscan.store import JobStore
-from boxscan.video import run_next
+from boxscan.video import record_analysis, run_next
 
 FFMPEG = shutil.which(os.environ.get("BOXSCAN_FFMPEG", "ffmpeg"))
 
@@ -39,6 +39,38 @@ def jpeg_size(data: bytes) -> tuple[int, int]:
             return width, height
         index += 2 + length
     raise ValueError("no SOF marker")
+
+
+class AfterAnalysisTests(unittest.TestCase):
+    """2026-12-09: the frame worker no longer imports the automatic save; the caller hands it in."""
+
+    class Store:
+        def __init__(self):
+            self.states = []
+
+        def set_analysis(self, scan_id, status, error=None):
+            self.states.append(status)
+
+    def test_runs_only_after_an_analysis_that_finished(self):
+        store, calls = self.Store(), []
+        record_analysis(store, "s1", lambda scan_id: None, lambda s, scan_id: calls.append((store.states[-1], scan_id)))
+        self.assertEqual(calls, [("done", "s1")])
+
+        def broken(_):
+            raise RuntimeError("synthetic failure")
+        with contextlib.redirect_stderr(io.StringIO()):
+            record_analysis(store, "s2", broken, lambda s, scan_id: calls.append(scan_id))
+        record_analysis(store, "s3", None, lambda s, scan_id: calls.append(scan_id))  # no OCR: skipped
+        self.assertEqual(calls, [("done", "s1")])
+        self.assertEqual(store.states, ["running", "done", "running", "failed", "skipped"])
+
+    def test_frame_worker_does_not_import_the_box_rules(self):
+        import ast
+        source = (Path(__file__).parents[1] / "boxscan" / "video.py").read_text(encoding="utf-8")
+        imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
+        imported |= {alias.name for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)
+                     and node.module is None for alias in node.names}
+        self.assertNotIn("autosave", imported)
 
 
 class ScanFlowTests(unittest.TestCase):

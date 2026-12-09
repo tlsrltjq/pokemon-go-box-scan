@@ -122,7 +122,7 @@ class Fighter:
     info: dict = field(default_factory=dict)
 
 
-def _move(reference: Reference, move_id: str | None) -> Move | None:
+def find_move(reference: Reference, move_id: str | None) -> Move | None:
     stats = (reference.move_stats or {}).get(move_id or "")
     if not stats or not stats.get("duration_ms"):
         return None
@@ -130,7 +130,7 @@ def _move(reference: Reference, move_id: str | None) -> Move | None:
                 stats["energy"], stats["duration_ms"], stats["damage_start_ms"])
 
 
-def _types(reference: Reference, pokemon_id: int, form: str | None, temp: str | None = None) -> list[str]:
+def types_of(reference: Reference, pokemon_id: int, form: str | None, temp: str | None = None) -> list[str]:
     types = reference.types or {}
     return (types.get(f"{pokemon_id}|{temp}") if temp else None) or types.get(f"{pokemon_id}|{form or 'Normal'}") \
         or types.get(f"{pokemon_id}|Normal") or []
@@ -149,15 +149,15 @@ def boss(reference: Reference, species: str, tier: str, form: str | None = None,
     pokemon_id = stats.pokemon_id
     learnset = (reference.learnsets or {}).get(f"{pokemon_id}|{form or 'Normal'}") \
         or (reference.learnsets or {}).get(f"{pokemon_id}|Normal") or {}
-    fast = [m for m in (_move(reference, i) for i in learnset.get("fast", [])) if m]
-    charged = [m for m in (_move(reference, i) for i in learnset.get("charged", [])) if m]
+    fast = [m for m in (find_move(reference, i) for i in learnset.get("fast", [])) if m]
+    charged = [m for m in (find_move(reference, i) for i in learnset.get("charged", [])) if m]
     if not fast or not charged:
         raise RaidError("보스의 기술 데이터를 찾지 못했습니다.")
     return {
         "species": species, "form": form, "form_name": display_name(pokemon_id, form), "temp": temp,
         "tier": tier, "tier_name": rule["name"], "hp": rule["hp"],
         "attack": (stats.attack + 15) * rule["cpm"], "defense": (stats.defense + 15) * rule["cpm"],
-        "types": _types(reference, pokemon_id, form, temp), "fast": fast, "charged": charged,
+        "types": types_of(reference, pokemon_id, form, temp), "fast": fast, "charged": charged,
     }
 
 
@@ -186,16 +186,16 @@ def mega_preview(reference: Reference | None, entry: dict) -> list[dict]:
     own = [("노말어택", moves.get("fast"))] + [("스페셜어택", m) for m in moves.get("charged") or []]
     forms = []
     for kind, stats in kinds.items():
-        types = _types(reference, pokemon_id, None, kind)
+        types = types_of(reference, pokemon_id, None, kind)
         listed = []
         for role, item in own:
-            move = _move(reference, (item or {}).get("move_id"))
+            move = find_move(reference, (item or {}).get("move_id"))
             if move:
                 listed.append({"role": role, "name": item.get("name") or move.name, "type": TYPE_NAMES.get(move.type, move.type),
                                "power": move.power, "stab": move.type in types})
         plus = ((reference.mega_moves or {}).get(pokemon_id) or {}).get(kind)
         if plus and entry.get("mega_move_off") is not True:
-            move = _move(reference, plus["move_id"])
+            move = find_move(reference, plus["move_id"])
             listed.append({"role": "메가진화 추가", "name": plus.get("name") or plus["move_id"],
                            "type": TYPE_NAMES.get(move.type, move.type) if move else None,
                            "power": plus.get("power"), "stab": bool(move and move.type in types)})
@@ -221,8 +221,8 @@ def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tupl
         return None, "메가진화 종족값을 찾지 못함" if temp else "모습의 종족값을 찾지 못함"
     stats = options[0]
     moves = entry.get("moves") or {}
-    fast = _move(reference, (moves.get("fast") or {}).get("move_id"))
-    charged = [m for m in (_move(reference, (c or {}).get("move_id")) for c in moves.get("charged") or []) if m]
+    fast = find_move(reference, (moves.get("fast") or {}).get("move_id"))
+    charged = [m for m in (find_move(reference, (c or {}).get("move_id")) for c in moves.get("charged") or []) if m]
     if fast is None:
         return None, "노말어택을 기술 사전과 연결하지 못함"
     if not charged:
@@ -248,14 +248,14 @@ def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tupl
         attack *= reference.battle.get("shadowPokemonAttackBonusMultiplier", 1.2)
         defense *= reference.battle.get("shadowPokemonDefenseBonusMultiplier", 0.8333333)
         name += " (그림자)"
-    types = _types(reference, stats.pokemon_id, None if temp else form, temp)
+    types = types_of(reference, stats.pokemon_id, None if temp else form, temp)
     info = {"code": entry.get("code"), "revision": entry.get("revision"), "level": lvl, "iv": iv, "shadow": shadow,
             "mega": None, "dex": stats.pokemon_id, "form": None if temp or form == "Normal" else form,
             "shiny": entry.get("shiny") is True}
     if temp:
         boosts = reference.temp_boosts or {}
         boosted = (boosts.get("types") or {}).get(str(stats.pokemon_id)) or types
-        plus, confirmed = _mega_plus(reference, entry, stats.pokemon_id, temp)
+        plus, confirmed = mega_plus_move(reference, entry, stats.pokemon_id, temp)
         if plus:
             charged = [*charged, plus]
         info["mega"] = {"kind": temp, "name": TEMP_NAMES.get(temp, temp), "boost_types": boosted,
@@ -266,7 +266,7 @@ def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tupl
     return Fighter(entry["id"], name, attack, defense, int(hp), types, fast, charged, info), None
 
 
-def _mega_plus(reference: Reference, entry: dict, pokemon_id: int, temp: str) -> tuple[Move | None, bool]:
+def mega_plus_move(reference: Reference, entry: dict, pokemon_id: int, temp: str) -> tuple[Move | None, bool]:
     """The mega's "+" charged attack and whether a scan confirmed it. A mega that gets one in the game
     master is assumed to have it unless the user turned it off; a "+" move read while mega evolved
     confirms it. Its multiplier follows the saved mega level (game master values); without one the
@@ -274,7 +274,7 @@ def _mega_plus(reference: Reference, entry: dict, pokemon_id: int, temp: str) ->
     data = (reference.mega_moves or {}).get(pokemon_id, {}).get(temp) or {}
     if not data.get("move_id") or entry.get("mega_move_off") is True:
         return None, False
-    move = _move(reference, data["move_id"])
+    move = find_move(reference, data["move_id"])
     if move is None:
         return None, False
     confirmed = (entry.get("mega_move") or {}).get("move_id") == data["move_id"]

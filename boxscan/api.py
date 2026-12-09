@@ -18,9 +18,8 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, availability, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, releases, sources, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, availability, backup, boxlist, boxview, cleanup, events, evolution, export, live, profiles, rankings, releases, sources, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
-from . import species as species_names
 from .species import TEMP_NAMES
 from .analysis import LIVE_FILE, RESULT, detail_frame
 from .box import BoxStore, CodeTaken, Conflict
@@ -289,10 +288,7 @@ def create_app(
         return RedirectResponse("raid", status_code=307)  # relative: stays inside /p/<id>/
 
     def load_reference():
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         if data is None or not data.move_stats:
             raise HTTPException(409, "전투 계산용 기준 데이터가 없습니다. 이 컴퓨터에서 reference update를 실행하세요.")
         return data
@@ -431,10 +427,7 @@ def create_app(
     def sprite_targets() -> tuple[list[str], object]:
         """Images for the box, the saved raid list, the event calendar's bosses and the type rankings' lines,
         and the game data (its English species names make the source's file names)."""
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         bosses = []
         if data is not None and data.move_stats:
             listing = raid_listing(data)
@@ -471,10 +464,7 @@ def create_app(
 
     @app.get("/api/events")
     def events_current():
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         try:
             listing = events.current(store.root)
         except (OSError, ValueError, KeyError) as error:
@@ -544,7 +534,7 @@ def create_app(
     def warm_jobs():
         """For the background round: every current boss of every profile, with the default settings and the
         settings last asked for. Saved results return at once, so a round after no change is quick."""
-        data = reference.load(store.root)
+        data = reference.load_or_none(store.root)
         if data is None or not data.move_stats:
             return
         listing = raid_listing(data)
@@ -579,7 +569,7 @@ def create_app(
                 "forms": [{"id": name, "name": display_name(pokemon_id, name) or "기본 모습"}
                           for name in data.form_names(species)],
                 "charged": [{"id": m, "name": data.move_names.get(m, m),
-                             "type": raid.TYPE_NAMES.get(getattr(raid._move(data, m), "type", None))}
+                             "type": raid.TYPE_NAMES.get(getattr(raid.find_move(data, m), "type", None))}
                             for m in learnset.get("charged", [])],
             }
         return options
@@ -780,10 +770,7 @@ def create_app(
         owner = profiles.of_job(job)
         box = box_of(owner)
         job["profile"] = profiles.get(store.root, owner) or {"id": owner, "name": owner}
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         entries = box.list() if job["analysis"]["individuals"] else []
         job["auto_save"] = None
         normalized = {}
@@ -816,10 +803,7 @@ def create_app(
         if job is None or not result_path.is_file():
             raise HTTPException(404, "분석을 마친 스캔을 찾을 수 없습니다.")
         frames = json.loads(result_path.read_text(encoding="utf-8")).get("frames") or []
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         tiles = boxlist.read_frames(frames)
         box = scan_box(scan_id)
         return {"tiles": boxlist.match(tiles, box.list(), set(data.korean_names) if data else set()),
@@ -858,10 +842,7 @@ def create_app(
     @app.post("/api/scans/{scan_id}/auto-save")
     def scan_auto_save(scan_id: UUID):
         """Save every candidate of the scan that passes the rules (the user pressed the button)."""
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         if data is None:
             raise HTTPException(409, "기준 데이터가 없어 레벨을 확인할 수 없습니다. 이 컴퓨터에서 reference update를 실행하세요.")
         try:
@@ -907,10 +888,7 @@ def create_app(
         result = json.loads(result_path.read_text(encoding="utf-8"))
         if not 0 <= index < len(result["individuals"]):
             raise HTTPException(404, "판독 후보를 찾을 수 없습니다.")
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         try:
             values = review.normalize(payload.get("values"), data)
         except ValueError as error:
@@ -946,34 +924,9 @@ def create_app(
             autosave.record_resources(box, candidate, values, data, str(scan_id), index)
         return entry
 
-    def _with_family(entries: list[dict]) -> list[dict]:
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
-        for entry in entries:
-            entry["candy_family"] = data.candy_name(entry.get("species")) if data else None
-            entry["mega"] = species_names.mega_info(data, entry)
-            if entry["mega"] is not None:  # CP, types and moves once mega evolved, at this level and IV
-                entry["mega"]["forms"] = [{**form, "evolved": form["kind"] in entry["mega"]["evolved_kinds"]}
-                                          for form in raid.mega_preview(data, entry)]
-            entry["types"] = raid._types(data, entry["dex"], entry.get("form")) if data and entry.get("dex") else []
-            entry["form_options"] = form_options(data, entry.get("species"))
-        return entries
-
-    def form_options(data, species: str | None) -> list[dict]:
-        """Forms the user can pick for a species with more than one (히스이의 모습, 영물폼)."""
-        forms = data.forms(species) if data and species else []
-        if not forms:
-            return []
-        pokemon_id = forms[0].pokemon_id
-        names = data.form_names(species) + [c["target"] for c in (data.form_changes or {}).get(pokemon_id, [])]
-        options = [{"id": name, "name": display_name(pokemon_id, name) or "기본 모습"} for name in dict.fromkeys(names)]
-        return options if len(options) > 1 else []
-
     @app.get("/api/pokemon")
     def pokemon_list(species: str | None = None):
-        return {"pokemon": _with_family(box_of().list(species))}
+        return {"pokemon": boxview.with_details(box_of().list(species), reference.load_or_none(store.root))}
 
     @app.get("/api/candies")
     def candy_list():
@@ -998,10 +951,7 @@ def create_app(
     @app.post("/api/pokemon", status_code=201)
     async def pokemon_add(request: Request):
         payload = await _json_body(request)
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         try:
             values = review.normalize(payload.get("values"), data)
         except ValueError as error:
@@ -1023,10 +973,7 @@ def create_app(
 
     @app.get("/api/exports/box.xlsx")
     def export_box():
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         content = export.workbook_bytes(box_of().list(), data, export.app_version(), box_of().candies())
         return Response(content, media_type=export.MEDIA_TYPE, headers={
             "Content-Disposition": _attachment(export.filename())})
@@ -1034,10 +981,7 @@ def create_app(
     @app.get("/api/exports/box-ai.md")
     def export_ai(raids: bool = True):
         """The box and the app's battle results as Markdown for the user's own AI assistant."""
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         entries = box_of().list()
         battles = None
         if raids and data is not None and data.move_stats:
@@ -1065,10 +1009,7 @@ def create_app(
         revision = payload.get("expected_revision")
         if not isinstance(revision, int) or isinstance(revision, bool):
             raise HTTPException(422, "현재 revision을 함께 보내야 합니다.")
-        try:
-            data = reference.load(store.root)
-        except (OSError, ValueError, KeyError):
-            data = None
+        data = reference.load_or_none(store.root)
         sent = payload.get("values") or {}
         raw = sent if not isinstance(sent, dict) or "form" in sent or not existing.get("form") \
             else {**sent, "form": existing["form"]}  # an older client keeps the chosen form
