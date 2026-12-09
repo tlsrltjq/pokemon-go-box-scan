@@ -40,6 +40,8 @@ def main() -> None:
     serve = commands.add_parser("serve")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--lan-ip", type=ipaddress.IPv4Address)
+    serve.add_argument("--no-password", action="store_true",
+                       help="--lan-ip와 함께: 접속 암호 없이 엽니다. 같은 Wi-Fi의 누구나 박스를 보고 고칠 수 있습니다.")
     worker = commands.add_parser("worker")
     worker.add_argument("--once", action="store_true")
     commands.add_parser("doctor")
@@ -86,14 +88,20 @@ def main() -> None:
     if args.command == "serve":
         host = "127.0.0.1"
         password = None
+        if args.no_password and not args.lan_ip:
+            serve.error("--no-password는 --lan-ip와 함께 씁니다.")
         if args.lan_ip:
             networks = map(ipaddress.ip_network, ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"])
             if not any(args.lan_ip in network for network in networks):
                 serve.error("--lan-ip에 이 컴퓨터의 집 네트워크 IPv4 주소를 지정하세요.")
             host = str(args.lan_ip)
-            password = getpass.getpass("iPhone에서 입력할 임시 접속 암호(12자 이상): ")
-            if len(password) < 12:
-                serve.error("접속 암호는 12자 이상이어야 합니다.")
+            if args.no_password:
+                print(f"접속 암호 없이 엽니다: 같은 Wi-Fi의 누구나 http://{host}:{args.port} 에서 박스를 보고 고칠 수 있습니다. "
+                      "다 쓰면 Ctrl+C로 끄세요.", flush=True)
+            else:
+                password = getpass.getpass("iPhone에서 입력할 임시 접속 암호(12자 이상): ")
+                if len(password) < 12:
+                    serve.error("접속 암호는 12자 이상이어야 합니다.")
         from . import profiles
         adopted = profiles.adopt_root(args.data_dir)  # an older version's 기본 box becomes a profile
         if adopted:
@@ -101,7 +109,8 @@ def main() -> None:
         # Recommendations are calculated in child processes so the pages stay quick meanwhile: one for the
         # background round and up to two for the user's own requests (raid_bosses.use_processes).
         workers = max(1, min(3, (os.cpu_count() or 2) - 1))
-        uvicorn.run(create_app(args.data_dir, host, password, auto_backup=True, prewarm=True, calc_processes=workers),
+        uvicorn.run(create_app(args.data_dir, host, password, open_lan=args.no_password, auto_backup=True, prewarm=True,
+                               calc_processes=workers),
                     host=host, port=args.port, proxy_headers=False)
         return
 

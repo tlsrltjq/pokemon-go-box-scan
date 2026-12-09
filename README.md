@@ -472,7 +472,10 @@ Mac의 Wi-Fi 설정에서 집 네트워크 IPv4 주소를 확인합니다. 기�
 uv run --locked python -m boxscan serve --lan-ip 192.168.1.20
 ```
 
-서버가 묻는 임시 접속 암호를 입력한 뒤, 같은 Wi-Fi의 iPhone Safari에서 `http://192.168.1.20:8000`에 접속합니다. 사용자 이름은 `boxscan`이고 암호는 방금 입력한 값입니다. Mac이 잠들거나 앱이 종료되면 접근할 수 없습니다. 이 HTTP 연결은 신뢰하는 집 네트워크의 테스트용입니다. 접속이 안 되면 Mac 방화벽과 Wi-Fi 기기 간 접속 설정을 확인합니다.
+서버가 묻는 임시 접속 암호를 입력한 뒤, 같은 Wi-Fi의 iPhone Safari에서 `http://192.168.1.20:8000`에 접속합니다. 사용자 이름은 `boxscan`이고 암호는 방금 입력한 값입니다. Mac이 잠들거나 앱이 종료되면 접근할 수 없습니다.
+
+같은 Wi-Fi의 다른 사람과 함께 보려고 암호 없이 열 때는 `serve --lan-ip 192.168.1.20 --no-password`로 켭니다(2026-12-09). 이때는 같은 Wi-Fi의 누구나 박스를 보고 고치고 지울 수 있으니, 믿는 네트워크에서만 쓰고 다 쓰면 Ctrl+C로 끕니다. 다른 사이트의 요청을 거절하는 검사와 주소 검사는 그대로입니다.
+ 이 HTTP 연결은 신뢰하는 집 네트워크의 테스트용입니다. 접속이 안 되면 Mac 방화벽과 Wi-Fi 기기 간 접속 설정을 확인합니다.
 
 로컬 저장 위치는 기본 `data/`입니다. 서버와 워커에 같은 `--data-dir`을 명령 앞에서 지정해 별도 테스트 데이터를 쓸 수 있습니다. 강제 종료된 워커의 작업 복구는 후속 단계이며, 초기 버전에서 실행 중 작업이 멈추면 새 스캔으로 다시 시도할 수 있습니다.
 
@@ -481,7 +484,9 @@ uv run --locked python -m boxscan serve --lan-ip 192.168.1.20
 ```text
 boxscan/
   __main__.py      서버·워커 실행과 진단
-  api.py           업로드·작업 상태·프레임 조회 API
+  api.py           웹 서버 만들기: 안전 검사(이 컴퓨터만·집 Wi-Fi 암호·다른 사이트 요청 거절), 경로의 프로필, 자동 백업·추천 미리 계산
+  routes/          웹 API 경로를 화면 영역별로: context(공유 상태), pages, scans(스캔·실시간 캡처·저장), box(내 박스·내보내기),
+                   bosses(지금 보스·갱신·이벤트), battle(직접 입력한 레이드·맥스배틀, 순위), sprites, profiles, backups
   store.py         SQLite 작업 상태 및 스캔 파일 경로 (스캔마다 프로필)
   profiles.py      프로필(게임 계정별 박스) 목록과 폴더 (data/profiles.json, data/profiles/<ID>/)
   video.py         FFmpeg 프레임 추출

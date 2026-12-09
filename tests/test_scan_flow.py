@@ -107,6 +107,16 @@ class ScanFlowTests(unittest.TestCase):
                 400,
             )
 
+    def test_lan_without_password_only_when_asked(self):
+        with self.assertRaises(ValueError):
+            create_app(self.store.root, "192.168.1.9")
+        with TestClient(create_app(self.store.root, "192.168.1.9", open_lan=True),
+                        base_url="http://192.168.1.9:8000") as client:
+            self.assertEqual(client.get("/api/health").status_code, 200)  # no password asked
+            self.assertEqual(client.get("/api/health", headers={"Host": "bad.example"}).status_code, 400)
+            other_site = client.post("/api/profiles", json={"name": "x"}, headers={"Origin": "http://bad.example"})
+            self.assertEqual(other_site.status_code, 403)  # another site's page still cannot change the box
+
     @unittest.skipUnless(FFMPEG, "FFmpeg not installed")
     def test_real_video_upload_worker_and_frame_download(self):
         sample = self.root / "sample.mp4"
