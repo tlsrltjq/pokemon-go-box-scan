@@ -17,8 +17,8 @@
       <h1>내 박스</h1>
       <button type="button" id="add-button" class="secondary">+ 직접 추가</button>
     </header>
-    <!-- The list comes first: search, sort and filters right above it. Exports, images, candy and
-         backups are folded into 도구 below. -->
+    <!-- The list comes first: search, sort and filters right above it. Candy, items, exports, images and
+         backups are in 도구 (the round button). -->
     <div class="toolbar box-toolbar">
       <label class="field search" for="search"><span>찾기</span>
         <input id="search" type="search" autocomplete="off" placeholder="종·번호·별명 (예: 마기라스 02 · ㅁㄱㄹㅅ)"></label>
@@ -36,47 +36,61 @@
     <p id="status" role="status">불러오는 중입니다.</p>
     <div id="pokemon" class="table-wrap"></div>
     <dialog id="entry-dialog" class="sheet" aria-label="포켓몬 상세"></dialog>
-    <details class="tools" id="items-panel">
-      <summary>강화 아이템 <span class="summary-meta"></span></summary>
-      <p class="muted">별의모래·이상한 사탕·기술머신처럼 포켓몬을 강화하거나 기술을 바꾸는 아이템입니다. 별의모래는 스캔에서 저장할 때도 기록되고, 나머지는 게임의 가방을 보고 직접 적습니다. 빈칸으로 저장하면 기록을 지웁니다.</p>
-      <form id="items-form">
-        <div class="fields"></div>
-        <div class="actions"><button>저장</button><span id="items-status" class="muted" role="status"></span></div>
-      </form>
-    </details>
-    <details class="tools" id="tools">
-      <summary>도구 <span class="summary-meta">내보내기 · 포켓몬 이미지 · 사탕과 별의모래 · 백업과 복원</span></summary>
-      <div class="actions tools-exports">
-        <a class="button secondary" href="api/exports/box.xlsx" download>Excel로 내보내기</a>
-        <a class="button secondary" href="api/exports/box-ai.md" download
-          title="내 Claude·ChatGPT에 올려서 물어볼 수 있게, 박스와 현재 레이드 추천을 md 파일 하나로 받습니다. 앱이 AI에 보내지는 않습니다.">AI용 md 내보내기</a>
+    <!-- 도구 (2026-12-09): a round button at the bottom right opens a short menu; each tool opens in a panel
+         like a Pokémon's details, instead of folded sections under the long list. -->
+    <div class="fab-wrap">
+      <div id="tools-menu" class="fab-menu" role="menu" aria-label="도구" hidden>
+        <button type="button" role="menuitem" data-tool="add">+ 직접 추가</button>
+        <button type="button" role="menuitem" data-tool="candy">사탕·에너지 <span class="menu-meta" data-meta="candy"></span></button>
+        <button type="button" role="menuitem" data-tool="items">강화 아이템 <span class="menu-meta" data-meta="items"></span></button>
+        <button type="button" role="menuitem" data-tool="files">내보내기·포켓몬 이미지</button>
+        <button type="button" role="menuitem" data-tool="backup">백업과 복원</button>
       </div>
-      <div class="sprite-tools" id="sprite-tools"></div>
-      <p class="info">게임 별명을 <strong>종 이름 + 번호</strong>로 바꿔 두면(예: 망나뇽 01번 → 별명 <strong>망나뇽01</strong>) 다음 스캔 때 그 개체를 자동으로 고릅니다. 번호는 종마다 따로 셉니다.</p>
-    <details class="backup" id="candy-panel">
-      <summary>사탕과 별의모래 <span class="summary-meta"></span></summary>
-      <p class="muted">스캔에서 저장할 때 상세 화면의 사탕·사탕XL·메가/원시 에너지와 별의모래를 기록합니다. 사탕은 진화 계열마다 하나입니다(마기라스 → 애버라스의 사탕). 잘못 읽힌 값은 여기서 고칩니다.</p>
-      <table class="compare candy-table"><thead><tr><th scope="col">계열</th><th scope="col">사탕</th><th scope="col">사탕XL</th><th scope="col">에너지</th><th scope="col">기록일</th><th></th></tr></thead><tbody></tbody></table>
-    </details>
-    <details class="backup">
-      <summary>백업과 복원</summary>
-      <form id="backup-form">
-        <p>박스(개체·이력·관리 번호)와 기준 데이터를 zip 파일 하나로 저장합니다. Excel과 달리 그대로 복원할 수 있습니다.</p>
-        <div class="checks">
-          <label class="check"><input type="checkbox" name="with_scans"><span>판독 프레임·분석 결과 포함</span></label>
-          <label class="check"><input type="checkbox" name="with_videos"><span>원본 영상도 포함 (용량이 큼)</span></label>
+      <button type="button" id="tools-fab" class="fab" aria-haspopup="menu" aria-expanded="false" aria-controls="tools-menu">도구</button>
+    </div>
+    <dialog id="tools-dialog" class="sheet" aria-labelledby="tools-title">
+      <div class="sheet-head"><strong id="tools-title"></strong>
+        <button type="button" class="secondary icon-button" id="tools-close" aria-label="닫기">✕</button></div>
+      <section class="sheet-body tool" data-tool="candy" id="candy-panel" hidden>
+        <p class="muted">스캔에서 저장할 때 상세 화면의 사탕·사탕XL·메가/원시 에너지를 기록합니다. 사탕은 진화 계열마다 하나입니다(마기라스 → 애버라스의 사탕). 한 마리의 사탕은 그 포켓몬의 <strong>수정</strong>에서도 고칠 수 있습니다. <span class="summary-meta"></span></p>
+        <label class="field search" for="candy-search"><span>찾기</span>
+          <input id="candy-search" type="search" autocomplete="off" placeholder="계열 또는 종 (예: 마기라스)"></label>
+        <table class="compare candy-table"><thead><tr><th scope="col">계열</th><th scope="col">사탕</th><th scope="col">사탕XL</th><th scope="col">에너지</th><th scope="col">기록일</th><th></th></tr></thead><tbody></tbody></table>
+      </section>
+      <section class="sheet-body tool" data-tool="items" id="items-panel" hidden>
+        <p class="muted">별의모래·이상한 사탕·기술머신처럼 포켓몬을 강화하거나 기술을 바꾸는 아이템입니다. 별의모래는 스캔에서 저장할 때도 기록되고, 나머지는 게임의 가방을 보고 직접 적습니다. 빈칸으로 저장하면 기록을 지웁니다. <span class="summary-meta"></span></p>
+        <form id="items-form">
+          <div class="fields"></div>
+          <div class="actions"><button>저장</button><span id="items-status" class="muted" role="status"></span></div>
+        </form>
+      </section>
+      <section class="sheet-body tool" data-tool="files" hidden>
+        <div class="actions tools-exports">
+          <a class="button secondary" href="api/exports/box.xlsx" download>Excel로 내보내기</a>
+          <a class="button secondary" href="api/exports/box-ai.md" download
+            title="내 Claude·ChatGPT에 올려서 물어볼 수 있게, 박스와 현재 레이드 추천을 md 파일 하나로 받습니다. 앱이 AI에 보내지는 않습니다.">AI용 md 내보내기</a>
         </div>
-        <button>백업 만들기</button>
-        <p id="backup-status" role="status"></p>
-      </form>
-      <h3>최근 백업</h3>
-      <ul id="backup-list" class="backup-list"></ul>
-      <h3>백업에서 복원</h3>
-      <label class="field" for="restore-file"><span>백업 zip 선택 (먼저 검사하고, 확인한 뒤에 복원합니다)</span>
-        <input id="restore-file" type="file" accept=".zip,application/zip"></label>
-      <div id="restore-preview" role="status"></div>
-    </details>
-    </details>
+        <div class="sprite-tools" id="sprite-tools"></div>
+        <p class="info">게임 별명을 <strong>종 이름 + 번호</strong>로 바꿔 두면(예: 망나뇽 01번 → 별명 <strong>망나뇽01</strong>) 다음 스캔 때 그 개체를 자동으로 고릅니다. 번호는 종마다 따로 셉니다.</p>
+      </section>
+      <section class="sheet-body tool" data-tool="backup" hidden>
+        <form id="backup-form">
+          <p>박스(개체·이력·관리 번호)와 기준 데이터를 zip 파일 하나로 저장합니다. Excel과 달리 그대로 복원할 수 있습니다.</p>
+          <div class="checks">
+            <label class="check"><input type="checkbox" name="with_scans"><span>판독 프레임·분석 결과 포함</span></label>
+            <label class="check"><input type="checkbox" name="with_videos"><span>원본 영상도 포함 (용량이 큼)</span></label>
+          </div>
+          <button>백업 만들기</button>
+          <p id="backup-status" role="status"></p>
+        </form>
+        <h3>최근 백업</h3>
+        <ul id="backup-list" class="backup-list"></ul>
+        <h3>백업에서 복원</h3>
+        <label class="field" for="restore-file"><span>백업 zip 선택 (먼저 검사하고, 확인한 뒤에 복원합니다)</span>
+          <input id="restore-file" type="file" accept=".zip,application/zip"></label>
+        <div id="restore-preview" role="status"></div>
+      </section>
+    </dialog>
   </main>
 </body>
 </html>

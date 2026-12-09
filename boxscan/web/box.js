@@ -33,6 +33,24 @@ function revisionItem(revision) {
 }
 
 // Edit form for a saved entry; with no entry it adds a Pokémon typed in by hand.
+const CANDY_FIELDS = new Set(["candy", "candy_xl", "candy_energy"]);
+
+// The family's candy in the edit form (2026-12-09, user request: candy was only in a long table under the
+// list). Candy belongs to the family, not to this Pokémon: it is saved apart and keeps no Pokémon history.
+function candyFields(entry) {
+  const family = entry?.candy_family;
+  if (!family) return null;
+  const saved = candies[family] ?? {};
+  const energy = saved.energy_kind || (entry.mega ? (entry.mega.kind_ids.includes("PRIMAL") ? "원시" : "메가") : null);
+  const numeric = { inputmode: "numeric" };
+  return element("fieldset", { class: "candy-fields" },
+    element("legend", {}, `${family} 사탕 `, element("span", { class: "muted" }, "· 같은 계열이 함께 씀")),
+    element("div", { class: "fields" },
+      field("사탕", "candy", saved.candy, numeric),
+      field("사탕XL", "candy_xl", saved.xl, numeric),
+      energy ? field(`${energy} 에너지`, "candy_energy", saved.energy, { ...numeric, "data-kind": energy }) : null));
+}
+
 function editForm(entry, onDone) {
   const iv = entry?.iv ?? {};
   const moves = entry?.moves ?? {};
@@ -86,13 +104,17 @@ function editForm(entry, onDone) {
         : null) : null,
     element("div", { class: "field wide max-moves-field", hidden: entry?.max_state || entry?.max_moves?.length ? null : "" },
       maxMovesEditor(entry?.max_moves ?? [])),
+    candyFields(entry),
     field(entry ? "수정 메모 (선택)" : "메모 (선택)", "note", "", { maxlength: "200" }),
     element("p", { class: "muted" }, entry ? "비운 칸은 값을 지웁니다. 레벨과 기술 * 표시는 저장할 때 다시 계산합니다. 이전 값은 이력에 남습니다."
       : "종은 꼭 입력하세요. 레벨과 기술 * 표시는 저장할 때 종·CP·최대 HP·IV로 계산합니다. 관리 번호는 그 종의 다음 번호가 붙습니다."),
     message,
     element("div", { class: "actions" }, submit, cancel));
-  form.addEventListener("input", () => { dirty = true; });
-  form.addEventListener("change", () => { dirty = true; });
+  // The Pokémon is saved only when one of its own fields changed: a candy-only edit adds no history line.
+  let pokemonDirty = !entry;
+  const mark = event => { dirty = true; if (!CANDY_FIELDS.has(event.target.name)) pokemonDirty = true; };
+  form.addEventListener("input", mark);
+  form.addEventListener("change", mark);
   form.isDirty = () => dirty;  // the panel asks before closing over unsaved changes
   form.elements.max_state?.addEventListener("change", () => {
     form.querySelector(".max-moves-field").hidden = !form.elements.max_state.value;
@@ -107,10 +129,26 @@ function editForm(entry, onDone) {
     event.preventDefault();
     const get = name => form.elements[name].value.trim();
     const ivValues = ["attack", "defense", "stamina"].map(key => get(`iv_${key}`));
-    submits.forEach(button => { button.disabled = true; });
+    const family = form.elements.candy ? entry.candy_family : null;
+    const savedCandy = family ? candies[family] ?? {} : null;
+    const candy = family ? {
+      candy: get("candy").replace(/,/g, ""), xl: get("candy_xl").replace(/,/g, ""),
+      energy: form.elements.candy_energy ? get("candy_energy").replace(/,/g, "") : savedCandy.energy ?? "",
+      energy_kind: savedCandy.energy_kind || form.elements.candy_energy?.dataset.kind || null,
+    } : null;
+    const candyChanged = family && ["candy", "xl", "energy"].some(key => String(candy[key] ?? "") !== String(savedCandy[key] ?? ""));
     message.replaceChildren();
+    if (entry && !pokemonDirty && !candyChanged) {
+      message.textContent = "바뀐 값이 없습니다.";
+      return;
+    }
+    if (candyChanged && pokemonDirty && get("species") !== (entry.species ?? "")) {
+      message.textContent = "종을 바꾸면 사탕 계열도 바뀝니다. 종을 먼저 저장한 뒤 사탕을 고쳐 주세요.";
+      return;
+    }
+    submits.forEach(button => { button.disabled = true; });
     try {
-      const added = await jsonResponse(await fetch(entry ? `api/pokemon/${entry.id}` : "api/pokemon", {
+      const added = !pokemonDirty ? null : await jsonResponse(await fetch(entry ? `api/pokemon/${entry.id}` : "api/pokemon", {
         method: entry ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -139,6 +177,11 @@ function editForm(entry, onDone) {
           },
         }),
       }));
+      if (candyChanged) {
+        await jsonResponse(await fetch(`api/candies/${encodeURIComponent(family)}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(candy),
+        }));
+      }
       onDone(true, added);
     } catch (error) {
       message.textContent = error.status === 409 ? `${error.message} 목록을 새로 불러옵니다.` : error.message;
@@ -547,10 +590,13 @@ function showItems(resources) {
   const names = resources.item_names || {};
   const items = resources.items || {};
   const recorded = Object.keys(names).filter(key => items[key]);
-  document.querySelector("#items-panel .summary-meta").textContent = recorded.length
+  const summary = recorded.length
     ? recorded.slice(0, 4).map(key => `${names[key]} ${items[key].value.toLocaleString()}`).join(" · ") +
       (recorded.length > 4 ? " …" : "")
     : "아직 기록 없음";
+  document.querySelector("#items-panel .summary-meta").textContent = `지금: ${summary}`;
+  document.querySelector("[data-meta=items]").textContent = recorded.length
+    ? (items.stardust ? `별의모래 ${items.stardust.value.toLocaleString()}` : `${recorded.length}개`) : "";
   const fields = itemsForm.querySelector(".fields");
   const focused = document.activeElement?.closest?.("#items-form") ? document.activeElement.name : null;
   fields.replaceChildren(...Object.entries(names).map(([key, name]) => {
@@ -593,8 +639,8 @@ itemsForm.addEventListener("submit", async event => {
 function showCandies(resources) {
   const panel = document.querySelector("#candy-panel");
   const families = Object.entries(resources.candies);
-  panel.querySelector(".summary-meta").textContent = `${families.length}계열` +
-    (resources.stardust ? ` · 별의모래 ${resources.stardust.value.toLocaleString()}` : "");
+  panel.querySelector(".summary-meta").textContent = `기록한 계열 ${families.length}개.`;
+  document.querySelector("[data-meta=candy]").textContent = `${families.length}계열`;
   const body = panel.querySelector("tbody");
   body.replaceChildren(...families.map(([family, values]) => {
     const input = (name, value) => element("input", { name, value: value ?? "", inputmode: "numeric", class: "candy-input",
@@ -617,14 +663,75 @@ function showCandies(resources) {
         }));
         await load();
       } catch (error) {
-        status.textContent = error.message;
+        candyStatus.textContent = error.message;
       } finally {
         save.disabled = false;
       }
     });
     return row;
   }));
+  filterCandies();
 }
+
+// Find a family by its name or by any species of it in the box (마기라스 finds 애버라스).
+const candySearch = document.querySelector("#candy-search");
+const candyStatus = element("p", { class: "muted", role: "status" });
+candySearch.closest("label").after(candyStatus);
+
+function filterCandies() {
+  const word = candySearch.value.trim();
+  const families = new Set(word ? entries.filter(entry => (entry.species ?? "").includes(word))
+    .map(entry => entry.candy_family) : []);
+  let shown = 0;
+  document.querySelectorAll("#candy-panel tbody tr").forEach(row => {
+    const family = row.querySelector("th").textContent;
+    row.hidden = Boolean(word) && !family.includes(word) && !families.has(family);
+    shown += !row.hidden;
+  });
+  candyStatus.textContent = word ? `${shown}계열` : "";
+}
+candySearch.addEventListener("input", filterCandies);
+
+// 도구: the round button opens a menu; a choice opens that tool in its own panel.
+const fab = document.querySelector("#tools-fab");
+const toolsMenu = document.querySelector("#tools-menu");
+const toolsDialog = document.querySelector("#tools-dialog");
+const TOOL_TITLES = { candy: "사탕·에너지", items: "강화 아이템", files: "내보내기·포켓몬 이미지", backup: "백업과 복원" };
+
+function showMenu(open) {
+  toolsMenu.hidden = !open;
+  fab.setAttribute("aria-expanded", String(open));
+  if (open) toolsMenu.querySelector("button")?.focus();
+}
+
+function openTool(name) {
+  showMenu(false);
+  if (name === "add") return openAdd();
+  if (dialog.open && !closePanel()) return;
+  document.querySelector("#tools-title").textContent = TOOL_TITLES[name];
+  toolsDialog.querySelectorAll(".tool").forEach(section => { section.hidden = section.dataset.tool !== name; });
+  toolsDialog.showModal();
+  toolsDialog.scrollTop = 0;
+  if (name === "candy") candySearch.focus();
+}
+
+fab.addEventListener("click", () => showMenu(toolsMenu.hidden));
+toolsMenu.addEventListener("click", event => {
+  const item = event.target.closest("[data-tool]");
+  if (item) openTool(item.dataset.tool);
+});
+toolsMenu.addEventListener("keydown", event => {
+  const items = [...toolsMenu.querySelectorAll("button")];
+  const at = items.indexOf(document.activeElement);
+  if (event.key === "Escape") { showMenu(false); fab.focus(); }
+  if (event.key === "ArrowDown") { event.preventDefault(); items[(at + 1) % items.length].focus(); }
+  if (event.key === "ArrowUp") { event.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+});
+document.addEventListener("click", event => {
+  if (!toolsMenu.hidden && !event.target.closest(".fab-wrap")) showMenu(false);
+});
+document.querySelector("#tools-close").addEventListener("click", () => toolsDialog.close());
+toolsDialog.addEventListener("click", event => { if (event.target === toolsDialog) toolsDialog.close(); });
 
 // Add a Pokémon by hand (without a scan), in the same panel.
 document.querySelector("#add-button").addEventListener("click", openAdd);

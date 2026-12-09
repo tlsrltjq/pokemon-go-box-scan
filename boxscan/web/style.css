@@ -907,3 +907,115 @@ button.danger { color: var(--danger, #c62828); border-color: color-mix(in srgb, 
   .rank-value small { flex-basis: auto; margin-left: .3rem; }
   .rank-value small::before { content: "· "; }
 }
+
+/* ================================================================ 내 박스 도구 (2026-12-09)
+   A round button at the bottom right; its menu opens each tool in the same side panel as a Pokémon. */
+.fab-wrap { position: fixed; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 20; display: flex; flex-direction: column; align-items: flex-end; gap: .6rem; }
+.fab { width: 3.6rem; height: 3.6rem; min-height: 0; padding: 0; border-radius: 50%; font-weight: 800; font-size: .92rem;
+  box-shadow: 0 6px 18px rgb(0 0 0 / .25); }
+.fab[aria-expanded="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.fab-menu { display: flex; flex-direction: column; min-width: 14rem; padding: .35rem; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 10px 28px rgb(0 0 0 / .22); }
+.fab-menu[hidden] { display: none; }
+.fab-menu button { display: flex; justify-content: space-between; gap: .8rem; width: 100%; text-align: left;
+  background: transparent; color: var(--text); border: 0; border-radius: 10px; padding: .65rem .8rem; font-weight: 600; }
+.fab-menu button:hover, .fab-menu button:focus-visible { background: var(--surface-2); }
+.fab-menu .menu-meta { font-weight: 400; font-size: .8rem; color: var(--muted); }
+main.wide:has(.fab-wrap) { padding-bottom: 6rem; }  /* the last rows stay clear of the round button */
+#tools-dialog .tool[hidden] { display: none; }
+#tools-dialog .field.search { max-width: none; }
+#tools-dialog .candy-table { width: 100%; }
+#tools-dialog .candy-table tr[hidden] { display: none; }
+.candy-fields { border: 1px solid var(--line); border-radius: 10px; padding: .5rem .8rem .2rem; margin: .8rem 0; }
+.candy-fields legend { font-weight: 700; padding: 0 .3rem; }
+.candy-fields legend .muted { font-weight: 400; font-size: .82rem; }
+
+/* ================================================================ 색과 입력칸 (2026-12-09)
+   User: the inputs felt awkward and the page dull. A clearer, cooler white instead of the beige; inputs are
+   white boxes with a visible edge and a red ring while typing; labels read darker; check boxes become pill
+   toggles; a thin colour band tops the app bar. Kept to tokens and form controls: page layouts are unchanged. */
+:root {
+  --bg: #f5f7fb; --surface: #ffffff; --surface-2: #eef1f6; --text: #191c22; --muted: #5f6673;
+  --border: #d9dee7; --line: #e8ebf1; --track: #e5e9f0; --accent-soft: #feeae6;
+  --field-bg: #ffffff; --field-border: #cfd5df; --field-hover: #aeb6c3; --label: #3a404b;
+  --sky: #2f7fe0; --sky-soft: #e7f0fd; --sun: #f6b73c;
+  --elev: 0 1px 2px rgb(20 28 45 / .06), 0 2px 8px rgb(20 28 45 / .04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101318; --surface: #181c22; --surface-2: #222730; --text: #eef1f6; --muted: #a2a9b6;
+    --border: #323844; --line: #262b34; --track: #2c323c; --accent-soft: #3b1f1a;
+    --field-bg: #1d2128; --field-border: #3a414e; --field-hover: #556072; --label: #d3d8e0;
+    --sky: #6aa8f5; --sky-soft: #1b2a40; --sun: #f6c35c;
+    --elev: none;
+  }
+}
+
+/* A colour band on the app bar (Poké Ball red to sky), and a softer page wash behind the first screen. */
+.appbar { border-bottom-color: var(--line); box-shadow: 0 1px 0 var(--line), 0 6px 18px rgb(20 28 45 / .04); }
+.appbar::before { content: ""; display: block; height: 4px;
+  background: linear-gradient(90deg, var(--accent) 0%, #ff8a3d 35%, var(--sun) 60%, var(--sky) 100%); }
+body { background: radial-gradient(1200px 320px at 50% -120px, color-mix(in srgb, var(--sky) 9%, transparent), transparent 70%),
+  var(--bg); background-repeat: no-repeat; background-color: var(--bg); }
+nav a[aria-current="page"] { background: var(--accent); color: var(--on-accent); }
+.filter-chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.brand::before { background: radial-gradient(circle at 50% 50%, #fff 0 22%, var(--ink) 23% 30%, transparent 31%),
+  linear-gradient(var(--accent) 0 46%, var(--ink) 46% 54%, #fff 54%); box-shadow: 0 0 0 1.5px var(--ink); width: .85rem; height: .85rem; }
+
+/* Inputs: a white box with a visible edge, taller for thumbs, a ring while typing. */
+.field { font-size: .82rem; font-weight: 700; color: var(--label); gap: .3rem; }
+.field input, .field select, .cand input:not([type=checkbox]), .cand select, .code-form .code-input, .candy-input,
+.edit-form .max-move input, .edit-form .max-move select,
+.sheet .edit-form .field input, .sheet .edit-form .field select,
+.sheet .edit-form .max-move input, .sheet .edit-form .max-move select {
+  background: var(--field-bg); border: 1.5px solid var(--field-border); border-radius: 12px; color: var(--text);
+  min-height: 2.85rem; padding: .5rem .75rem; transition: border-color .15s, box-shadow .15s, background-color .15s; }
+.field input:hover, .field select:hover, .cand input:not([type=checkbox]):hover, .cand select:hover,
+.candy-input:hover, .code-form .code-input:hover { background: var(--field-bg); border-color: var(--field-hover); }
+.field input:focus, .field select:focus, .cand input:focus, .cand select:focus, .candy-input:focus,
+.code-form .code-input:focus, .edit-form .max-move input:focus, .edit-form .max-move select:focus {
+  background: var(--field-bg); border-color: var(--accent); outline: none;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.field input::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
+.field input[inputmode="numeric"] { font-variant-numeric: tabular-nums; }
+/* Selects get one chevron instead of each browser's own. */
+.field select, .cand select, .edit-form .max-move select {
+  appearance: none; -webkit-appearance: none; padding-right: 2.2rem; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 1.05rem) 52%, calc(100% - .72rem) 52%; background-size: .33rem .33rem; background-repeat: no-repeat; }
+.max-move select { min-height: 2.3rem !important; }
+.field input[type=search] { padding-left: 2.3rem;
+  background: var(--field-bg) no-repeat .8rem 50% / 1rem
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a919e' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4-4'/%3E%3C/svg%3E"); }
+
+/* Check boxes as toggle chips: the whole chip is the target and shows when it is on. */
+.checks { gap: .5rem; }
+.check { gap: .45rem; padding: .45rem .85rem .45rem .7rem; min-height: 2.5rem; border-radius: 12px; font-size: .88rem;
+  border: 1.5px solid var(--field-border); background: var(--field-bg); color: var(--label);
+  transition: background-color .15s, border-color .15s, color .15s; user-select: none; }
+.check:hover { border-color: var(--field-hover); }
+.check input { accent-color: var(--accent); width: 1.05rem; height: 1.05rem; flex: none; }
+.check:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+.check:has(input:focus-visible) { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.cand-sub .check { padding: .3rem .7rem; min-height: 2.1rem; }
+
+/* The edit sheet: groups read as cards on a tinted sheet. */
+dialog.sheet { background: var(--bg); }
+.sheet-head { background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); }
+.sheet .edit-form .fields, .candy-fields, .sheet .edit-form > .checks {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: .85rem; margin: 0 0 .7rem; box-shadow: var(--elev); }
+.sheet .edit-form > .checks { padding: .7rem; }
+.candy-fields { background: color-mix(in srgb, var(--sun) 8%, var(--surface)); border-color: color-mix(in srgb, var(--sun) 35%, var(--line)); }
+.sheet .candy-fields .fields, .candy-fields .fields { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+.candy-fields legend { padding: 0 .35rem; margin-left: -.35rem; }
+.candy-fields > .fields { margin-top: .2rem; }
+.edit-bar { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--elev); }
+.fact { background: var(--surface); border: 1px solid var(--line); }
+.entry-panel .moves, .entry-panel .detail-grid { color: var(--text); }
+
+/* Quiet buttons get an edge so they read as buttons on white. */
+button.secondary, a.button.secondary { background: var(--surface); border: 1.5px solid var(--border); color: var(--text); }
+button.secondary:hover:not(:disabled), a.button.secondary:hover { background: var(--surface-2); border-color: var(--field-hover); }
+.fab { background: linear-gradient(145deg, #ff6b4f, var(--accent)); color: #fff; }
+.fab[aria-expanded="true"] { background: var(--ink); color: var(--on-ink); }
