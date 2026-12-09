@@ -22,6 +22,8 @@ import re
 import shutil
 import threading
 import urllib.request
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 
@@ -687,6 +689,36 @@ DEFAULT_OPTIONS = {"raid": {"weather": "", "trainers": 1, "mega": "off", "rejoin
                    "max": {"weather": "", "trainers": 1}}
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
+_pool: ProcessPoolExecutor | None = None
+_pool_guard = threading.Lock()
+
+
+def use_processes(workers: int) -> None:
+    """Calculate recommendations in `workers` child processes; 0 calculates in this process (tests, the
+    command line). The server uses them (2026-12-09): a boss calculated in the server's own process held
+    Python's lock, and every other page took 7-21 s instead of 0.3-0.5 s while it ran. Results are saved
+    files either way, so the server reads them as before. Each child keeps its own simulation memo
+    (raid._remembered)."""
+    global _pool
+    with _pool_guard:
+        old, _pool = _pool, (ProcessPoolExecutor(max_workers=workers) if workers > 0 else None)
+    if old is not None:
+        # Stop at once: a running calculation would otherwise hold the server's exit for up to minutes.
+        # Its result is written to a .partial file first, so nothing half-written is read later.
+        processes = list((getattr(old, "_processes", None) or {}).values())
+        old.shutdown(wait=False, cancel_futures=True)
+        for process in processes:
+            process.terminate()
+
+
+def _run(path: Path, reference: Reference, entries: list[dict], boss: dict, kind: str, options: dict) -> dict:
+    pool = _pool
+    if pool is not None:
+        try:
+            return pool.submit(_calculate, path, reference, entries, boss, kind, options).result()
+        except (BrokenProcessPool, RuntimeError) as error:  # a child died or the pool is shutting down
+            print(f"추천을 따로 계산하지 못해 서버에서 계산합니다: {error}", flush=True)
+    return _calculate(path, reference, entries, boss, kind, options)
 
 
 def _cache_path(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, options: dict) -> Path:
@@ -741,7 +773,7 @@ def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: d
     with lock:
         if (saved := _read(path)) is not None:
             return saved
-        return _calculate(path, reference, entries, boss, kind, options)
+        return _run(path, reference, entries, boss, kind, options)
 
 
 def _calculate(path: Path, reference: Reference, entries: list[dict], boss: dict, kind: str, options: dict) -> dict:

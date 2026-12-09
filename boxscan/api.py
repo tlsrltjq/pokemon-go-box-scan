@@ -92,6 +92,7 @@ def create_app(
     auto_backup: bool = False,
     raid_fetch=None,
     prewarm: bool = False,
+    calc_processes: int = 0,
 ) -> FastAPI:
     if host != "127.0.0.1" and not lan_password:
         raise ValueError("LAN 모드에는 접속 암호가 필요합니다.")
@@ -146,17 +147,22 @@ def create_app(
         session = getattr(capture, "session", None)
         return session is not None and not session.finished.is_set()
 
+    # With child processes, all but one calculate the background round, the last one is kept for the user.
     warmer = Prewarmer(lambda: warm_jobs(), busy=lambda: calculating[0] > 0 or capturing(),
-                       log=lambda message: print(message, flush=True))
+                       log=lambda message: print(message, flush=True), parallel=max(1, calc_processes - 1))
 
     @asynccontextmanager
     async def lifespan(_app):
         if auto_backup:
             threading.Thread(target=backup_loop, daemon=True).start()
+        if calc_processes:
+            raid_bosses.use_processes(calc_processes)
         if prewarm:
             warmer.start()
         yield
         warmer.stop()
+        if calc_processes:
+            raid_bosses.use_processes(0)
         stop_backups.set()
         capture.shutdown()  # finish the live scan with what it has read
 
@@ -265,9 +271,11 @@ def create_app(
             manifest = forms["manifest"]
             forms_source = {"credit": manifest["credit"], "fetched_at": manifest["fetched_at"],
                             "released": manifest["counts"]["released"]}
-        return {"kinds": rankings.KINDS, "limit": rankings.LIMIT, "show": rankings.SHOW, "level": rankings.LEVEL, "releases": source,
-                "availability": forms_source,
-                "types": [{"code": t, "name": raid.TYPE_NAMES.get(t, t)} for t in rankings.TYPES], "lists": lists}
+        # Plain JSON (no FastAPI encoder walk over the ~4,300 lines: about a second, 2026-12-09)
+        return JSONResponse({"kinds": rankings.KINDS, "limit": rankings.LIMIT, "show": rankings.SHOW, "level": rankings.LEVEL,
+                             "releases": source, "availability": forms_source,
+                             "types": [{"code": t, "name": raid.TYPE_NAMES.get(t, t)} for t in rankings.TYPES],
+                             "lists": lists})
 
     @app.get("/raids")
     def raids_page():

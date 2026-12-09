@@ -9,9 +9,13 @@ results come back at once (raid_bosses.recommend), so only what changed is calcu
 the round between two bosses and starts it again; the round also waits while the user's own request is
 being calculated or a live capture runs. It also wakes every `period` seconds, for changes made outside
 the server (the scan worker's auto-save, the command line) and for raid rotations that start on time.
+
+With `parallel` above 1 that many bosses are calculated at once (2026-12-09: the server calculates in
+child processes, raid_bosses.use_processes; a round over 23 bosses took about 160 s one at a time).
 """
 import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from typing import Callable, Iterable
 
 QUIET_SECONDS = 20
@@ -21,8 +25,10 @@ BUSY_CHECK_SECONDS = 1.0
 
 class Prewarmer:
     def __init__(self, jobs: Callable[[], Iterable[Callable[[], object]]], busy: Callable[[], bool] = lambda: False,
-                 quiet: float = QUIET_SECONDS, period: float = PERIOD_SECONDS, log: Callable[[str], None] = print):
+                 quiet: float = QUIET_SECONDS, period: float = PERIOD_SECONDS, log: Callable[[str], None] = print,
+                 parallel: int = 1):
         self.jobs, self.busy, self.quiet, self.period, self.log = jobs, busy, quiet, period, log
+        self.parallel = max(1, parallel)
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -48,22 +54,37 @@ class Prewarmer:
         """One round over every job; False when a change or stop cut it short. The jobs read the box and
         the list as they are now, so changes made before the round are in it."""
         self._wake.clear()
-        started, calculated = time.monotonic(), 0
-        for job in self.jobs():
-            while self.busy() and not self._stop.is_set():
-                self._stop.wait(BUSY_CHECK_SECONDS)
-            if self._wake.is_set() or self._stop.is_set():
-                return False
-            try:
-                result = job()
-            except Exception as error:  # one boss that cannot be calculated must not stop the others
-                self.log(f"미리 계산하지 못한 추천이 있습니다: {error}")
-                continue
-            calculated += isinstance(result, dict) and result.get("cached") is False
+        started, calculated, cut = time.monotonic(), 0, False
+        running: set = set()
+
+        def count(finished) -> int:
+            return sum(isinstance(r, dict) and r.get("cached") is False for r in (f.result() for f in finished))
+
+        with ThreadPoolExecutor(max_workers=self.parallel, thread_name_prefix="boxscan-prewarm-job") as pool:
+            for job in self.jobs():
+                if len(running) >= self.parallel:  # wait for a free place first, then look at the changes
+                    finished, running = wait(running, return_when=FIRST_COMPLETED)
+                    calculated += count(finished)
+                while self.busy() and not self._stop.is_set():
+                    self._stop.wait(BUSY_CHECK_SECONDS)
+                if self._wake.is_set() or self._stop.is_set():
+                    cut = True
+                    break
+                running.add(pool.submit(self._run, job))
+            calculated += count(wait(running)[0])
+        if cut:
+            return False
         self.rounds += 1
         if calculated:
             self.log(f"추천 {calculated}개를 미리 계산했습니다 ({time.monotonic() - started:.0f}초).")
         return True
+
+    def _run(self, job):
+        try:
+            return job()
+        except Exception as error:  # one boss that cannot be calculated must not stop the others
+            self.log(f"미리 계산하지 못한 추천이 있습니다: {error}")
+            return None
 
     def _loop(self) -> None:
         while not self._stop.is_set():

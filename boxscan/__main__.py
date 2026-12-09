@@ -98,8 +98,11 @@ def main() -> None:
         adopted = profiles.adopt_root(args.data_dir)  # an older version's 기본 box becomes a profile
         if adopted:
             print(f"데이터 폴더의 박스를 '{adopted['name']}' 프로필({adopted['id']})로 옮겼습니다.")
-        uvicorn.run(create_app(args.data_dir, host, password, auto_backup=True, prewarm=True), host=host, port=args.port,
-                    proxy_headers=False)
+        # Recommendations are calculated in child processes so the pages stay quick meanwhile: one for the
+        # background round and up to two for the user's own requests (raid_bosses.use_processes).
+        workers = max(1, min(3, (os.cpu_count() or 2) - 1))
+        uvicorn.run(create_app(args.data_dir, host, password, auto_backup=True, prewarm=True, calc_processes=workers),
+                    host=host, port=args.port, proxy_headers=False)
         return
 
     if args.command == "backup":

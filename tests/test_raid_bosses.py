@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import events, raid_bosses
+from boxscan import events, raid, raid_bosses
 from boxscan.box import BoxStore
 from boxscan.reference import BaseStats
 from test_max_battle import reference as max_reference
@@ -406,6 +406,22 @@ class RecommendCacheTests(unittest.TestCase):
         changed = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
         self.assertFalse(changed["cached"])
         self.assertEqual(len(changed["summary"]["party"]), 2)
+
+    def test_child_process_gives_the_same_saved_result(self):
+        # The server calculates in child processes (2026-12-09) so that its pages stay quick meanwhile.
+        boss = self.boss("lvl5")
+        here = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
+        raid_bosses.use_processes(1)
+        try:
+            child = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
+            with self.assertRaises(raid.RaidError):  # an error raised in the child comes back as it was
+                raid_bosses.recommend(self.data_dir, self.data, self.box.list(), {**boss, "species": "없는몬"}, {})
+        finally:
+            raid_bosses.use_processes(0)
+        self.assertFalse(child["cached"])
+        self.assertEqual([m["name"] for m in child["summary"]["party"]], [m["name"] for m in here["summary"]["party"]])
+        saved = raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
+        self.assertEqual(saved["summary"], child["summary"])  # written by the child, read here
 
     def test_unrelated_edits_keep_saved_results(self):
         boss = self.boss("lvl5")

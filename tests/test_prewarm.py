@@ -24,6 +24,19 @@ class PrewarmerTests(unittest.TestCase):
         self.assertFalse(warmer.run_once())
         self.assertEqual((done, warmer.rounds), ([1], 0))
 
+    def test_parallel_jobs_run_at_once_and_are_counted(self):
+        both = threading.Barrier(2, timeout=5)  # each job waits for the other: only passes when run together
+
+        def job():
+            both.wait()
+            return {"cached": False}
+
+        logged = []
+        warmer = Prewarmer(lambda: [job, job, lambda: {"cached": True}], parallel=2, log=logged.append)
+        self.assertTrue(warmer.run_once())
+        self.assertEqual(warmer.rounds, 1)
+        self.assertIn("추천 2개를", logged[0])
+
     def test_the_round_waits_while_busy(self):
         busy = threading.Event()
         busy.set()

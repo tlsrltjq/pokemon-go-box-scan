@@ -385,15 +385,24 @@ def with_box(lists: dict, entries: list[dict], reference: Reference | None = Non
         pokemon_id = names.get(species or "")
         return families.get(pokemon_id, pokemon_id) if pokemon_id else None
 
+    # The box grouped once, in its order: by species, and the individuals that still evolve by candy family
+    # (2026-12-09: checking every individual for each of the ~4,300 lines took ~4 s with a 910 box).
+    by_species: dict = {}
+    growing: dict = {}
+    for entry in entries:
+        species = entry.get("species")
+        by_species.setdefault(species, []).append(entry)
+        if reference is not None and family(species) is not None and \
+                reference.can_evolve(species, entry.get("form") or None):
+            growing.setdefault(family(species), []).append(entry)
+
     def evolve(item, kind):
         if reference is None or family(item["species"]) is None:
             return []
         found = []
-        for entry in entries:
+        for entry in growing.get(family(item["species"]), []):
             species = entry.get("species")
-            if species == item["species"] or family(species) != family(item["species"]):
-                continue
-            if not reference.can_evolve(species, entry.get("form") or None):
+            if species == item["species"]:
                 continue
             if kind in RAID_LISTS and bool(entry.get("shadow")) != item["shadow"]:
                 continue
@@ -406,8 +415,8 @@ def with_box(lists: dict, entries: list[dict], reference: Reference | None = Non
 
     def owned(item, kind):
         found = []
-        for entry in entries:
-            if entry.get("species") != item["species"] or                     (entry.get("form") or "Normal").upper() != (item["form"] or "Normal").upper():
+        for entry in by_species.get(item["species"], []):
+            if (entry.get("form") or "Normal").upper() != (item["form"] or "Normal").upper():
                 continue
             if kind in RAID_LISTS and bool(entry.get("shadow")) != item["shadow"]:
                 continue
