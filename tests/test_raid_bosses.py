@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from boxscan.gamedata import events
-from boxscan.battle import raid, raid_bosses
+from boxscan.battle import boss_calendar, boss_recommend, bosses, raid
 from boxscan.box.box import BoxStore
 from boxscan.gamedata.reference import BaseStats
 from test_max_battle import reference as max_reference
@@ -91,7 +91,7 @@ def by_label(bosses):
 class ParseAndMapTests(unittest.TestCase):
     def setUp(self):
         self.data = reference()
-        self.raids = [raid_bosses.map_boss(self.data, e) for e in raid_bosses.parse_raids(raid_list())]
+        self.raids = [bosses.map_boss(self.data, e) for e in bosses.parse_raids(raid_list())]
         self.found = by_label(self.raids)
 
     def test_species_form_mega_tier_and_shadow(self):
@@ -122,20 +122,20 @@ class ParseAndMapTests(unittest.TestCase):
 
     def test_cp_mismatch_is_reported(self):
         item = raid_item("FLAME", "FLAME", catch_cp(200, 150, 200) + 50)
-        boss = raid_bosses.map_boss(self.data, raid_bosses.parse_raids({"currentList": {"lvl5": [item]}})[0])
+        boss = bosses.map_boss(self.data, bosses.parse_raids({"currentList": {"lvl5": [item]}})[0])
         self.assertEqual(boss["status"], "ok")
         self.assertTrue(any("다릅니다" in note for note in boss["notes"]))
 
     def test_max_battles_map_tiers_and_regional_names(self):
-        maxes = [raid_bosses.map_boss(self.data, e, "max") for e in raid_bosses.parse_max(max_list())]
+        maxes = [bosses.map_boss(self.data, e, "max") for e in bosses.parse_max(max_list())]
         self.assertEqual([(b["species"], b["tier"], b["form"]) for b in maxes], [("물몬", "1", None), ("불꽃몬", "3", "Alola")])
-        self.assertEqual(raid_bosses.parse_max(max_list(empty=True)), [])
+        self.assertEqual(bosses.parse_max(max_list(empty=True)), [])
 
     def test_bad_files_are_rejected(self):
-        with self.assertRaises(raid_bosses.BossListError):
-            raid_bosses._decode("raidboss.json", b"not json")
-        with self.assertRaises(raid_bosses.BossListError):
-            raid_bosses._decode("raidboss.json", b'{"list": []}')
+        with self.assertRaises(bosses.BossListError):
+            bosses._decode("raidboss.json", b"not json")
+        with self.assertRaises(bosses.BossListError):
+            bosses._decode("raidboss.json", b'{"list": []}')
 
 
 KST = timezone(timedelta(hours=9))
@@ -158,12 +158,12 @@ class CalendarCheckTests(unittest.TestCase):
         manifest = {"version": "v", "source": "s", "fetched_at": "2026-11-26T15:00:00+00:00",  # 11-27 00:00 local
                     "files": {"raidboss.json": {"url": "u"}}}
         self.data = reference()
-        self.listing = raid_bosses.mapped(self.data, {"manifest": manifest, "raids": raid_bosses.parse_raids(raid_list()),
-                                                      "max_battles": []})
+        self.listing = bosses.mapped(self.data, {"manifest": manifest, "raids": bosses.parse_raids(raid_list()),
+                                                 "max_battles": []})
         self.now = datetime(2026, 11, 29, 18, 0)
 
     def check(self, rotations):
-        return raid_bosses.calendar_check(self.listing, calendar(rotations), self.data, now=self.now, tz=KST)
+        return boss_calendar.calendar_check(self.listing, calendar(rotations), self.data, now=self.now, tz=KST)
 
     def test_listed_bosses_of_rotations_that_started_before_the_fetch_are_fine(self):
         result = self.check([rotation("a", "Flame in 5-star Raid Battles", ["Flame"],
@@ -216,7 +216,7 @@ class CalendarCheckTests(unittest.TestCase):
     def test_with_calendar_follows_the_rotations_on_now(self):
         """2026-12-02 in Seoul: the source still listed 테오키스 and 메가메타그로스 (ended 12-01 22:00) and
         lacked 레지드래고 and 메가야도란 (from 12-02 06:00); the calendar's local times put it right."""
-        listing = raid_bosses.with_calendar(self.listing, calendar([
+        listing = boss_calendar.with_calendar(self.listing, calendar([
             rotation("five", "Flame in 5-star Raid Battles", ["Flame"], "2026-11-22T06:00:00.000", "2026-11-29T17:00:00.000"),
             rotation("mega", "Mega Wave in Mega Raids", ["Mega Wave"], "2026-11-22T06:00:00.000", "2026-11-29T17:00:00.000"),
             rotation("new5", "Wave in 5-star Raid Battles", ["Wave"], "2026-11-29T06:00:00.000", "2026-12-05T22:00:00.000"),
@@ -233,12 +233,12 @@ class CalendarCheckTests(unittest.TestCase):
         added = {b["label"]: b for b in listing["raids"] if b["source"]["level"] == "calendar"}
         self.assertEqual([(b["tier"], b["shadow"], b["types"]) for b in added.values()],
                          [("5", False, ["물"]), ("5", True, ["물"])])
-        self.assertTrue(all(b["index"] >= raid_bosses.CALENDAR_INDEX for b in added.values()))
+        self.assertTrue(all(b["index"] >= boss_calendar.CALENDAR_INDEX for b in added.values()))
         self.assertEqual(added["물몬"]["calendar_event"]["end"], "2026-12-05T22:00")
         self.assertIn("Wave in 5-star Raid Battles", added["물몬"]["notes"][0])
         # 1- and 3-star bosses stay from the source; tabs order: regular first, highest tier first
         self.assertIn("불꽃몬 (알로라의 모습)", labels)
-        self.assertEqual(listing["raids"], sorted(listing["raids"], key=raid_bosses._order))
+        self.assertEqual(listing["raids"], sorted(listing["raids"], key=bosses.order_key))
         self.assertIn("메가풀몬", [m["name"] for m in listing["calendar_check"]["missing"]])
 
     def test_event_page_bosses_replace_a_list_from_before_the_event(self):
@@ -252,14 +252,14 @@ class CalendarCheckTests(unittest.TestCase):
                          "start": "2026-12-01T10:00:00.000", "end": "2026-12-05T20:00:00.000"}])
         cal["page_raids"] = {"fest": {"1": ["Mr. Leaf", "Wave"], "3": ["Wave", "Unknownmon"]},
                              "later": {"3": ["Mr. Leaf"]}}  # not on yet
-        check = raid_bosses.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
+        check = boss_calendar.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
         self.assertEqual([(r["label"], r["event"], r["start"]) for r in check["replaced"]],
                          [("불꽃몬 (알로라의 모습)", "Celebration Event", "2026-11-29T10:00")])
         self.assertEqual([(m["name"], m["tier"]) for m in check["missing"]], [("물몬", "1")])  # one boss, first tier
         self.assertEqual(check["unmapped"], ["Unknownmon"])
         self.assertEqual(check["started_after_fetch"][0]["bosses"], ["풀몬", "물몬", "물몬"])
 
-        listing = raid_bosses.with_calendar(self.listing, cal, self.data, now=self.now, tz=KST)
+        listing = boss_calendar.with_calendar(self.listing, cal, self.data, now=self.now, tz=KST)
         labels = [(b["label"], b["tier"]) for b in listing["raids"] if b["status"] == "ok" and not b["shadow"]]
         self.assertNotIn(("불꽃몬 (알로라의 모습)", "3"), labels)
         self.assertIn(("물몬", "1"), labels)
@@ -274,27 +274,27 @@ class CalendarCheckTests(unittest.TestCase):
         cal = calendar([{"eventID": "fest", "name": "Celebration Event", "eventType": "event",
                          "start": "2026-11-20T10:00:00.000", "end": "2026-12-05T20:00:00.000"}])
         cal["page_raids"] = {"fest": {"3": ["Alolan Flame"]}}
-        check = raid_bosses.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
+        check = boss_calendar.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
         self.assertEqual((check["replaced"], check["missing"], check["started_after_fetch"]), ([], [], []))
 
     def test_calendar_tiers(self):
-        self.assertEqual(raid_bosses._calendar_tier("Mega Slowbro in Mega Raids", 80, "MEGA", False), "mega")
-        self.assertEqual(raid_bosses._calendar_tier("Mega Rayquaza in Mega Raids", 384, "MEGA", False), "mega_legendary")
-        self.assertEqual(raid_bosses._calendar_tier("Primal Kyogre in Primal Raids", 382, "PRIMAL", False), "mega_legendary")
-        self.assertEqual(raid_bosses._calendar_tier("Shadow Dialga in Shadow Raids", 483, None, True), "5")
-        self.assertEqual(raid_bosses._calendar_tier("Regidrago in 5-star Raid Battles", 895, None, False), "5")
-        self.assertEqual(raid_bosses._calendar_tier("Pyukumuku in 3-star Raid Battles", 771, None, False), "3")
+        self.assertEqual(boss_calendar._calendar_tier("Mega Slowbro in Mega Raids", 80, "MEGA", False), "mega")
+        self.assertEqual(boss_calendar._calendar_tier("Mega Rayquaza in Mega Raids", 384, "MEGA", False), "mega_legendary")
+        self.assertEqual(boss_calendar._calendar_tier("Primal Kyogre in Primal Raids", 382, "PRIMAL", False), "mega_legendary")
+        self.assertEqual(boss_calendar._calendar_tier("Shadow Dialga in Shadow Raids", 483, None, True), "5")
+        self.assertEqual(boss_calendar._calendar_tier("Regidrago in 5-star Raid Battles", 895, None, False), "5")
+        self.assertEqual(boss_calendar._calendar_tier("Pyukumuku in 3-star Raid Battles", 771, None, False), "3")
 
     def test_with_calendar_without_a_calendar_keeps_the_list(self):
         before = [b["label"] for b in self.listing["raids"]]
-        listing = raid_bosses.with_calendar(self.listing, None, self.data, now=self.now, tz=KST)
+        listing = boss_calendar.with_calendar(self.listing, None, self.data, now=self.now, tz=KST)
         self.assertEqual([b["label"] for b in listing["raids"]], before)
         self.assertIsNone(listing["calendar_check"])
         self.assertEqual((listing["ended_raids"], listing["calendar_added"]), ([], []))
 
     def test_nothing_to_compare(self):
-        self.assertIsNone(raid_bosses.calendar_check(self.listing, None, self.data, now=self.now, tz=KST))
-        self.assertIsNone(raid_bosses.calendar_check({"version": None, "raids": []}, calendar([]), self.data))
+        self.assertIsNone(boss_calendar.calendar_check(self.listing, None, self.data, now=self.now, tz=KST))
+        self.assertIsNone(boss_calendar.calendar_check({"version": None, "raids": []}, calendar([]), self.data))
         empty = self.check([])
         self.assertEqual((empty["live_rotations"], empty["missing"], empty["not_in_calendar"]), (0, [], []))
 
@@ -307,42 +307,42 @@ class UpdateTests(unittest.TestCase):
 
     def test_update_keeps_a_dated_copy_with_source_and_hash(self):
         calls = []
-        manifest = raid_bosses.update(self.data_dir, fetch=fake_fetch(calls=calls),
-                                      now=datetime(2026, 11, 25, 13, 0, tzinfo=timezone.utc))
+        manifest = bosses.update(self.data_dir, fetch=fake_fetch(calls=calls),
+                                 now=datetime(2026, 11, 25, 13, 0, tzinfo=timezone.utc))
         self.assertEqual(manifest["version"], "20261125T130000Z-pokemon-go-api")
-        self.assertEqual(calls, list(raid_bosses.SOURCES.values()))
+        self.assertEqual(calls, list(bosses.SOURCES.values()))
         folder = self.data_dir / "raid-bosses" / manifest["version"]
         self.assertTrue((folder / "raidboss.json").is_file())
         saved = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(saved["files"]["raidboss.json"]["url"], raid_bosses.SOURCES["raidboss.json"])
+        self.assertEqual(saved["files"]["raidboss.json"]["url"], bosses.SOURCES["raidboss.json"])
         self.assertEqual(len(saved["files"]["raidboss.json"]["sha256"]), 64)
-        listing = raid_bosses.current(self.data_dir)
+        listing = bosses.current(self.data_dir)
         self.assertEqual(len(listing["raids"]), 9)
         self.assertEqual(len(listing["max_battles"]), 2)
 
     def test_failed_download_keeps_the_previous_list(self):
-        first = raid_bosses.update(self.data_dir, fetch=fake_fetch(),
-                                   now=datetime(2026, 11, 24, tzinfo=timezone.utc))
+        first = bosses.update(self.data_dir, fetch=fake_fetch(),
+                              now=datetime(2026, 11, 24, tzinfo=timezone.utc))
 
         def offline(url):
             raise OSError("offline")
         with self.assertRaises(OSError):
-            raid_bosses.update(self.data_dir, fetch=offline)
-        with self.assertRaises(raid_bosses.BossListError):
-            raid_bosses.update(self.data_dir, fetch=fake_fetch(raids={"currentList": {}}))
-        self.assertEqual(raid_bosses.current(self.data_dir)["manifest"]["version"], first["version"])
+            bosses.update(self.data_dir, fetch=offline)
+        with self.assertRaises(bosses.BossListError):
+            bosses.update(self.data_dir, fetch=fake_fetch(raids={"currentList": {}}))
+        self.assertEqual(bosses.current(self.data_dir)["manifest"]["version"], first["version"])
 
     def test_missing_max_list_is_recorded_not_fatal(self):
-        manifest = raid_bosses.update(self.data_dir, fetch=fake_fetch(fail_max=True))
+        manifest = bosses.update(self.data_dir, fetch=fake_fetch(fail_max=True))
         self.assertIn("maxbattles.json", manifest["errors"])
-        self.assertEqual(raid_bosses.current(self.data_dir)["max_battles"], [])
+        self.assertEqual(bosses.current(self.data_dir)["max_battles"], [])
 
     def test_old_versions_are_pruned(self):
-        for day in range(raid_bosses.KEEP_VERSIONS + 3):
-            raid_bosses.update(self.data_dir, fetch=fake_fetch(),
-                               now=datetime(2026, 10, 1 + day, tzinfo=timezone.utc))
+        for day in range(bosses.KEEP_VERSIONS + 3):
+            bosses.update(self.data_dir, fetch=fake_fetch(),
+                          now=datetime(2026, 10, 1 + day, tzinfo=timezone.utc))
         folders = [p for p in (self.data_dir / "raid-bosses").iterdir() if p.is_dir()]
-        self.assertEqual(len(folders), raid_bosses.KEEP_VERSIONS)
+        self.assertEqual(len(folders), bosses.KEEP_VERSIONS)
 
 
 class RecommendCacheTests(unittest.TestCase):
@@ -353,8 +353,8 @@ class RecommendCacheTests(unittest.TestCase):
         self.data = reference()
         self.box = BoxStore(self.data_dir)
         self.add(1, "물몬", "SPLASH_FAST", "WAVE")
-        raid_bosses.update(self.data_dir, fetch=fake_fetch())
-        self.listing = raid_bosses.mapped(self.data, raid_bosses.current(self.data_dir))
+        bosses.update(self.data_dir, fetch=fake_fetch())
+        self.listing = bosses.mapped(self.data, bosses.current(self.data_dir))
 
     def add(self, number, species, fast, charged, **extra):
         self.box.approve("scan", number, {"species": species, "iv": {"attack": 15, "defense": 15, "stamina": 15},
@@ -369,7 +369,7 @@ class RecommendCacheTests(unittest.TestCase):
         from unittest import mock
         from boxscan.battle import raid
         boss = self.boss("lvl5")
-        self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {}))
+        self.assertIsNone(boss_recommend.cached(self.data_dir, self.data, self.box.list(), boss, {}))
         real, calls, gate = raid.recommend, [], threading.Event()
 
         def slow(*args, **kwargs):
@@ -380,7 +380,7 @@ class RecommendCacheTests(unittest.TestCase):
         with mock.patch.object(raid, "recommend", slow):
             results = []
             threads = [threading.Thread(target=lambda: results.append(
-                raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {}))) for _ in range(2)]
+                boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {}))) for _ in range(2)]
             for thread in threads:
                 thread.start()
             time.sleep(0.2)
@@ -389,47 +389,47 @@ class RecommendCacheTests(unittest.TestCase):
                 thread.join(10)
         self.assertEqual(len(calls), 1)  # the second request waited and read the first one's result
         self.assertEqual(sorted(r["cached"] for r in results), [False, True])
-        saved = raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"trainers": "1"})
+        saved = boss_recommend.cached(self.data_dir, self.data, self.box.list(), boss, {"trainers": "1"})
         self.assertTrue(saved["cached"])
-        self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"}))
-        self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "HAIL"}))
+        self.assertIsNone(boss_recommend.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"}))
+        self.assertIsNone(boss_recommend.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "HAIL"}))
         # A shared prints dict makes the box fingerprint once and finds the same saved result.
         entries, prints = self.box.list(), {}
-        real = raid_bosses.box_fingerprint
-        with unittest.mock.patch.object(raid_bosses, "box_fingerprint", side_effect=real) as fingerprint:
-            again = [raid_bosses.cached(self.data_dir, self.data, entries, boss, {"trainers": "1"}, prints) for _ in range(3)]
+        real = boss_recommend.box_fingerprint
+        with unittest.mock.patch.object(boss_recommend, "box_fingerprint", side_effect=real) as fingerprint:
+            again = [boss_recommend.cached(self.data_dir, self.data, entries, boss, {"trainers": "1"}, prints) for _ in range(3)]
         self.assertEqual(fingerprint.call_count, 1)
         self.assertEqual(again, [saved] * 3)
 
     def test_result_is_cached_until_the_box_or_options_change(self):
         boss = self.boss("lvl5")
-        first = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
+        first = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {})
         self.assertFalse(first["cached"])
         self.assertEqual([m["name"] for m in first["summary"]["party"]], ["물몬"])
-        again = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
+        again = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {})
         self.assertTrue(again["cached"])
         self.assertEqual(again["summary"], first["summary"])
-        rainy = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
+        rainy = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
         self.assertFalse(rainy["cached"])
         self.add(2, "풀몬", "LEAF_FAST", "BLADE")
-        changed = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
+        changed = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {})
         self.assertFalse(changed["cached"])
         self.assertEqual(len(changed["summary"]["party"]), 2)
 
     def test_child_process_gives_the_same_saved_result(self):
         # The server calculates in child processes (2026-12-09) so that its pages stay quick meanwhile.
         boss = self.boss("lvl5")
-        here = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
-        raid_bosses.use_processes(1)
+        here = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {})
+        boss_recommend.use_processes(1)
         try:
-            child = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
+            child = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
             with self.assertRaises(raid.RaidError):  # an error raised in the child comes back as it was
-                raid_bosses.recommend(self.data_dir, self.data, self.box.list(), {**boss, "species": "없는몬"}, {})
+                boss_recommend.recommend(self.data_dir, self.data, self.box.list(), {**boss, "species": "없는몬"}, {})
         finally:
-            raid_bosses.use_processes(0)
+            boss_recommend.use_processes(0)
         self.assertFalse(child["cached"])
         self.assertEqual([m["name"] for m in child["summary"]["party"]], [m["name"] for m in here["summary"]["party"]])
-        saved = raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
+        saved = boss_recommend.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
         self.assertEqual(saved["summary"], child["summary"])  # written by the child, read here
 
     def test_chosen_boss_is_calculated_in_a_child_process_too(self):
@@ -437,64 +437,64 @@ class RecommendCacheTests(unittest.TestCase):
         boss = self.boss("lvl5")
         entries = self.box.list()
         here = raid.recommend(self.data, entries, boss["species"], boss["tier"])
-        raid_bosses.use_processes(1)
+        boss_recommend.use_processes(1)
         try:
-            child = raid_bosses.compute(raid.recommend, self.data, entries, boss["species"], boss["tier"])
+            child = boss_recommend.compute(raid.recommend, self.data, entries, boss["species"], boss["tier"])
             with self.assertRaises(raid.RaidError):
-                raid_bosses.compute(raid.recommend, self.data, entries, "없는몬", "5")
+                boss_recommend.compute(raid.recommend, self.data, entries, "없는몬", "5")
         finally:
-            raid_bosses.use_processes(0)
+            boss_recommend.use_processes(0)
         self.assertEqual(json.dumps(child, sort_keys=True, default=str), json.dumps(here, sort_keys=True, default=str))
 
     def test_unrelated_edits_keep_saved_results(self):
         boss = self.boss("lvl5")
         entries = self.box.list()
-        raid_bosses.recommend(self.data_dir, self.data, entries, boss, {})
+        boss_recommend.recommend(self.data_dir, self.data, entries, boss, {})
         touched = [{**e, "revision": e["revision"] + 1, "updated_at": "2026-11-30T00:00:00", "background": True}
                    for e in entries]
-        self.assertTrue(raid_bosses.recommend(self.data_dir, self.data, touched, boss, {})["cached"])
+        self.assertTrue(boss_recommend.recommend(self.data_dir, self.data, touched, boss, {})["cached"])
         stronger = [{**e, "cp": (e.get("cp") or 0) + 1} for e in entries]
-        self.assertNotEqual(raid_bosses.box_fingerprint(stronger), raid_bosses.box_fingerprint(entries))
+        self.assertNotEqual(boss_recommend.box_fingerprint(stronger), boss_recommend.box_fingerprint(entries))
         # A Max Battle only looks at Dynamax and Gigantamax entries.
         plain = {"species": "풀몬", "cp": 500}
         dynamax = {"species": "물몬", "cp": 900, "max_state": "dynamax"}
-        self.assertEqual(raid_bosses.box_fingerprint([dynamax], "max"), raid_bosses.box_fingerprint([dynamax, plain], "max"))
-        self.assertNotEqual(raid_bosses.box_fingerprint([dynamax], "raid"), raid_bosses.box_fingerprint([dynamax, plain], "raid"))
+        self.assertEqual(boss_recommend.box_fingerprint([dynamax], "max"), boss_recommend.box_fingerprint([dynamax, plain], "max"))
+        self.assertNotEqual(boss_recommend.box_fingerprint([dynamax], "raid"), boss_recommend.box_fingerprint([dynamax, plain], "raid"))
 
     def test_shadow_mega_and_max_bosses(self):
-        shadow = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("shadow_lvl3"), {})
+        shadow = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("shadow_lvl3"), {})
         self.assertEqual(shadow["summary"]["shadow"]["enrage_at"], 0.6)
         self.assertIsNotNone(shadow["summary"]["shadow"]["comparison"])
-        mega = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("mega", "WAVE"),
-                                     {"include_mega": True})
+        mega = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("mega", "WAVE"),
+                                        {"include_mega": True})
         self.assertEqual(mega["options"]["mega"], "all")
         self.assertIn("mega_comparison", mega["summary"])
-        evolved = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("mega", "WAVE"),
-                                        {"mega": "evolved"})
+        evolved = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("mega", "WAVE"),
+                                           {"mega": "evolved"})
         self.assertEqual(evolved["options"]["mega"], "evolved")
         self.add(3, "물몬", "SPLASH_FAST", "WAVE", max_state="dynamax")
-        maxed = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("tier_3", kind="max_battles"),
-                                      {"trainers": 9})
+        maxed = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("tier_3", kind="max_battles"),
+                                         {"trainers": 9})
         self.assertEqual(maxed["options"]["trainers"], 4)
         self.assertEqual(maxed["summary"]["party"][0]["max_move"], "다이스트림")
 
     def test_failed_boss_and_bad_options_raise(self):
         from boxscan.battle import raid
         with self.assertRaises(raid.RaidError):
-            raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl9"), {})
+            boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl9"), {})
         with self.assertRaises(raid.RaidError):
-            raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"weather": "SUNNY"})
+            boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"weather": "SUNNY"})
         with self.assertRaises(raid.RaidError):
-            raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"trainers": 0})
+            boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"trainers": 0})
         with self.assertRaises(raid.RaidError):
-            raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"rejoin_delay_s": 121})
+            boss_recommend.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl5"), {"rejoin_delay_s": 121})
 
     def test_rejoin_option_is_its_own_saved_result(self):
         boss = self.boss("lvl5")
-        plain = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {})
+        plain = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {})
         self.assertNotIn("rejoin_delay_s", plain["options"])  # the cards' cache keys stay as they were
         self.assertIsNone(plain["summary"]["rejoin_delay_s"])
-        rejoin = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"rejoin_delay_s": 10})
+        rejoin = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {"rejoin_delay_s": 10})
         self.assertFalse(rejoin["cached"])
         self.assertEqual(rejoin["options"]["rejoin_delay_s"], 10)
         self.assertEqual(rejoin["summary"]["rejoin_delay_s"], 10)
@@ -503,12 +503,12 @@ class RecommendCacheTests(unittest.TestCase):
 
     def test_loop_option_is_its_own_saved_result(self):
         boss = self.boss("lvl5")
-        party = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"rejoin_delay_s": 10})
+        party = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {"rejoin_delay_s": 10})
         self.assertNotIn("style", party["options"])
         self.assertEqual(party["summary"]["style"], "party")
         self.assertLessEqual(len(party["summary"]["loop_comparison"]["party"]), 2)  # every card has the loop too
-        loop = raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss,
-                                     {"rejoin_delay_s": 10, "style": "loop", "mega": "evolved"})
+        loop = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss,
+                                        {"rejoin_delay_s": 10, "style": "loop", "mega": "evolved"})
         self.assertFalse(loop["cached"])
         self.assertEqual(loop["options"]["style"], "loop")
         self.assertEqual(loop["summary"]["style"], "loop")
@@ -517,7 +517,7 @@ class RecommendCacheTests(unittest.TestCase):
         self.assertIsNotNone(loop["summary"]["mega_comparison"]["options"]["off"])  # six, for comparison
         from boxscan.battle import raid
         with self.assertRaises(raid.RaidError):
-            raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"style": "swarm"})
+            boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss, {"style": "swarm"})
 
 
 class CurrentRaidApiTests(unittest.TestCase):
@@ -564,7 +564,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         from boxscan.__main__ import main
         self.client.post("/api/raids/current/refresh")
         page = self.client.get("/api/raids/current").json()
-        here = raid_bosses.listing_now(self.data_dir, reference_module.load(self.data_dir))
+        here = boss_calendar.listing_now(self.data_dir, reference_module.load(self.data_dir))
         for kind in ("raids", "max_battles"):
             self.assertEqual([b["label"] for b in here[kind]], [b["label"] for b in page[kind]])
         printed = io.StringIO()
@@ -578,11 +578,11 @@ class CurrentRaidApiTests(unittest.TestCase):
         from boxscan.battle import sources
         def broken(data_dir, fetch=None):
             raise OSError("연결 끊김")
-        with unittest.mock.patch.object(raid_bosses, "update", return_value={"errors": {}}),                 unittest.mock.patch.object(sources, "LATER", (("events", broken), ("releases", lambda d, fetch=None: {"counts": {}}))):
+        with unittest.mock.patch.object(bosses, "update", return_value={"errors": {}}),                 unittest.mock.patch.object(sources, "LATER", (("events", broken), ("releases", lambda d, fetch=None: {"counts": {}}))):
             found = sources.refresh(self.data_dir)
         self.assertEqual((found["events"], found["errors"]), (None, {"events": "연결 끊김"}))
         self.assertEqual(found["releases"], {"counts": {}})
-        with unittest.mock.patch.object(raid_bosses, "update", side_effect=ValueError("목록 아님")):
+        with unittest.mock.patch.object(bosses, "update", side_effect=ValueError("목록 아님")):
             with self.assertRaises(ValueError):  # the boss list first: nothing else is fetched
                 sources.refresh(self.data_dir)
 
@@ -723,13 +723,13 @@ class CalendarMaxTests(unittest.TestCase):
             event("raid-hour", 1, [{"dex": 1, "species": "불꽃몬", "max": None, "form": None}]),  # not a max battle
             event("max-mondays", -2, [{"dex": 1, "species": "불꽃몬", "max": "다이맥스", "form": None}], status="ended"),
         ]}
-        found = raid_bosses.calendar_max(data, calendar, [], now)
+        found = boss_calendar.calendar_max(data, calendar, [], now)
         self.assertEqual([(b["species"], b["tier"], b["index"]) for b in found], [("물몬", "3", 1000), ("풀몬", "gmax", 1001)])
         self.assertEqual(found[0]["tier_name"], "3성 (짐작)")
         self.assertIn("3성으로 짐작", found[0]["notes"][0])
         listed = [{"status": "ok", "species": "물몬", "form": None}]  # the source already lists it
-        self.assertEqual([b["species"] for b in raid_bosses.calendar_max(data, calendar, listed, now)], ["풀몬"])
-        self.assertEqual(raid_bosses.calendar_max(data, None, [], now), [])
+        self.assertEqual([b["species"] for b in boss_calendar.calendar_max(data, calendar, listed, now)], ["풀몬"])
+        self.assertEqual(boss_calendar.calendar_max(data, None, [], now), [])
 
     def test_tier_from_the_event_page(self):
         from test_raid import reference as raid_reference
@@ -738,10 +738,10 @@ class CalendarMaxTests(unittest.TestCase):
         event = {"type": "max-mondays", "status": "upcoming", "start": "2026-11-30T06:00", "end": "2026-11-30T21:00",
                  "name": "맥스 먼데이", "type_name": "맥스 먼데이", "link": None, "page_tier": "1", "bosses": [],
                  "featured": [{"dex": 2, "species": "물몬", "max": "다이맥스", "form": None}]}
-        boss = raid_bosses.calendar_max(data, {"events": [event]}, [], now)[0]
+        boss = boss_calendar.calendar_max(data, {"events": [event]}, [], now)[0]
         self.assertEqual((boss["tier"], boss["tier_source"], boss["tier_name"]), ("1", "page", "1성"))
         self.assertIn("이벤트 페이지", boss["notes"][0])
-        chosen = raid_bosses.calendar_max(data, {"events": [event]}, [], now, chosen={"물몬|": "4"})[0]
+        chosen = boss_calendar.calendar_max(data, {"events": [event]}, [], now, chosen={"물몬|": "4"})[0]
         self.assertEqual((chosen["tier"], chosen["tier_source"]), ("4", "chosen"))  # what the user saw wins
 
     def test_tier_chosen_in_the_game_replaces_the_guess(self):
@@ -753,15 +753,15 @@ class CalendarMaxTests(unittest.TestCase):
                                 "featured": [{"dex": 2, "species": "물몬", "max": "다이맥스", "form": None}], "bosses": []}]}
         with TemporaryDirectory() as folder:
             data_dir = Path(folder)
-            self.assertEqual(raid_bosses.chosen_tiers(data_dir), {})
-            raid_bosses.choose_tier(data_dir, "물몬", None, "1")
-            chosen = raid_bosses.chosen_tiers(data_dir)
+            self.assertEqual(boss_calendar.chosen_tiers(data_dir), {})
+            boss_calendar.choose_tier(data_dir, "물몬", None, "1")
+            chosen = boss_calendar.chosen_tiers(data_dir)
             self.assertEqual(chosen, {"물몬|": "1"})
-            boss = raid_bosses.calendar_max(data, calendar, [], now, chosen=chosen)[0]
+            boss = boss_calendar.calendar_max(data, calendar, [], now, chosen=chosen)[0]
             self.assertEqual((boss["tier"], boss["tier_source"], boss["tier_name"]), ("1", "chosen", "1성 (직접 고름)"))
             self.assertIn("직접 고른", boss["notes"][0])
             with self.assertRaises(ValueError):
-                raid_bosses.choose_tier(data_dir, "물몬", None, "7")
-            raid_bosses.choose_tier(data_dir, "물몬", None, None)  # back to the guess
-            boss = raid_bosses.calendar_max(data, calendar, [], now, chosen=raid_bosses.chosen_tiers(data_dir))[0]
+                boss_calendar.choose_tier(data_dir, "물몬", None, "7")
+            boss_calendar.choose_tier(data_dir, "물몬", None, None)  # back to the guess
+            boss = boss_calendar.calendar_max(data, calendar, [], now, chosen=boss_calendar.chosen_tiers(data_dir))[0]
             self.assertEqual((boss["tier"], boss["tier_source"]), ("3", "guess"))

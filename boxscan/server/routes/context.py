@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ...gamedata import availability, reference, releases
 from ...box import profiles
-from ...battle import raid_bosses, rankings
+from ...battle import boss_calendar, rankings
 from ...box.box import BoxStore
 from ...store import JobStore
 
@@ -75,7 +75,7 @@ class Context:
 
     def raid_listing(self, data) -> dict:
         try:
-            return raid_bosses.listing_now(self.store.root, data)
+            return boss_calendar.listing_now(self.store.root, data)
         except (OSError, ValueError, KeyError) as error:
             raise HTTPException(500, f"저장된 보스 목록을 읽지 못했습니다: {error}") from None
 

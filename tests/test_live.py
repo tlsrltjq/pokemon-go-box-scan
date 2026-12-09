@@ -453,8 +453,10 @@ class LiveApiTests(Fixture):
         from fastapi.testclient import TestClient
         from boxscan.server.app import create_app
         self.recognize = fake_recognize({1: DETAIL, 2: DETAIL})
+        # Long enough (about 6 s of frames) that the capture is still running when the test stops it: with 200
+        # frames it could end on its own before the test looked, on a busy computer (2026-12-09).
         self.manager = live.Manager(self.store, tool=lambda: Path("/bin/true"), recognize=lambda: self.recognize,
-                                    command=self.command(["none"] * 200))
+                                    command=self.command(["none"] * 3000))
         self.client = TestClient(create_app(self.root / "data", live_manager=self.manager), base_url="http://localhost")
         self.addCleanup(self.client.close)
 

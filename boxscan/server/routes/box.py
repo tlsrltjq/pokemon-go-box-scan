@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from ...box import ai_export, export, review
-from ...battle import boxview, max_battle, raid, raid_bosses
+from ...battle import boss_recommend, boxview, max_battle, raid
 from ...gamedata import reference
 from ...box.box import CodeTaken, Conflict
 from .context import Context, json_body
@@ -87,7 +87,7 @@ def router(ctx: Context) -> APIRouter:
                     continue
                 try:  # cached per boss, box and options; raids follow the growth rules (mega, rejoin)
                     options = ai_export.RAID_OPTIONS if boss["kind"] == "raid" else {}
-                    battles.append((boss, raid_bosses.recommend(store.root, data, entries, boss, options)["summary"]))
+                    battles.append((boss, boss_recommend.recommend(store.root, data, entries, boss, options)["summary"]))
                 except raid.RaidError:
                     continue
         content = ai_export.markdown(entries, data, box_of().candies(), export.app_version(), battles,

@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from ...battle import max_battle, raid, raid_bosses, rankings
+from ...battle import boss_recommend, max_battle, raid, rankings
 from ...gamedata.forms import display_name
 from ...gamedata.species import TEMP_NAMES
 from .context import Context, json_body
@@ -97,7 +97,7 @@ def router(ctx: Context) -> APIRouter:
         if dodge not in raid.DODGE_MODES:
             raise HTTPException(422, "회피 방식을 다시 선택하세요.")
         try:
-            mega = raid_bosses.mega_mode(payload)
+            mega = boss_recommend.mega_mode(payload)
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
         style = text("style") or "party"
@@ -110,12 +110,12 @@ def router(ctx: Context) -> APIRouter:
         entries = box_of().list()
         tier = text("tier") or "5"
 
-        def calculate():  # in a calculation process (raid_bosses.compute), waited for off the event loop
-            found = raid_bosses.compute(raid.recommend, data, entries, species, tier,
-                                        weather=text("weather") or "", **common)
+        def calculate():  # in a calculation process (boss_recommend.compute), waited for off the event loop
+            found = boss_recommend.compute(raid.recommend, data, entries, species, tier,
+                                           weather=text("weather") or "", **common)
             if payload.get("compare_weather") is True:
-                found["weather_comparison"] = raid_bosses.compute(raid.compare_weather, data, entries, species,
-                                                                  tier, **common)
+                found["weather_comparison"] = boss_recommend.compute(raid.compare_weather, data, entries, species,
+                                                                     tier, **common)
             return found
 
         try:
@@ -179,7 +179,7 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(422, "회피 방식을 다시 선택하세요.")
         entries = box_of().list()
         try:
-            return await calculating_while(lambda: raid_bosses.compute(
+            return await calculating_while(lambda: boss_recommend.compute(
                 max_battle.recommend, data, entries, species, text("tier") or "1", form=text("form"),
                 weather=text("weather") or "", time_limit_s=number("time_limit_s"),
                 boss_charged=text("boss_charged"), orbs=payload.get("orbs") is not False, trainers=int(trainers),

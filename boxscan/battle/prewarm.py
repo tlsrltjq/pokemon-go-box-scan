@@ -5,13 +5,13 @@ saved result about 0.1 s).
 The server wakes the warmer after a change (a box edit, a refreshed boss list), waits until nothing has
 changed for `quiet` seconds (approving a scan changes the box many times in a row), then asks for the
 recommendation of every current boss with the page's default settings and the settings last used. Saved
-results come back at once (raid_bosses.recommend), so only what changed is calculated. A new change stops
+results come back at once (boss_recommend.recommend), so only what changed is calculated. A new change stops
 the round between two bosses and starts it again; the round also waits while the user's own request is
 being calculated or a live capture runs. It also wakes every `period` seconds, for changes made outside
 the server (the scan worker's auto-save, the command line) and for raid rotations that start on time.
 
 With `parallel` above 1 that many bosses are calculated at once (2026-12-09: the server calculates in
-child processes, raid_bosses.use_processes; a round over 23 bosses took about 160 s one at a time).
+child processes, boss_recommend.use_processes; a round over 23 bosses took about 160 s one at a time).
 """
 import threading
 import time

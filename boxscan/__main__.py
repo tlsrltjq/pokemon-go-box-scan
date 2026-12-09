@@ -108,7 +108,7 @@ def main() -> None:
         if adopted:
             print(f"데이터 폴더의 박스를 '{adopted['name']}' 프로필({adopted['id']})로 옮겼습니다.")
         # Recommendations are calculated in child processes so the pages stay quick meanwhile: one for the
-        # background round and up to two for the user's own requests (raid_bosses.use_processes).
+        # background round and up to two for the user's own requests (boss_recommend.use_processes).
         workers = max(1, min(3, (os.cpu_count() or 2) - 1))
         uvicorn.run(create_app(args.data_dir, host, password, open_lan=args.no_password, auto_backup=True, prewarm=True,
                                calc_processes=workers),
@@ -193,13 +193,13 @@ def main() -> None:
         return
 
     if args.command == "raids":
-        from .battle import raid_bosses
+        from .battle import boss_calendar, bosses
         if args.action == "update":
             from .gamedata import availability, events, releases
             from .battle import sources
             print("내려받습니다 (박스는 보내지 않음):")
-            for name, url in raid_bosses.SOURCES.items():
-                print(f"  현재 보스 목록 ({raid_bosses.SOURCE_NAME}) {name} ← {url}")
+            for name, url in bosses.SOURCES.items():
+                print(f"  현재 보스 목록 ({bosses.SOURCE_NAME}) {name} ← {url}")
             print(f"  이벤트 달력 ({events.SOURCE_NAME}) ← {events.SOURCE_URL}")
             print(f"  다이맥스·거다이맥스·메가 출시 목록 ({releases.CREDIT})")
             print(f"  포켓몬·폼·그림자 출시 여부 ({availability.CREDIT}) ← {availability.PAGE_URL}")
@@ -223,8 +223,8 @@ def main() -> None:
         data = reference.load(args.data_dir)
         if data is None:
             raise SystemExit("기준 데이터가 없습니다. `reference update`를 실행하세요.")
-        # The same list the pages show: the source list put right with the event calendar (raid_bosses.listing_now).
-        result = raid_bosses.listing_now(args.data_dir, data)
+        # The same list the pages show: the source list put right with the event calendar (boss_calendar.listing_now).
+        result = boss_calendar.listing_now(args.data_dir, data)
         if result["version"] is None:
             raise SystemExit("저장된 보스 목록이 없습니다. `raids update`를 실행하세요.")
         print(f"목록 {result['version']} · 받은 시각 {result['fetched_at']}")

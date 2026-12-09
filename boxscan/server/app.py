@@ -18,7 +18,7 @@ from starlette.staticfiles import StaticFiles
 
 from ..box import autosave, backup, export, profiles
 from ..scan import live
-from ..battle import raid_bosses
+from ..battle import boss_recommend
 from ..battle.prewarm import Prewarmer
 from .routes import backups, battle, bosses, box, pages, scans, sprites
 from .routes import profiles as profile_routes
@@ -115,13 +115,13 @@ def create_app(
         if auto_backup:
             threading.Thread(target=backup_loop, daemon=True).start()
         if calc_processes:
-            raid_bosses.use_processes(calc_processes)
+            boss_recommend.use_processes(calc_processes)
         if prewarm:
             warmer.start()
         yield
         warmer.stop()
         if calc_processes:
-            raid_bosses.use_processes(0)
+            boss_recommend.use_processes(0)
         stop_backups.set()
         capture.shutdown()  # finish the live scan with what it has read
 

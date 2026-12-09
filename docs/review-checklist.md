@@ -62,7 +62,7 @@
 
 ## 2. 아키텍처
 
-- [ ] **2-1. 계층이 지켜지는가 (웹 → API → 도메인 → 저장소)**
+- [x] **2-1. 계층이 지켜지는가 (웹 → API → 도메인 → 저장소)**
   - 확인 방법: `api.py`의 경로 함수에서 입력 검사·계산·저장 외의 판단(규칙)이 들어 있는 곳을 찾습니다.
   - 지금 본 것: `api.py`의 `create_app`이 함수 하나로 1,155줄이고 경로 함수가 모두 그 안의 중첩 함수입니다. `raid_recommend`, `max_recommend`처럼 입력 검사를 경로 안에서 직접 하는 곳이 있습니다. FastAPI를 쓰는 모듈은 `api.py` 하나뿐이라 웹 틀은 한 곳에 갇혀 있습니다.
   - 판단 기준: 같은 규칙을 명령줄(`__main__.py`)과 웹이 따로 구현하고 있지는 않은지, 경로를 기능별 `APIRouter`로 나눌 값어치가 있는지.
@@ -107,7 +107,7 @@
 
 ## 3. 모듈 경계
 
-- [ ] **3-1. 의존 방향이 한쪽으로 흐르는가 (순환 없음)**
+- [x] **3-1. 의존 방향이 한쪽으로 흐르는가 (순환 없음)**
   - 확인 방법: 아래 명령으로 모듈 사이 `import`를 그려 봅니다(같은 패키지 안 `from . import`만 셈).
     ```
     uv run --locked python -c "import ast,pathlib;[print(p.stem, sorted({(n.module or '').split('.')[0] or a.name for n in ast.walk(ast.parse(p.read_text(encoding='utf-8'))) if isinstance(n,ast.ImportFrom) and n.level==1 for a in n.names})) for p in sorted(pathlib.Path('boxscan').glob('*.py'))]"
@@ -121,11 +121,23 @@
   - 확인 방법: `reference.py`(748줄)가 게임 데이터 읽기 외의 일까지 하고 있지 않은지, 바뀔 때 몇 곳이 깨지는지 봅니다.
   - 결과:
 
-- [ ] **3-3. 한 모듈이 한 가지 일을 하는가**
+- [x] **3-3. 한 모듈이 한 가지 일을 하는가**
   - 확인 방법: 300줄 넘는 모듈마다 "이 모듈은 ___를 한다"를 한 문장으로 써 봅니다.
   - 지금 본 것: `api.py` 1,296줄, `raid.py` 1,053줄, `raid_bosses.py` 874줄(보스 목록 매핑 + 달력 대조 + 추천 캐시 + 계산 프로세스), `fields.py` 760줄, `reference.py` 748줄, `box.py` 662줄.
   - 판단 기준: `raid_bosses.py`처럼 한 문장에 "그리고"가 두 번 넘게 들어가면 나눌 후보.
-  - 결과:
+  - 다시 본 것 (2026-12-09, 패키지 나누기 뒤): 300줄 넘는 모듈 12개를 한 문장씩 써 봤습니다.
+    | 모듈 | 줄 | 한 문장 | 판단 |
+    |---|---|---|---|
+    | `battle/raid_bosses.py` | 898 | 지금 보스 목록을 내려받아 저장**하고**, 게임 데이터에 맞추**고**, 이벤트 달력과 대조**하고**, 보스별 추천을 캐시하며 계산 프로세스를 돌린다 | **고칠 것** |
+    | `battle/raid.py` | 1,053 | 레이드 한 판을 시뮬레이션해 파티를 추천한다. 그런데 전투 공통 부품(`Move`·`find_move`·`types_of`·`damage`·`dodge_settings`·`rank`·`TYPE_NAMES`)도 여기 있어 `max_battle`·`rankings`·`boxview`가 레이드 모듈에 기댑니다 | 나중에 |
+    | `scan/fields.py` | 760 | OCR 줄에서 칸 값을 뽑**고** 프레임을 개체별로 묶는다 | 나중에 |
+    | `box/accuracy.py` | 332 | 판독이 저장값과 얼마나 맞는지 잰다. 자동 저장 문턱(`gate`)도 여기 있음 | 괜찮음 |
+    | `gamedata/reference.py` 757, `box/box.py` 662, `battle/max_battle.py` 565, `scan/analysis.py` 511, `battle/rankings.py` 431, `gamedata/events.py` 380, `server/routes/scans.py` 350, `scan/live.py` 313 | | 한 가지 일(기준 데이터, 박스 저장소, 맥스배틀 계산, 판독 파이프라인, 순위, 이벤트 달력, 스캔 경로, 실시간 캡처) | 괜찮음 |
+  - 고친 것 (2026-12-09, 같은 날 사용자 요청): (가)를 고쳤습니다. `raid_bosses.py`가 `bosses.py`(328줄)·`boss_calendar.py`(345줄)·`boss_recommend.py`(250줄)로 나뉘었고, 기대는 방향은 `boss_calendar` → `bosses` ← `boss_recommend` 한쪽입니다. 다른 모듈이 쓰던 `_known_form`·`_order`는 `known_form`·`order_key`로 공개했습니다. 추천 저장 파일의 키는 그대로라 저장된 추천을 다시 계산하지 않습니다. 실제 데이터에서 읽기 경로 37개 응답이 나누기 전 서버와 같았습니다. 같이 고친 것: 실시간 캡처 API 테스트가 바쁜 컴퓨터에서 가끔 실패하던 것(가짜 캡처가 테스트가 보기 전에 끝남)을 가짜 캡처를 길게 해 고쳤습니다.
+  - 결과 (2026-12-09): **고칠 것** 하나, 나중에 둘.
+    - (가) `raid_bosses.py`를 셋으로: `bosses.py`(목록 내려받기·저장·게임 데이터에 맞추기·고른 등급, 약 350줄), `boss_calendar.py`(이벤트 달력으로 지금 보스 맞추기·달력 맥스배틀·대조, 약 250줄), `recommend.py`(보스별 추천 캐시·계산 프로세스·요약, 약 250줄). 바깥에서 가장 많이 쓰는 것은 `recommend`(27곳)·`use_processes`·`calendar_max`·`cached`입니다.
+    - (나) 나중에: `raid.py`의 전투 공통 부품을 `battle/common.py`로. `max_battle`이 레이드 모듈에서 기본 부품을 가져오는 모양이 풀립니다.
+    - (다) 나중에: `fields.py`의 프레임 묶기(`group_frames`·`vote`·`_summarize` 등)를 따로. 한 문장에 "그리고"가 하나라 급하지 않습니다.
 
 - [ ] **3-4. 웹 화면 JS의 경계**
   - 확인 방법: `common.js`에 화면 공용 기능만 있는지, 화면별 JS(`scan.js` 1,230줄, `box.js` 880줄, `raids.js` 545줄)가 서로의 함수를 기대지 않는지 봅니다. 레이드·맥스배틀 화면이 `raids.js`를 함께 쓰는 방식도 봅니다.

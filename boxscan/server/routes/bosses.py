@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ...gamedata import events, reference
 from ...box import profiles
-from ...battle import raid, raid_bosses, sources
+from ...battle import boss_calendar, boss_recommend, raid, sources
 from .context import Context, json_body
 
 
@@ -75,7 +75,7 @@ def router(ctx: Context) -> APIRouter:
         if boss is None:
             raise HTTPException(404, "달력에서 가져온 맥스배틀 보스 중에 그 포켓몬이 없습니다.")
         try:
-            raid_bosses.choose_tier(store.root, boss["species"], boss["form"], payload.get("tier"))
+            boss_calendar.choose_tier(store.root, boss["species"], boss["form"], payload.get("tier"))
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         return with_calendar_check(raid_listing(data), data)
@@ -94,7 +94,7 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(404, "목록에서 그 보스를 찾지 못했습니다.")
         entries = box_of().list()
         try:
-            result = await calculating_while(lambda: raid_bosses.recommend(store.root, data, entries, boss, payload))
+            result = await calculating_while(lambda: boss_recommend.recommend(store.root, data, entries, boss, payload))
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
         recent_options[(profile_id(), kind)] = result["options"]  # as the cache key has them
@@ -116,7 +116,7 @@ def router(ctx: Context) -> APIRouter:
             prints = {}
             for boss in listing["raids"] + listing["max_battles"]:
                 if payload.get("kind") in (None, boss["kind"]):
-                    result = raid_bosses.cached(store.root, data, entries, boss, payload, prints)
+                    result = boss_recommend.cached(store.root, data, entries, boss, payload, prints)
                     if result is not None:
                         found.append({"kind": boss["kind"], "index": boss["index"], **result})
             return found
@@ -141,10 +141,10 @@ def warm_jobs(ctx: Context):
     for pid in [p["id"] for p in profiles.listing(store.root)] or [profiles.DEFAULT]:
         entries = box_of(pid).list()
         for kind, bosses in (("raid", listing["raids"]), ("max", listing["max_battles"])):
-            settings = [raid_bosses.DEFAULT_OPTIONS[kind]]
+            settings = [boss_recommend.DEFAULT_OPTIONS[kind]]
             if (recent := recent_options.get((pid, kind))) and recent not in settings:
                 settings.append(recent)
             for options in settings:
                 for boss in bosses:
                     if boss["status"] == "ok":
-                        yield functools.partial(raid_bosses.recommend, store.root, data, entries, boss, options)
+                        yield functools.partial(boss_recommend.recommend, store.root, data, entries, boss, options)

@@ -13,7 +13,7 @@
 | 포켓몬·폼·그림자 출시 목록 | PvPoke 게임 데이터 | 보스 목록과 함께(같은 버튼·명령) | `data/availability/<UTC 시각>-PvPoke/` | 아니요 |
 | 포켓몬 이미지 | Pokémon Showdown 픽셀 스프라이트 | `내 박스`·`레이드 추천`·`이벤트`의 `포켓몬 이미지 받기` | `data/sprites/` | 아니요(개인 사용만) |
 
-인터넷 접속은 위 여섯 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/gamedata/reference.py`, `boxscan/battle/raid_bosses.py`, `boxscan/gamedata/events.py`, `boxscan/gamedata/releases.py`(PvPoke를 받는 `boxscan/gamedata/availability.py`도 이것을 씀), `boxscan/gamedata/sprites.py`의 `urlopen` 호출 다섯 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
+인터넷 접속은 위 여섯 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/gamedata/reference.py`, `boxscan/battle/bosses.py`, `boxscan/gamedata/events.py`, `boxscan/gamedata/releases.py`(PvPoke를 받는 `boxscan/gamedata/availability.py`도 이것을 씀), `boxscan/gamedata/sprites.py`의 `urlopen` 호출 다섯 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
 
 외부로 보내는 것은 받을 파일의 주소뿐입니다. 박스 값, 영상, 판독 결과, 별명은 보내지 않습니다. 포켓몬 이미지를 받을 때는 어떤 포켓몬 이미지를 요청했는지가 출처 사이트에 보입니다.
 
