@@ -25,6 +25,32 @@ const TABS = KIND === "max" ? [["max", "맥스배틀", b => b.kind === "max"]] :
   ["shadow", "그림자", b => b.kind === "raid" && b.shadow],
 ];
 
+// Which way the card's party fights, always shown (2026-12-09: the user could not find whether to dodge
+// 메가팬텀's attacks; only "다 맞으면서 하기" had a line). Fast attacks are always taken.
+function dodgeNote(s, boss) {
+  const cmp = s.dodge_comparison;
+  if (!cmp) return null;
+  const attack = boss.kind === "raid" ? "스페셜어택" : "노림 공격";
+  const other = cmp.other;
+  const tank = cmp.chosen === "tank";
+  const mine = { damage: s.damage, clear_s: s.clear_s };
+  const [dodged, taken] = tank ? [other, mine] : [mine, other];
+  let gap;
+  if (dodged.clear_s && taken.clear_s) {
+    const seconds = taken.clear_s.avg - dodged.clear_s.avg;
+    gap = Math.abs(seconds) < 1 ? "처치 시간은 거의 같습니다"
+      : `다 맞으면 평균 ${Math.abs(seconds).toFixed(1)}초 ${seconds > 0 ? "느립니다" : "빠릅니다"}`;
+  } else {
+    const share = ((taken.damage?.avg ?? 0) - (dodged.damage?.avg ?? 0)) / s.boss_hp * 100;
+    gap = Math.abs(share) < 2 ? `피해는 거의 같습니다 (피하면 ${Math.round(dodged.damage?.avg ?? 0).toLocaleString()}, ` +
+      `다 맞으면 ${Math.round(taken.damage?.avg ?? 0).toLocaleString()})`
+      : `다 맞으면 보스 HP의 ${Math.abs(share).toFixed(0)}%만큼 ${share > 0 ? "더" : "덜"} 깎습니다`;
+  }
+  return tank
+    ? element("p", { class: "mega-note" }, `다 맞으면서 하기 추천: ${attack}을 피하면 시간 안에 덜 깎습니다 · ${gap}.`)
+    : element("p", { class: "muted" }, `회피: ${attack}만 피하는 기준${boss.kind === "raid" ? " (노말어택은 맞음)" : ""} · ${gap}.`);
+}
+
 function range(summary, unit = "") {
   const f = value => Math.round(Number(value)).toLocaleString();
   return summary.min === summary.max ? `${f(summary.avg)}${unit}` : `${f(summary.avg)}${unit} (${f(summary.min)}–${f(summary.max)})`;
@@ -321,10 +347,7 @@ function detailLines(boss, result) {
       element("span", { class: "muted" }, ` · Lv ${m.level} · ${m.fast} / ${m.charged ?? "스페셜어택 안 씀"}` +
         (m.mega ? ` · ${m.mega}${m.mega_evolved ? "" : " (아직 메가진화 안 함)"}` : "") + (m.max_move ? ` · ${m.max_move} · ${m.plan}` : "") +
         (m.damage.max > 0 ? ` · 피해 ${Math.round(m.damage.avg).toLocaleString()}` : " · 나오기 전에 끝남"))))),
-    s.dodge_comparison && s.dodge_comparison.chosen === "tank"
-      ? element("p", { class: "mega-note" }, boss.kind === "raid"
-        ? "다 맞으면서 하기 추천: 스페셜어택을 피하면 시간 안에 덜 깎습니다."
-        : "다 맞으면서 하기 추천: 노림 공격을 피하면 시간 안에 덜 깎습니다.") : null,
+    dodgeNote(s, boss),
   ];
   if (s.mega_comparison?.options || s.loop_comparison) {
     const parties = partyBlocks(s);

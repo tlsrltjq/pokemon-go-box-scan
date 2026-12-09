@@ -721,6 +721,25 @@ def _run(path: Path, reference: Reference, entries: list[dict], boss: dict, kind
     return _calculate(path, reference, entries, boss, kind, options)
 
 
+def compute(function, *args, **kwargs):
+    """Run one calculation of the 다른 보스 계산 forms (raid.recommend, raid.compare_weather,
+    max_battle.recommend) in a calculation process when the server has them, else here. Before 2026-12-09
+    these ran in the server's own process, and every other page waited for them (1.5-15 s). The function's
+    own errors (raid.RaidError) come back as they are."""
+    pool = _pool
+    if pool is not None:
+        try:
+            future = pool.submit(function, *args, **kwargs)
+        except RuntimeError as error:  # the pool is shutting down
+            print(f"추천을 따로 계산하지 못해 서버에서 계산합니다: {error}", flush=True)
+        else:
+            try:
+                return future.result()
+            except BrokenProcessPool as error:  # a child died
+                print(f"추천을 따로 계산하지 못해 서버에서 계산합니다: {error}", flush=True)
+    return function(*args, **kwargs)
+
+
 def _cache_path(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, options: dict,
                 prints: dict | None = None) -> Path:
     kind = boss["kind"]

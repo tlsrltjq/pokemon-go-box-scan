@@ -431,6 +431,20 @@ class RecommendCacheTests(unittest.TestCase):
         saved = raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"})
         self.assertEqual(saved["summary"], child["summary"])  # written by the child, read here
 
+    def test_chosen_boss_is_calculated_in_a_child_process_too(self):
+        # 다른 보스 계산 (2026-12-09): the same report as in this process, and its errors come back as they were.
+        boss = self.boss("lvl5")
+        entries = self.box.list()
+        here = raid.recommend(self.data, entries, boss["species"], boss["tier"])
+        raid_bosses.use_processes(1)
+        try:
+            child = raid_bosses.compute(raid.recommend, self.data, entries, boss["species"], boss["tier"])
+            with self.assertRaises(raid.RaidError):
+                raid_bosses.compute(raid.recommend, self.data, entries, "없는몬", "5")
+        finally:
+            raid_bosses.use_processes(0)
+        self.assertEqual(json.dumps(child, sort_keys=True, default=str), json.dumps(here, sort_keys=True, default=str))
+
     def test_unrelated_edits_keep_saved_results(self):
         boss = self.boss("lvl5")
         entries = self.box.list()

@@ -322,6 +322,16 @@ def create_app(
             }
         return options
 
+    async def calculating_while(work):
+        """Runs a recommendation off the event loop; the background round (prewarm) waits meanwhile."""
+        with calculating_lock:
+            calculating[0] += 1
+        try:
+            return await run_in_threadpool(work)
+        finally:
+            with calculating_lock:
+                calculating[0] -= 1
+
     @app.post("/api/raid/recommend")
     async def raid_recommend(request: Request):
         payload = await _json_body(request)
@@ -360,18 +370,22 @@ def create_app(
         if style not in raid.PARTY_STYLES:
             raise HTTPException(422, "파티 방식을 다시 선택하세요.")
         extra = {"trainers": trainers, "shadow": shadow, "dodge": dodge, "mega": mega, "style": style}
-        try:
-            result = raid.recommend(
-                data, box_of().list(), species, text("tier") or "5", form=text("form"), temp=text("temp"),
-                weather=text("weather") or "", time_limit_s=number("time_limit_s"),
-                rejoin_delay_s=number("rejoin_delay_s"), boss_fast=text("boss_fast"),
-                boss_charged=text("boss_charged"), **extra)
+        common = dict(form=text("form"), temp=text("temp"), time_limit_s=number("time_limit_s"),
+                      rejoin_delay_s=number("rejoin_delay_s"), boss_fast=text("boss_fast"),
+                      boss_charged=text("boss_charged"), **extra)
+        entries = box_of().list()
+        tier = text("tier") or "5"
+
+        def calculate():  # in a calculation process (raid_bosses.compute), waited for off the event loop
+            found = raid_bosses.compute(raid.recommend, data, entries, species, tier,
+                                        weather=text("weather") or "", **common)
             if payload.get("compare_weather") is True:
-                result["weather_comparison"] = raid.compare_weather(
-                    data, box_of().list(), species, text("tier") or "5", form=text("form"), temp=text("temp"),
-                    time_limit_s=number("time_limit_s"), rejoin_delay_s=number("rejoin_delay_s"),
-                    boss_fast=text("boss_fast"), boss_charged=text("boss_charged"),
-                    **extra)
+                found["weather_comparison"] = raid_bosses.compute(raid.compare_weather, data, entries, species,
+                                                                  tier, **common)
+            return found
+
+        try:
+            result = await calculating_while(calculate)
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
         result["boss"]["temp_name"] = TEMP_NAMES.get(result["boss"]["temp"])
@@ -521,15 +535,11 @@ def create_app(
         boss = next((b for b in bosses or [] if b["index"] == payload.get("index")), None)
         if boss is None:
             raise HTTPException(404, "목록에서 그 보스를 찾지 못했습니다.")
-        with calculating_lock:
-            calculating[0] += 1
+        entries = box_of().list()
         try:
-            result = await run_in_threadpool(raid_bosses.recommend, store.root, data, box_of().list(), boss, payload)
+            result = await calculating_while(lambda: raid_bosses.recommend(store.root, data, entries, boss, payload))
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
-        finally:
-            with calculating_lock:
-                calculating[0] -= 1
         recent_options[(profile_id(), kind)] = result["options"]  # as the cache key has them
         return {"kind": kind, "index": boss["index"], **result}
 
@@ -626,12 +636,13 @@ def create_app(
         dodge = payload.get("dodge") or "auto"
         if dodge not in raid.DODGE_MODES:
             raise HTTPException(422, "회피 방식을 다시 선택하세요.")
+        entries = box_of().list()
         try:
-            return max_battle.recommend(
-                data, box_of().list(), species, text("tier") or "1", form=text("form"),
+            return await calculating_while(lambda: raid_bosses.compute(
+                max_battle.recommend, data, entries, species, text("tier") or "1", form=text("form"),
                 weather=text("weather") or "", time_limit_s=number("time_limit_s"),
                 boss_charged=text("boss_charged"), orbs=payload.get("orbs") is not False, trainers=int(trainers),
-                dodge=dodge)
+                dodge=dodge))
         except raid.RaidError as error:
             raise HTTPException(422, str(error)) from None
 
