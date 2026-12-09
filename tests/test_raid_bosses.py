@@ -556,6 +556,35 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertNotIn("현재 레이드·맥스배틀 추천", self.client.get("/api/exports/box-ai.md?raids=false").text)
         self.assertEqual(self.calls[5:], [])  # the export never downloads
 
+    def test_command_line_lists_the_same_bosses_as_the_pages(self):
+        # 2026-12-09: `raids show` listed the source list only, the pages put it right with the calendar.
+        import contextlib, io
+        from boxscan import reference as reference_module
+        from boxscan.__main__ import main
+        self.client.post("/api/raids/current/refresh")
+        page = self.client.get("/api/raids/current").json()
+        here = raid_bosses.listing_now(self.data_dir, reference_module.load(self.data_dir))
+        for kind in ("raids", "max_battles"):
+            self.assertEqual([b["label"] for b in here[kind]], [b["label"] for b in page[kind]])
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), unittest.mock.patch(
+                "sys.argv", ["boxscan", "--data-dir", str(self.data_dir), "raids", "show"]):
+            main()
+        self.assertIn(f"레이드 {len(page['raids'])}개", printed.getvalue())
+        self.assertIn(f"맥스배틀 {len(page['max_battles'])}개", printed.getvalue())
+
+    def test_sources_refresh_keeps_going_after_a_later_source_fails(self):
+        from boxscan import sources
+        def broken(data_dir, fetch=None):
+            raise OSError("연결 끊김")
+        with unittest.mock.patch.object(raid_bosses, "update", return_value={"errors": {}}),                 unittest.mock.patch.object(sources, "LATER", (("events", broken), ("releases", lambda d, fetch=None: {"counts": {}}))):
+            found = sources.refresh(self.data_dir)
+        self.assertEqual((found["events"], found["errors"]), (None, {"events": "연결 끊김"}))
+        self.assertEqual(found["releases"], {"counts": {}})
+        with unittest.mock.patch.object(raid_bosses, "update", side_effect=ValueError("목록 아님")):
+            with self.assertRaises(ValueError):  # the boss list first: nothing else is fetched
+                sources.refresh(self.data_dir)
+
     def test_list_refresh_and_recommend(self):
         empty = self.client.get("/api/raids/current").json()
         self.assertIsNone(empty["version"])

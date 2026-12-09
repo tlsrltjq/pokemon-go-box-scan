@@ -78,6 +78,35 @@ def raw_values(individual: dict) -> dict:
     }
 
 
+def match_target(individual: dict, box, values: dict | None = None, entries: list[dict] | None = None) -> dict | None:
+    """Spec 6.3: which box entry a candidate updates, the same for the review card's suggestion and the
+    automatic save (before 2026-12-09 these were two copies, api._code_match and plan(), and the card used the
+    species as read where the save used the normalized one). The management code from the nickname is
+    counted within the species. The species and IV are the normalized values when given, else as read.
+    Without a code, the species' only entry is picked when its IV is the same.
+
+    Returns None (nothing to suggest) or {"status", "code", "species", "entry"}, status being match,
+    deleted, not_found (with "free": the number was never used in the species), species_unknown or sole.
+    entries (the box's list) saves a query per candidate when the caller has it."""
+    code = (individual.get("code") or {}).get("value")
+    species = (values or {}).get("species") or (individual.get("species") or {}).get("value")
+    iv = (values or {}).get("iv") or raw_values(individual)["iv"]
+    if code:
+        if not species:
+            return {"status": "species_unknown", "code": code, "species": None, "entry": None}
+        entry = box.by_code(species, code)
+        if entry is None:
+            return {"status": "not_found", "code": code, "species": species, "entry": None,
+                    "free": box.number_free(species, code)}
+        return {"status": "deleted" if entry["deleted"] else "match", "code": code, "species": species, "entry": entry}
+    if not species or not iv:
+        return None
+    kind = [e for e in entries if e.get("species") == species] if entries is not None else box.list(species)
+    if len(kind) != 1 or kind[0].get("iv") != iv:
+        return None
+    return {"status": "sole", "code": kind[0].get("code"), "species": species, "entry": kind[0]}
+
+
 def plan(scan_id: str, individuals: list[dict], box, data) -> tuple[list[dict], dict[int, dict]]:
     """For every candidate: saved already, ready to save (new or which entry to update), or held
     for a check with the reasons. Also returns the normalized values to save, by candidate index."""
@@ -97,37 +126,30 @@ def plan(scan_id: str, individuals: list[dict], box, data) -> tuple[list[dict], 
             values = review.normalize(raw_values(individual), data)
         except ValueError as error:
             reasons.append(str(error))
-        code = (individual.get("code") or {}).get("value")
-        species = (values or {}).get("species") or (individual.get("species") or {}).get("value")
-        if code and species:
-            found = box.by_code(species, code)
-            if found is None and box.number_free(species, code):
-                # A box started over: saved as new, keeping the number in the nickname. The same
-                # species and IV already saved under another number still needs a look.
-                if entries is None:
-                    entries = box.list()
-                same = [e for e in entries if e.get("species") == species and values and e.get("iv") == values.get("iv")]
-                if same:
-                    codes = ", ".join(e.get("code") or "-" for e in same)
-                    reasons.append(f"별명 번호 {code}는 박스에 없지만 같은 종·IV 개체가 있음({codes}번): 갱신인지 확인")
-            elif found is None:
-                reasons.append(f"별명의 관리 번호 {code}는 박스에서 이미 쓴 적 있는 {species} 번호")
-            elif found["deleted"]:
-                reasons.append(f"별명의 관리 번호 {code}의 {species}는 박스에서 제거됨")
-            else:
-                target = found
-                if values:
-                    reasons += review.warnings(found, values)
-        elif values and values.get("species") and values.get("iv"):
-            if entries is None:
-                entries = box.list()
-            kind = [e for e in entries if e.get("species") == values["species"]]
-            same = [e for e in kind if e.get("iv") == values["iv"]]
-            if len(kind) == 1 and same:
-                # The species' only entry, usually without a number (spec 6.3): update it.
-                target = same[0]
+        if entries is None:
+            entries = box.list()
+        match = match_target(individual, box, values, entries)
+        status = match["status"] if match else None
+        code, species = (match["code"], match["species"]) if match else (None, None)
+        if status == "not_found" and match["free"]:
+            # A box started over: saved as new, keeping the number in the nickname. The same
+            # species and IV already saved under another number still needs a look.
+            same = [e for e in entries if e.get("species") == species and values and e.get("iv") == values.get("iv")]
+            if same:
+                codes = ", ".join(e.get("code") or "-" for e in same)
+                reasons.append(f"별명 번호 {code}는 박스에 없지만 같은 종·IV 개체가 있음({codes}번): 갱신인지 확인")
+        elif status == "not_found":
+            reasons.append(f"별명의 관리 번호 {code}는 박스에서 이미 쓴 적 있는 {species} 번호")
+        elif status == "deleted":
+            reasons.append(f"별명의 관리 번호 {code}의 {species}는 박스에서 제거됨")
+        elif status in ("match", "sole"):
+            # sole: the species' only entry, usually without a number (spec 6.3): update it.
+            target = match["entry"]
+            if values:
                 reasons += review.warnings(target, values)
-            elif same:
+        elif not (individual.get("code") or {}).get("value") and values and values.get("species") and values.get("iv"):
+            same = [e for e in entries if e.get("species") == values["species"] and e.get("iv") == values["iv"]]
+            if same:
                 codes = ", ".join(e.get("code") or "-" for e in same)
                 reasons.append(f"박스에 같은 종·IV 개체가 있음({codes}번): 갱신인지 새 개체인지 확인")
         if target is None and values and data is not None:

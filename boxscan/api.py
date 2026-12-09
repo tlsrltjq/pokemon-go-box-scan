@@ -18,7 +18,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from . import ai_export, autosave, availability, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, releases, sprites, max_battle, raid, raid_bosses, reference, review
+from . import ai_export, autosave, availability, backup, boxlist, cleanup, events, evolution, export, live, profiles, rankings, releases, sources, sprites, max_battle, raid, raid_bosses, reference, review
 from .forms import display_name
 from . import species as species_names
 from .species import TEMP_NAMES
@@ -393,27 +393,9 @@ def create_app(
 
     def raid_listing(data) -> dict:
         try:
-            listing = raid_bosses.current(store.root)
+            return raid_bosses.listing_now(store.root, data)
         except (OSError, ValueError, KeyError) as error:
             raise HTTPException(500, f"저장된 보스 목록을 읽지 못했습니다: {error}") from None
-        if listing is None:
-            return {"version": None, "raids": [], "max_battles": [], "failed": 0, "errors": {}}
-        result = raid_bosses.mapped(data, listing)
-        try:
-            saved = events.current(store.root)
-        except (OSError, ValueError, KeyError):
-            saved = None
-        # The raids on now in this computer's local time: the source list lags a rotation in Korea, so
-        # the saved event calendar drops bosses that ended and adds the new ones. Never downloads.
-        raid_bosses.with_calendar(result, saved, data)
-        # Max battles the source does not list (its list can be empty) come from the event calendar.
-        try:
-            calendar = events.view(saved, data) if saved is not None else None
-        except (OSError, ValueError, KeyError):
-            calendar = None
-        result["max_battles"] += raid_bosses.calendar_max(data, calendar, result["max_battles"],
-                                                          chosen=raid_bosses.chosen_tiers(store.root))
-        return result
 
     def with_calendar_check(listing: dict, data) -> dict:
         """The list with its comparison against the saved calendar (made in raid_listing); never downloads."""
@@ -430,24 +412,17 @@ def create_app(
         # The only request in this page that goes to the internet, and only when the user asks.
         data = load_reference()
         try:
-            raid_bosses.update(store.root, fetch=raid_fetch)
+            refreshed = sources.refresh(store.root, fetch=raid_fetch)
         except (OSError, ValueError) as error:
             raise HTTPException(502, f"보스 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}") from None
-        try:  # the event calendar is refreshed with the list; a failure keeps the previous calendar
-            events.update(store.root, fetch=raid_fetch)
-            events_error = None
-        except (OSError, ValueError) as error:
-            events_error = f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {error}"
-        try:  # the released Dynamax, Gigantamax and Mega forms (rankings); a failure keeps the previous list
-            releases.update(store.root, fetch=raid_fetch)
-            releases_error = None
-        except (OSError, ValueError) as error:
-            releases_error = f"다이맥스·메가 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}"
-        try:  # the released species, forms and Shadow forms (rankings); a failure keeps the previous list
-            availability.update(store.root, fetch=raid_fetch)
-        except (OSError, ValueError) as error:
-            releases_error = ((releases_error + " ") if releases_error else "") + \
-                f"포켓몬·폼 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}"
+        errors = refreshed["errors"]
+        events_error = (f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {errors['events']}"
+                        if "events" in errors else None)
+        releases_error = " ".join(text for text in (
+            f"다이맥스·메가 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['releases']}"
+            if "releases" in errors else None,
+            f"포켓몬·폼 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['availability']}"
+            if "availability" in errors else None) if text) or None
         listing = raid_listing(data)  # after the calendar, whose Max Battles join the list
         listing["events_error"] = events_error
         listing["releases_error"] = releases_error
@@ -809,27 +784,28 @@ def create_app(
             data = reference.load(store.root)
         except (OSError, ValueError, KeyError):
             data = None
-        entries = None
-        for index, individual in enumerate(job["analysis"]["individuals"]):
-            individual["approval"] = box.approval(str(scan_id), index)
-            individual["code_match"] = _code_match(individual, box)
-            individual["evolution"] = None
-            if individual["approval"] is None and (individual["code_match"] or {}).get("status") not in ("match", "sole"):
-                # Saved before as the pre-evolution (the nickname still says 미뇽01 on a 신뇽).
-                entries = box.list() if entries is None else entries
-                individual["evolution"] = evolution.find(individual, autosave.raw_values(individual)["iv"],
-                                                         box, data, entries)
+        entries = box.list() if job["analysis"]["individuals"] else []
         job["auto_save"] = None
+        normalized = {}
         if job["analysis"]["status"] == "done" and job["analysis"]["individuals"]:
             # Which candidates the automatic-save rules would save, and why the others need a look.
             result = json.loads((store.root / str(scan_id) / RESULT).read_text(encoding="utf-8"))
-            items, _ = autosave.plan(str(scan_id), result["individuals"], box, data)
+            items, normalized = autosave.plan(str(scan_id), result["individuals"], box, data)
             for item, individual in zip(items, job["analysis"]["individuals"]):
                 individual["auto"] = None if item["status"] == "saved" else {
                     k: item.get(k) for k in ("status", "reasons", "action", "target")}
             job["auto_save"] = {"enabled": autosave.enabled(profile_root(owner)),
                                 "rule": autosave.RULE_VERSION,
                                 "reference": data is not None}
+        for index, individual in enumerate(job["analysis"]["individuals"]):
+            individual["approval"] = box.approval(str(scan_id), index)
+            # The same rule as the automatic save, with the same normalized species and IV (autosave.match_target).
+            individual["code_match"] = _code_match(autosave.match_target(individual, box, normalized.get(index), entries))
+            individual["evolution"] = None
+            if individual["approval"] is None and (individual["code_match"] or {}).get("status") not in ("match", "sole"):
+                # Saved before as the pre-evolution (the nickname still says 미뇽01 on a 신뇽).
+                individual["evolution"] = evolution.find(individual, autosave.raw_values(individual)["iv"],
+                                                         box, data, entries)
         return job
 
     @app.get("/api/scans/{scan_id}/box-list")
@@ -900,25 +876,17 @@ def create_app(
         except Conflict as error:
             raise HTTPException(409, str(error)) from None
 
-    def _code_match(individual: dict, box: BoxStore) -> dict | None:
-        """Spec 6.3: the management code from the nickname, counted within the species read on screen,
-        suggests the entry to update. A removed entry is shown, not selected. Without a number, the
-        box's only entry of the species is selected when the IV is the same (spec 6.3, 2026-12-01)."""
-        code = (individual.get("code") or {}).get("value")
-        species = (individual.get("species") or {}).get("value")
-        if not code:
-            entry = box.sole(species)
-            iv = autosave.raw_values(individual)["iv"]
-            if entry is None or not iv or entry.get("iv") != iv:
-                return None
-            return {"code": entry.get("code"), "status": "sole", "pokemon_id": entry["id"],
-                    "species": entry.get("species"), "cp": entry.get("cp"), "revision": entry["revision"]}
-        if not species:
-            return {"code": code, "status": "species_unknown"}
-        entry = box.by_code(species, code)
-        if entry is None:
-            return {"code": code, "status": "not_found", "species": species, "free": box.number_free(species, code)}
-        return {"code": code, "status": "deleted" if entry["deleted"] else "match", "pokemon_id": entry["id"],
+    def _code_match(match: dict | None) -> dict | None:
+        """The review card's suggestion of the entry to update (spec 6.3), from autosave.match_target. A removed
+        entry is shown, not selected."""
+        if match is None:
+            return None
+        if match["status"] == "species_unknown":
+            return {"code": match["code"], "status": "species_unknown"}
+        if match["status"] == "not_found":
+            return {"code": match["code"], "status": "not_found", "species": match["species"], "free": match["free"]}
+        entry = match["entry"]
+        return {"code": match["code"], "status": match["status"], "pokemon_id": entry["id"],
                 "species": entry.get("species"), "cp": entry.get("cp"), "revision": entry["revision"]}
 
     @app.post("/api/scans/{scan_id}/individuals/{index}/approve")

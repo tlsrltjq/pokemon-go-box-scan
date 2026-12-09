@@ -321,6 +321,8 @@ uv run --locked python -m boxscan backup create --profile aphids # 프로필이 
 ```sh
 uv run --locked python -m boxscan raids update   # 내려받고 매핑 결과 출력
 uv run --locked python -m boxscan raids show     # 내려받지 않고 저장된 목록의 매핑 결과만 출력
+# 2026-12-09부터 두 명령 모두 화면과 같은 목록(이벤트 달력으로 맞춘 레이드, 달력의 맥스배틀, 고른 등급)을 보여 줍니다(raid_bosses.listing_now).
+# 전에는 출처 목록만 보여 같은 날 화면의 레이드 22개·맥스배틀 1개와 달리 레이드 14개·맥스배틀 0개였습니다.
 ```
 
 | 항목 | 방식 |

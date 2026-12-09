@@ -185,44 +185,37 @@ def main() -> None:
     if args.command == "raids":
         from . import raid_bosses
         if args.action == "update":
-            print(f"현재 보스 목록을 내려받습니다 ({raid_bosses.SOURCE_NAME}):")
+            from . import availability, events, releases, sources
+            print("내려받습니다 (박스는 보내지 않음):")
             for name, url in raid_bosses.SOURCES.items():
-                print(f"  {name} ← {url}")
+                print(f"  현재 보스 목록 ({raid_bosses.SOURCE_NAME}) {name} ← {url}")
+            print(f"  이벤트 달력 ({events.SOURCE_NAME}) ← {events.SOURCE_URL}")
+            print(f"  다이맥스·거다이맥스·메가 출시 목록 ({releases.CREDIT})")
+            print(f"  포켓몬·폼·그림자 출시 여부 ({availability.CREDIT}) ← {availability.PAGE_URL}")
             try:
-                manifest = raid_bosses.update(args.data_dir)
+                found = sources.refresh(args.data_dir)
             except (OSError, ValueError) as error:
                 raise SystemExit(f"갱신하지 못했습니다. 기존 목록을 유지합니다: {error}")
-            for name, error in manifest["errors"].items():
-                print(f"  {name}: 받지 못함 ({error})")
-            from . import events
-            print(f"이벤트 달력을 내려받습니다 ({events.SOURCE_NAME}): {events.SOURCE_URL}")
-            try:
-                calendar = events.update(args.data_dir)
-                print(f"  이벤트 {calendar['count']}개 · 이벤트 페이지에서 읽은 1·3성 보스 {calendar['page_raids']}개 이벤트"
-                      f" · 맥스배틀 등급 {calendar['page_tiers']}개")
-            except (OSError, ValueError) as error:
-                print(f"  갱신하지 못했습니다. 기존 달력을 유지합니다: {error}")
-            from . import releases
-            print(f"다이맥스·거다이맥스·메가 출시 목록을 내려받습니다 ({releases.CREDIT}):")
-            try:
-                found = releases.update(args.data_dir)
-                print("  " + " · ".join(f"{kind} {count}줄" for kind, count in found["counts"].items()))
-            except (OSError, ValueError) as error:
-                print(f"  갱신하지 못했습니다. 기존 목록을 유지합니다: {error}")
-            from . import availability
-            print(f"포켓몬·폼·그림자 출시 여부를 내려받습니다 ({availability.CREDIT}): {availability.PAGE_URL}")
-            try:
-                found = availability.update(args.data_dir)
-                print(f"  항목 {found['counts']['forms']}개 · 출시 {found['counts']['released']}개")
-            except (OSError, ValueError) as error:
-                print(f"  갱신하지 못했습니다. 기존 목록을 유지합니다: {error}")
-        listing = raid_bosses.current(args.data_dir)
-        if listing is None:
-            raise SystemExit("저장된 보스 목록이 없습니다. `raids update`를 실행하세요.")
+            for name, error in found["bosses"]["errors"].items():
+                print(f"  보스 목록 {name}: 받지 못함 ({error})")
+            errors = found["errors"]
+            calendar = found["events"]
+            print(f"이벤트 달력: 갱신하지 못했습니다. 기존 달력을 유지합니다: {errors['events']}" if calendar is None else
+                  f"이벤트 달력: 이벤트 {calendar['count']}개 · 이벤트 페이지에서 읽은 1·3성 보스 {calendar['page_raids']}개 이벤트"
+                  f" · 맥스배틀 등급 {calendar['page_tiers']}개")
+            released = found["releases"]
+            print(f"출시 목록: 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['releases']}" if released is None else
+                  "출시 목록: " + " · ".join(f"{kind} {count}줄" for kind, count in released["counts"].items()))
+            known = found["availability"]
+            print(f"출시 여부: 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['availability']}" if known is None else
+                  f"출시 여부: 항목 {known['counts']['forms']}개 · 출시 {known['counts']['released']}개")
         data = reference.load(args.data_dir)
         if data is None:
             raise SystemExit("기준 데이터가 없습니다. `reference update`를 실행하세요.")
-        result = raid_bosses.mapped(data, listing)
+        # The same list the pages show: the source list put right with the event calendar (raid_bosses.listing_now).
+        result = raid_bosses.listing_now(args.data_dir, data)
+        if result["version"] is None:
+            raise SystemExit("저장된 보스 목록이 없습니다. `raids update`를 실행하세요.")
         print(f"목록 {result['version']} · 받은 시각 {result['fetched_at']}")
         for kind, title in (("raids", "레이드"), ("max_battles", "맥스배틀")):
             print(f"{title} {len(result[kind])}개")

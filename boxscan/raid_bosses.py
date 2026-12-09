@@ -341,6 +341,30 @@ def _tier_key(species: str, form: str | None) -> str:
     return f"{species}|{form or ''}"
 
 
+def listing_now(data_dir: Path, reference: Reference | None) -> dict:
+    """The current bosses as every page and the command line show them: the saved source list, put right
+    with the saved event calendar in this computer's local time (bosses that ended drop out, new ones join),
+    plus the calendar's Max Battles and the tiers the user chose. Never downloads. Before 2026-12-09 this
+    lived in the web server only, and `raids show` listed 14 raids and no Max Battle where the pages had 22
+    and 이브이. Raises OSError, ValueError or KeyError when the saved list cannot be read."""
+    listing = current(data_dir)
+    if listing is None:
+        return {"version": None, "raids": [], "max_battles": [], "failed": 0, "errors": {}}
+    result = mapped(reference, listing)
+    try:
+        saved = events.current(data_dir)
+    except (OSError, ValueError, KeyError):
+        saved = None
+    with_calendar(result, saved, reference)
+    try:
+        calendar = events.view(saved, reference) if saved is not None else None
+    except (OSError, ValueError, KeyError):
+        calendar = None
+    # Max Battles the source does not list (its list can be empty) come from the event calendar.
+    result["max_battles"] += calendar_max(reference, calendar, result["max_battles"], chosen=chosen_tiers(data_dir))
+    return result
+
+
 def chosen_tiers(data_dir: Path) -> dict[str, str]:
     """Tiers the user read in the game for calendar max battle bosses ({"species|form": tier})."""
     try:
