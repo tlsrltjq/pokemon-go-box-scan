@@ -9,15 +9,22 @@ from ..gamedata.reference import Reference
 
 
 def with_details(entries: list[dict], data: Reference | None) -> list[dict]:
-    """Adds candy_family, mega, types and form_options to each entry (in place) and returns the list."""
+    """Adds candy_family, mega, types and form_options to each entry (in place) and returns the list.
+    The candy name and form choices depend on the species only, so they are looked up once per species
+    (2026-12-09: per entry they were most of this function's time for a box of 13,500)."""
+    families, choices = {}, {}
     for entry in entries:
-        entry["candy_family"] = data.candy_name(entry.get("species")) if data else None
+        species = entry.get("species")
+        if species not in families:
+            families[species] = data.candy_name(species) if data else None
+            choices[species] = form_options(data, species)
+        entry["candy_family"] = families[species]
         entry["mega"] = species_names.mega_info(data, entry)
         if entry["mega"] is not None:  # CP, types and moves once mega evolved, at this level and IV
             entry["mega"]["forms"] = [{**form, "evolved": form["kind"] in entry["mega"]["evolved_kinds"]}
                                       for form in raid.mega_preview(data, entry)]
         entry["types"] = raid.types_of(data, entry["dex"], entry.get("form")) if data and entry.get("dex") else []
-        entry["form_options"] = form_options(data, entry.get("species"))
+        entry["form_options"] = [dict(option) for option in choices[species]]
     return entries
 
 
