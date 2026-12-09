@@ -192,7 +192,9 @@ def create_app(
             if origin is not None and origin != expected:
                 return JSONResponse({"detail": "다른 사이트의 요청입니다."}, status_code=403)
         response = await call_next(request)
-        response.headers["Cache-Control"] = "no-store"
+        # Nothing is kept in the browser's cache except what a route marks itself: the Pokémon images (the
+        # same file for everyone, a day). They were sent again on every page (2026-12-09: 54 on the raid page).
+        response.headers.setdefault("Cache-Control", "no-store")
         if (request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400
                 and not request.url.path.endswith(("/recommend", "/cached"))):
             warmer.nudge()  # the box, the boss list or a chosen tier may have changed
@@ -544,9 +546,10 @@ def create_app(
 
         def saved():
             found = []
+            prints = {}
             for boss in listing["raids"] + listing["max_battles"]:
                 if payload.get("kind") in (None, boss["kind"]):
-                    result = raid_bosses.cached(store.root, data, entries, boss, payload)
+                    result = raid_bosses.cached(store.root, data, entries, boss, payload, prints)
                     if result is not None:
                         found.append({"kind": boss["kind"], "index": boss["index"], **result})
             return found

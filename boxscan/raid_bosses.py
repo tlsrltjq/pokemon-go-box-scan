@@ -721,12 +721,17 @@ def _run(path: Path, reference: Reference, entries: list[dict], boss: dict, kind
     return _calculate(path, reference, entries, boss, kind, options)
 
 
-def _cache_path(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, options: dict) -> Path:
+def _cache_path(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, options: dict,
+                prints: dict | None = None) -> Path:
     kind = boss["kind"]
+    if prints is None:
+        prints = {}
+    if kind not in prints:  # one box fingerprint per kind, shared by the bosses of one request (cached())
+        prints[kind] = box_fingerprint(entries, kind)
     key_data = {
         "engine": raid.ENGINE_VERSION if kind == "raid" else max_battle.ENGINE_VERSION,
         "ruleset": raid.RULESET["version"] if kind == "raid" else max_battle.RULESET["version"],
-        "reference": reference.version, "box": box_fingerprint(entries, kind), "options": options,
+        "reference": reference.version, "box": prints[kind], "options": options,
         "summary": SUMMARY_VERSION,
         "boss": {k: boss[k] for k in ("kind", "species", "form", "temp", "tier", "shadow")},
     }
@@ -743,15 +748,18 @@ def _read(path: Path) -> dict | None:
     return None
 
 
-def cached(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, raw_options: dict) -> dict | None:
-    """The saved recommendation for one mapped boss, or None; never calculates."""
+def cached(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, raw_options: dict,
+           prints: dict | None = None) -> dict | None:
+    """The saved recommendation for one mapped boss, or None; never calculates. Pass the same empty dict as
+    prints for every boss of one box: the box's fingerprint (13 ms for 910 entries) is then made once per kind,
+    not once per boss (2026-12-09: the 레이드 추천 page's saved results took 0.39 s for 22 bosses)."""
     if boss["status"] != "ok":
         return None
     try:
         options = _options(boss["kind"], raw_options)
     except raid.RaidError:
         return None
-    return _read(_cache_path(data_dir, reference, entries, boss, options))
+    return _read(_cache_path(data_dir, reference, entries, boss, options, prints))
 
 
 def recommend(data_dir: Path, reference: Reference, entries: list[dict], boss: dict, raw_options: dict) -> dict:

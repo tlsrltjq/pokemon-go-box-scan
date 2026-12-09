@@ -7,6 +7,7 @@ import math
 import threading
 import time
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -391,6 +392,13 @@ class RecommendCacheTests(unittest.TestCase):
         self.assertTrue(saved["cached"])
         self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "RAINY"}))
         self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {"weather": "HAIL"}))
+        # A shared prints dict makes the box fingerprint once and finds the same saved result.
+        entries, prints = self.box.list(), {}
+        real = raid_bosses.box_fingerprint
+        with unittest.mock.patch.object(raid_bosses, "box_fingerprint", side_effect=real) as fingerprint:
+            again = [raid_bosses.cached(self.data_dir, self.data, entries, boss, {"trainers": "1"}, prints) for _ in range(3)]
+        self.assertEqual(fingerprint.call_count, 1)
+        self.assertEqual(again, [saved] * 3)
 
     def test_result_is_cached_until_the_box_or_options_change(self):
         boss = self.boss("lvl5")

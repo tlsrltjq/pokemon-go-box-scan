@@ -454,7 +454,15 @@ function spriteDownloader(holder) {
     button.textContent = info.missing ? `포켓몬 이미지 받기 (${info.missing}개, 인터넷 접속)` : "포켓몬 이미지 모두 받음";
     note.textContent = info.stored ? `저장된 이미지 ${info.stored}개 · ${info.bytes < 1024 * 1024 ? `${Math.ceil(info.bytes / 1024)}KB` : `${(info.bytes / 1024 / 1024).toFixed(1)}MB`}` : "";
   };
-  fetch("api/sprites").then(jsonResponse).then(show).catch(error => { note.textContent = error.message; });
+  // Asked only once the button is on screen (a folded section or the box's tool window): counting the wanted
+  // images walks the box, the boss lists and every type ranking, 0.2 s alone and up to 1 s while the page's
+  // other requests run (2026-12-09), on every page that has the button.
+  const seen = new IntersectionObserver(found => {
+    if (!found.some(item => item.isIntersecting)) return;
+    seen.disconnect();
+    fetch("api/sprites").then(jsonResponse).then(show).catch(error => { note.textContent = error.message; });
+  });
+  seen.observe(holder);
   button.addEventListener("click", async () => {
     button.disabled = true;
     button.textContent = "이미지를 받고 있습니다";
