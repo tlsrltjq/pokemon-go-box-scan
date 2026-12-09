@@ -14,10 +14,10 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boxscan import backup
-from boxscan.api import create_app
+from boxscan.box import backup
+from boxscan.server.app import create_app
 from boxscan.store import JobStore
-from boxscan.video import record_analysis, run_next
+from boxscan.scan.video import record_analysis, run_next
 
 FFMPEG = shutil.which(os.environ.get("BOXSCAN_FFMPEG", "ffmpeg"))
 
@@ -66,11 +66,14 @@ class AfterAnalysisTests(unittest.TestCase):
 
     def test_frame_worker_does_not_import_the_box_rules(self):
         import ast
-        source = (Path(__file__).parents[1] / "boxscan" / "video.py").read_text(encoding="utf-8")
-        imported = {node.module for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)}
-        imported |= {alias.name for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ImportFrom)
-                     and node.module is None for alias in node.names}
-        self.assertNotIn("autosave", imported)
+        for name in ("video.py", "live.py"):  # the live capture too; test_layers checks the whole package
+            source = (Path(__file__).parents[1] / "boxscan" / "scan" / name).read_text(encoding="utf-8")
+            imported = set()
+            for node in ast.walk(ast.parse(source)):
+                if isinstance(node, ast.ImportFrom):
+                    imported |= set((node.module or "").split(".")) | {alias.name for alias in node.names}
+            self.assertNotIn("autosave", imported, name)
+            self.assertNotIn("box", imported, name)  # nothing of the box package
 
 
 class ScanFlowTests(unittest.TestCase):
@@ -311,7 +314,7 @@ class ScanFlowTests(unittest.TestCase):
              "-t", "5", "-c:v", "mpeg4", str(long_sample)],
             check=True, timeout=20,
         )
-        with mock.patch("boxscan.video.MAX_VIDEO_SECONDS", 3), mock.patch("boxscan.video.MAX_FRAMES", 3):
+        with mock.patch("boxscan.scan.video.MAX_VIDEO_SECONDS", 3), mock.patch("boxscan.scan.video.MAX_FRAMES", 3):
             long_id = self.upload("long.mp4", long_sample.read_bytes()).json()["id"]
             self.assertTrue(run_next(self.store, FFMPEG))
             fits_id = self.upload("fits.mp4", self.make_sample()).json()["id"]  # exactly 3 seconds

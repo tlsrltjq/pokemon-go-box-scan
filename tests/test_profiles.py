@@ -12,9 +12,9 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 
 from boxscan import __main__ as cli
-from boxscan import autosave, backup, profiles
-from boxscan.api import create_app
-from boxscan.box import BoxStore
+from boxscan.box import autosave, backup, profiles
+from boxscan.server.app import create_app
+from boxscan.box.box import BoxStore
 from boxscan.store import JobStore
 
 from test_accuracy import IV, candidate

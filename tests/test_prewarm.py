@@ -3,7 +3,7 @@ import threading
 import time
 import unittest
 
-from boxscan.prewarm import Prewarmer
+from boxscan.battle.prewarm import Prewarmer
 
 
 class PrewarmerTests(unittest.TestCase):

@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from boxscan import export
-from boxscan.api import create_app
-from boxscan.box import BoxStore
+from boxscan.box import export
+from boxscan.server.app import create_app
+from boxscan.box.box import BoxStore
 
 from test_reference_level import synthetic_reference
 

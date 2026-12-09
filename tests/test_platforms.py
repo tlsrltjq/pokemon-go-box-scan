@@ -8,7 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from boxscan import analysis, ocr, platforms, video
+from boxscan.scan import analysis, ocr, video
+from boxscan import platforms
 from boxscan.platforms import mac, windows
 from boxscan.store import JobStore
 

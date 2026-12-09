@@ -10,10 +10,11 @@ from pathlib import Path
 
 import uvicorn
 
-from . import ocr, reference
-from .api import create_app
+from .scan import ocr
+from .gamedata import reference
+from .server.app import create_app
 from .store import JobStore
-from .video import record_analysis, run_next
+from .scan.video import record_analysis, run_next
 
 
 PROFILE_HELP = "박스를 고를 프로필 이름이나 ID (프로필이 하나뿐이면 생략)"
@@ -21,7 +22,7 @@ PROFILE_HELP = "박스를 고를 프로필 이름이나 ID (프로필이 하나�
 
 def box_target(data_dir: Path, value: str | None, command: argparse.ArgumentParser) -> tuple[dict | None, Path]:
     """The profile a box command works on and the folder its box is in (docs/profiles.md)."""
-    from . import profiles
+    from .box import profiles
     try:
         profile = profiles.for_command_line(data_dir, value)
     except profiles.ProfileError as error:
@@ -74,7 +75,7 @@ def main() -> None:
     accuracy_cmd.add_argument("--profile", help=PROFILE_HELP)
     args = parser.parse_args()
     if args.command == "accuracy":
-        from . import accuracy
+        from .box import accuracy
         _, box_dir = box_target(args.data_dir, args.profile, accuracy_cmd)
         try:
             report = accuracy.measure(args.data_dir, args.scan_ids or None, box_dir)
@@ -102,7 +103,7 @@ def main() -> None:
                 password = getpass.getpass("iPhone에서 입력할 임시 접속 암호(12자 이상): ")
                 if len(password) < 12:
                     serve.error("접속 암호는 12자 이상이어야 합니다.")
-        from . import profiles
+        from .box import profiles
         adopted = profiles.adopt_root(args.data_dir)  # an older version's 기본 box becomes a profile
         if adopted:
             print(f"데이터 폴더의 박스를 '{adopted['name']}' 프로필({adopted['id']})로 옮겼습니다.")
@@ -115,7 +116,7 @@ def main() -> None:
         return
 
     if args.command == "backup":
-        from . import backup, export
+        from .box import backup, export
 
         def show(summary):
             box = summary["box"]
@@ -151,8 +152,8 @@ def main() -> None:
         return
 
     if args.command == "export":
-        from . import export
-        from .box import BoxStore
+        from .box import export
+        from .box.box import BoxStore
         output = args.output or Path(export.filename())
         if output.suffix.lower() != ".xlsx":
             export_cmd.error("--output은 .xlsx 파일이어야 합니다.")
@@ -192,9 +193,10 @@ def main() -> None:
         return
 
     if args.command == "raids":
-        from . import raid_bosses
+        from .battle import raid_bosses
         if args.action == "update":
-            from . import availability, events, releases, sources
+            from .gamedata import availability, events, releases
+            from .battle import sources
             print("내려받습니다 (박스는 보내지 않음):")
             for name, url in raid_bosses.SOURCES.items():
                 print(f"  현재 보스 목록 ({raid_bosses.SOURCE_NAME}) {name} ← {url}")
@@ -248,13 +250,13 @@ def main() -> None:
         parser.error("FFmpeg가 필요합니다. doctor 명령으로 환경을 확인하세요.")
     store = JobStore(args.data_dir)
     if args.command == "analyze":
-        from .analysis import RESULT, analyze_scan, summary_lines
+        from .scan.analysis import RESULT, analyze_scan, summary_lines
         if reason := ocr.unavailable():
             analyze.error(reason)
         job = store.get(args.scan_id)
         if job is None or job["status"] != "ready":
             analyze.error("프레임 추출을 마친 스캔만 분석할 수 있습니다.")
-        from .autosave import after_analysis
+        from .box.autosave import after_analysis
         record_analysis(store, args.scan_id, lambda scan_id: analyze_scan(store, scan_id, ffmpeg), after_analysis)
         job = store.get(args.scan_id)
         if job["analysis_status"] != "done":
@@ -264,8 +266,8 @@ def main() -> None:
         print(f"후보 결과: {store.root / args.scan_id / RESULT}")
         print("자동 판독 후보입니다. 원본 프레임과 비교한 뒤 사용하세요.")
         return
-    from .analysis import make_analyzer
-    from .autosave import after_analysis
+    from .scan.analysis import make_analyzer
+    from .box.autosave import after_analysis
     analyzer, message = make_analyzer(store, ffmpeg)
     print(f"Watching {store.root}", flush=True)
     print(message, flush=True)

@@ -1,7 +1,7 @@
 import unittest
 
-from boxscan.analysis import fill_from_names
-from boxscan.moves import annotate
+from boxscan.scan.analysis import fill_from_names
+from boxscan.scan.moves import annotate
 
 from test_reference_level import synthetic_reference
 
@@ -76,7 +76,7 @@ class SlotTests(unittest.TestCase):
     레시라무's 불꽃엄니 read as a charged attack passed the auto-save rule)."""
 
     def test_move_of_the_other_slot_is_suspect(self):
-        from boxscan.analysis import suspect_move
+        from boxscan.scan.analysis import suspect_move
         data = synthetic_reference()
         moves = {"fast": voted("기술11번", 11), "charged": [voted("기술1번", 1), voted("기술12번", 12)]}
         annotate(moves, data, "테스트몬2")

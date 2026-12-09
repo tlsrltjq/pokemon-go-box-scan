@@ -1,8 +1,8 @@
 import unittest
 
-from boxscan import species
-from boxscan.moves import annotate
-from boxscan.reference import BaseStats, Reference
+from boxscan.gamedata import species
+from boxscan.scan.moves import annotate
+from boxscan.gamedata.reference import BaseStats, Reference
 
 from test_reference_level import synthetic_reference
 
@@ -64,7 +64,7 @@ class SpeciesNameTests(unittest.TestCase):
         self.assertEqual((seen["evolved"], seen["level"], seen["plus_confirmed"], seen["plus_off"]), (True, 3, True, True))
 
     def test_x_and_y_are_recorded_separately(self):
-        from boxscan import review
+        from boxscan.box import review
         both = ["MEGA_X", "MEGA_Y"]
         evolved = species.evolved_kinds
         self.assertEqual(evolved({"mega_evolved_kinds": ["MEGA_Y"], "mega_evolved": True}, both), ["MEGA_Y"])
@@ -97,7 +97,7 @@ class SpeciesNameTests(unittest.TestCase):
                                                               "power": 140, "boost": 14}}
         annotate(boosted, data, "테스트몬5")
         self.assertEqual(boosted["mega_plus"]["mega_level"], 1)  # 140 x (1.1 - 1) = 14: the level with x1.1
-        from boxscan.moves import mega_level_from_boost
+        from boxscan.scan.moves import mega_level_from_boost
         self.assertIsNone(mega_level_from_boost(data, 140, 7))  # no level gives +7
         unknown = {"fast": None, "charged": [], "mega_plus": {"value": "새기술", "votes": 1, "observations": 1, "power": 140}}
         annotate(unknown, data, "테스트몬5")
@@ -105,9 +105,10 @@ class SpeciesNameTests(unittest.TestCase):
         self.assertIn("아직 없는", unknown["mega_plus"]["reason"])
 
     def test_type_label_picks_a_form_that_shares_the_regular_stats(self):
-        from boxscan import level, review
-        from boxscan.analysis import apply_reference, form_from_types
-        from boxscan.reference import _type_forms
+        from boxscan.gamedata import level
+        from boxscan.box import review
+        from boxscan.scan.analysis import apply_reference, form_from_types
+        from boxscan.gamedata.reference import _type_forms
         normal = BaseStats(351, "Castform", "Normal", 139, 139, 172)
         types = {"351|Normal": ["NORMAL"], "351|Sunny": ["FIRE"], "351|Costume": ["NORMAL"],
                  "386|Normal": ["PSYCHIC"], "386|Attack": ["PSYCHIC"]}
@@ -131,7 +132,7 @@ class SpeciesNameTests(unittest.TestCase):
         self.assertEqual(saved["form"], "Sunny")
 
     def test_species_from_nickname_when_the_caption_was_not_read(self):
-        from boxscan.analysis import apply_reference, species_from_nickname
+        from boxscan.scan.analysis import apply_reference, species_from_nickname
         data = named_reference()
         individual = {"species": None, "nickname": {"value": "R그란돈01", "votes": 2, "observations": 3},
                       "cp": None, "max_hp": None, "appraisals": [], "moves": {"fast": None, "charged": []}}
@@ -147,7 +148,7 @@ class SpeciesNameTests(unittest.TestCase):
         self.assertEqual(read["species"]["value"], "큐레무")  # the caption wins when it was read
 
     def test_shadow_only_move_marks_a_shadow_candidate(self):
-        from boxscan.analysis import apply_reference
+        from boxscan.scan.analysis import apply_reference
         data = synthetic_reference()
         individual = {"species": {"value": "테스트몬2", "votes": 1, "observations": 1},
                       "cp": None, "max_hp": None, "appraisals": [], "purify_button": {"value": None, "votes": 0},

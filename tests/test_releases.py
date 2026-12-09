@@ -5,8 +5,9 @@ import unittest.mock
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from boxscan import rankings, releases
-from boxscan.reference import BaseStats, Reference
+from boxscan.battle import rankings
+from boxscan.gamedata import releases
+from boxscan.gamedata.reference import BaseStats, Reference
 
 DYNAMAX = """intro
 ==List of Pokémon capable of Dynamaxing by release date==

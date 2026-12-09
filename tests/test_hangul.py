@@ -1,10 +1,10 @@
 import unittest
 
-from boxscan import hangul
-from boxscan.accuracy import gate
-from boxscan.analysis import assemble, species_name
-from boxscan.fields import nickname_code, parse_frame
-from boxscan.moves import annotate
+from boxscan.scan import hangul
+from boxscan.box.accuracy import gate
+from boxscan.scan.analysis import assemble, species_name
+from boxscan.scan.fields import nickname_code, parse_frame
+from boxscan.scan.moves import annotate
 
 from test_reference_level import synthetic_reference
 

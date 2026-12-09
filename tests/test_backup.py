@@ -8,9 +8,9 @@ from tempfile import TemporaryDirectory
 
 from fastapi.testclient import TestClient
 
-from boxscan import backup
-from boxscan.api import create_app
-from boxscan.box import BoxStore, Conflict
+from boxscan.box import backup
+from boxscan.server.app import create_app
+from boxscan.box.box import BoxStore, Conflict
 from boxscan.store import JobStore
 
 SCAN = "33333333-3333-4333-8333-333333333333"

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from boxscan import sprites
+from boxscan.gamedata import sprites
 
 from test_raid import mega_reference
 
@@ -85,9 +85,9 @@ class SpriteApiTests(unittest.TestCase):
     def test_images_are_served_only_after_the_user_downloads_them(self):
         import json
         from fastapi.testclient import TestClient
-        from boxscan import reference as reference_module
-        from boxscan.api import create_app
-        from boxscan.box import BoxStore
+        from boxscan.gamedata import reference as reference_module
+        from boxscan.server.app import create_app
+        from boxscan.box.box import BoxStore
         with TemporaryDirectory() as temporary:
             data_dir = Path(temporary)
             folder = data_dir / "reference" / "t"

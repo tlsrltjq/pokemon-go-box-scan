@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from boxscan import analysis, ivbars, live
+from boxscan.scan import analysis, ivbars, live
 from boxscan.platforms import mac
 from boxscan.store import JobStore
 from test_ivbars import synthetic_frame, to_ppm
@@ -323,7 +323,7 @@ class HiddenCpTests(unittest.TestCase):
 
 class CpCorrectionTests(unittest.TestCase):
     def test_a_cp_that_fits_hp_and_iv_replaces_a_glitchy_vote(self):
-        from boxscan import level
+        from boxscan.gamedata import level
 
         def estimate(data, species, iv, cp, max_hp, temp=None, form=None):
             status = level.RESOLVED if cp == 3492 else level.CONFLICT
@@ -451,7 +451,7 @@ class LiveApiTests(Fixture):
     def setUp(self):
         super().setUp()
         from fastapi.testclient import TestClient
-        from boxscan.api import create_app
+        from boxscan.server.app import create_app
         self.recognize = fake_recognize({1: DETAIL, 2: DETAIL})
         self.manager = live.Manager(self.store, tool=lambda: Path("/bin/true"), recognize=lambda: self.recognize,
                                     command=self.command(["none"] * 200))

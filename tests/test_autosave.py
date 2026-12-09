@@ -7,9 +7,9 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from boxscan import autosave
-from boxscan.api import create_app
-from boxscan.box import BoxStore, Conflict
+from boxscan.box import autosave
+from boxscan.server.app import create_app
+from boxscan.box.box import BoxStore, Conflict
 from boxscan.store import JobStore
 
 from test_accuracy import IV, candidate
@@ -136,10 +136,10 @@ class AutoSaveTests(unittest.TestCase):
             run.assert_not_called()
             autosave.set_enabled(self.store.root, True)
             self.assertTrue(autosave.enabled(self.store.root))
-            with mock.patch("boxscan.reference.load", return_value=None):
+            with mock.patch("boxscan.gamedata.reference.load", return_value=None):
                 autosave.after_analysis(self.store, "s1")  # without game data nothing would pass
             run.assert_not_called()
-            with mock.patch("boxscan.reference.load", return_value=object()),                     mock.patch("sys.stderr", new_callable=io.StringIO) as log:
+            with mock.patch("boxscan.gamedata.reference.load", return_value=object()),                     mock.patch("sys.stderr", new_callable=io.StringIO) as log:
                 run.side_effect = RuntimeError("boom")
                 autosave.after_analysis(self.store, "s1")  # never breaks the analysis, only logs
             self.assertIn("RuntimeError: boom", log.getvalue())

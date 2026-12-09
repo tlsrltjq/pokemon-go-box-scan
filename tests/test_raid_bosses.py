@@ -12,9 +12,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import events, raid, raid_bosses
-from boxscan.box import BoxStore
-from boxscan.reference import BaseStats
+from boxscan.gamedata import events
+from boxscan.battle import raid, raid_bosses
+from boxscan.box.box import BoxStore
+from boxscan.gamedata.reference import BaseStats
 from test_max_battle import reference as max_reference
 
 CPM_20 = 0.5974
@@ -366,7 +367,7 @@ class RecommendCacheTests(unittest.TestCase):
 
     def test_saved_result_is_read_without_calculating_and_one_calculation_runs_at_a_time(self):
         from unittest import mock
-        from boxscan import raid
+        from boxscan.battle import raid
         boss = self.boss("lvl5")
         self.assertIsNone(raid_bosses.cached(self.data_dir, self.data, self.box.list(), boss, {}))
         real, calls, gate = raid.recommend, [], threading.Event()
@@ -478,7 +479,7 @@ class RecommendCacheTests(unittest.TestCase):
         self.assertEqual(maxed["summary"]["party"][0]["max_move"], "다이스트림")
 
     def test_failed_boss_and_bad_options_raise(self):
-        from boxscan import raid
+        from boxscan.battle import raid
         with self.assertRaises(raid.RaidError):
             raid_bosses.recommend(self.data_dir, self.data, self.box.list(), self.boss("lvl9"), {})
         with self.assertRaises(raid.RaidError):
@@ -514,7 +515,7 @@ class RecommendCacheTests(unittest.TestCase):
         self.assertLessEqual(len(loop["summary"]["party"]), 2)
         self.assertIn("avg", loop["summary"]["flees"])
         self.assertIsNotNone(loop["summary"]["mega_comparison"]["options"]["off"])  # six, for comparison
-        from boxscan import raid
+        from boxscan.battle import raid
         with self.assertRaises(raid.RaidError):
             raid_bosses.recommend(self.data_dir, self.data, self.box.list(), boss, {"style": "swarm"})
 
@@ -522,8 +523,8 @@ class RecommendCacheTests(unittest.TestCase):
 class CurrentRaidApiTests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
-        from boxscan import reference as reference_module
-        from boxscan.api import create_app
+        from boxscan.gamedata import reference as reference_module
+        from boxscan.server.app import create_app
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.data_dir = Path(temporary.name)
@@ -559,7 +560,7 @@ class CurrentRaidApiTests(unittest.TestCase):
     def test_command_line_lists_the_same_bosses_as_the_pages(self):
         # 2026-12-09: `raids show` listed the source list only, the pages put it right with the calendar.
         import contextlib, io
-        from boxscan import reference as reference_module
+        from boxscan.gamedata import reference as reference_module
         from boxscan.__main__ import main
         self.client.post("/api/raids/current/refresh")
         page = self.client.get("/api/raids/current").json()
@@ -574,7 +575,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn(f"맥스배틀 {len(page['max_battles'])}개", printed.getvalue())
 
     def test_sources_refresh_keeps_going_after_a_later_source_fails(self):
-        from boxscan import sources
+        from boxscan.battle import sources
         def broken(data_dir, fetch=None):
             raise OSError("연결 끊김")
         with unittest.mock.patch.object(raid_bosses, "update", return_value={"errors": {}}),                 unittest.mock.patch.object(sources, "LATER", (("events", broken), ("releases", lambda d, fetch=None: {"counts": {}}))):

@@ -3,8 +3,8 @@ import math
 import unittest
 import unittest.mock
 
-from boxscan import raid
-from boxscan.reference import BaseStats, Reference
+from boxscan.battle import raid
+from boxscan.gamedata.reference import BaseStats, Reference
 
 TYPES = ["NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL",
          "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY"]
@@ -454,7 +454,7 @@ class ShortlistTests(unittest.TestCase):
         self.assertEqual(picked, ["f0", "f1", "f2", "b0", "b1"])
 
     def test_form_names_follow_the_species(self):
-        from boxscan.forms import display_name
+        from boxscan.gamedata.forms import display_name
         self.assertEqual(display_name(888, "Crowned_Sword"), "검왕의 모습")
         self.assertEqual(display_name(646, "Black"), "블랙큐레무")
         # In a party, a form keeps its species: 테오키스 (어택폼), not 어택폼 alone; 블랙큐레무 already names it.
@@ -591,9 +591,9 @@ class RaidApiTests(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from fastapi.testclient import TestClient
-        from boxscan import reference as reference_module
-        from boxscan.api import create_app
-        from boxscan.box import BoxStore
+        from boxscan.gamedata import reference as reference_module
+        from boxscan.server.app import create_app
+        from boxscan.box.box import BoxStore
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.data_dir = Path(temporary.name)
@@ -637,7 +637,7 @@ class RaidApiTests(unittest.TestCase):
 
     def test_include_mega(self):
         import json
-        from boxscan import reference as reference_module
+        from boxscan.gamedata import reference as reference_module
         (self.data_dir / "reference" / "t" / "reference.json").write_text(
             json.dumps(reference_module.to_json(mega_reference())), encoding="utf-8")
         body = self.client.post("/api/raid/recommend", json={"species": "불꽃몬", "tier": "5", "include_mega": True,

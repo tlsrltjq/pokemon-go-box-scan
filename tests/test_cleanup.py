@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import cleanup
-from boxscan.box import BoxStore
+from boxscan.scan import cleanup
+from boxscan.box.box import BoxStore
 from boxscan.store import JobStore
 
 
@@ -94,7 +94,7 @@ class CleanupTests(unittest.TestCase):
 class CleanupApiTests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
-        from boxscan.api import create_app
+        from boxscan.server.app import create_app
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

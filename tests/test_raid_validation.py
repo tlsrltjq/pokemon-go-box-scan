@@ -8,8 +8,8 @@ engine's damage per second is held within a band of DialgaDex's.
 """
 import unittest
 
-from boxscan import raid
-from boxscan.reference import BaseStats, Reference
+from boxscan.battle import raid
+from boxscan.gamedata.reference import BaseStats, Reference
 
 STATS = {  # Korean name: (dex, attack, defense, stamina, types)
     "마기라스": (248, 251, 207, 225, ["ROCK", "DARK"]),

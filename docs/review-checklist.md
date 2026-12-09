@@ -16,15 +16,15 @@
 |---|---|
 | Python 모듈 (`boxscan/*.py`) | 36개, 11,688줄 |
 | 운영체제별 모듈 (`boxscan/platforms/`) | `mac`(Swift 2개), `windows`(PowerShell 1개), 308줄 |
-| 웹 화면 (`boxscan/web/`) | HTML 6개, JS 7개, CSS 1개, 5,772줄 |
+| 웹 화면 (`boxscan/server/web/`) | HTML 6개, JS 7개, CSS 1개, 5,772줄 |
 | 테스트 (`tests/`) | 파일 30개, 7,205줄, 테스트 390개 (Mac 전용 7개 건너뜀) |
 | 함수 | 602개, 100줄 넘는 것 8개, 60줄 넘는 것 20개 |
 | 120자 넘는 줄 | 250줄 (160자 넘는 줄 51줄) |
 
 ## 1. 폴더와 파일 구조
 
-- [ ] **1-1. 폴더가 하는 일과 맞게 나뉘어 있는가**
-  - 확인 방법: `boxscan/`, `boxscan/platforms/`, `boxscan/web/`, `tests/`, `docs/`, `harness/`, `data/`의 역할을 한 줄씩 적어 보고, 한 줄로 안 써지는 폴더가 있는지 봅니다.
+- [x] **1-1. 폴더가 하는 일과 맞게 나뉘어 있는가**
+  - 확인 방법: `boxscan/`, `boxscan/platforms/`, `boxscan/server/web/`, `tests/`, `docs/`, `harness/`, `data/`의 역할을 한 줄씩 적어 보고, 한 줄로 안 써지는 폴더가 있는지 봅니다.
   - 지금 본 것: Python 모듈 36개가 `boxscan/` 한 곳에 평평하게 있습니다. 판독(`analysis`, `fields`, `ivbars`, `ocr`, `video`, `live`), 박스(`box`, `review`, `autosave`, `backup`, `export`), 전투(`raid`, `max_battle`, `raid_bosses`, `rankings`), 외부 자료(`reference`, `events`, `releases`, `sprites`)가 섞여 있습니다.
   - 판단 기준: 파일을 찾을 때 이름만으로 바로 찾는지, 하위 폴더(예: `scan/`, `box/`, `battle/`, `sources/`)로 나눴을 때 얻는 것이 바꾸는 비용보다 큰지.
   - 제안 (2026-12-09, 아직 판정 전): 나눈다면 이 모양입니다. 괄호 안은 지금 모듈입니다.
@@ -45,7 +45,11 @@
     3. 폴더 옮기기.
 
     폴더 옮기기는 마지막에 하고, 한 번에 다 옮기기보다 묶음 하나씩 옮기는 것이 낫습니다. 파일을 옮기면 `git blame`이 끊기는 것은 `git log --follow`로 메울 수 있습니다. 하지만 Mac 세션도 같은 저장소에 push하므로, 옮기는 동안 그쪽 작업과 충돌이 납니다. 옮기기 전에 두 쪽 작업을 모두 push하고 맞춰야 합니다.
-  - 결과 (2026-12-09): **진행 중**. 1(규칙을 도메인으로)과 2(`APIRouter`로 나누기)를 마쳤습니다. `api.py`는 1,206줄에서 168줄이 되어 앱 만들기·안전 검사·프로필 경로·백그라운드 작업만 남았고, 경로 61개는 `boxscan/routes/`의 8개 파일로 갔습니다(`context.py`가 저장소·프로필별 박스·기준 데이터·지금 보스 목록을 묶어 넘김). 경로 본문은 그대로 옮겼고, 실제 데이터에서 읽기 경로 37개의 응답이 나누기 전 서버와 바이트까지 같았습니다. 3(폴더 옮기기)은 Mac 세션 작업을 맞춘 뒤 사용자와 정해서 합니다.
+  - 결과 (2026-12-09): **진행 중**. 1(규칙을 도메인으로)과 2(`APIRouter`로 나누기)를 마쳤습니다. `api.py`는 1,206줄에서 168줄이 되어 앱 만들기·안전 검사·프로필 경로·백그라운드 작업만 남았고, 경로 61개는 `boxscan/server/routes/`의 8개 파일로 갔습니다(`context.py`가 저장소·프로필별 박스·기준 데이터·지금 보스 목록을 묶어 넘김). 경로 본문은 그대로 옮겼고, 실제 데이터에서 읽기 경로 37개의 응답이 나누기 전 서버와 바이트까지 같았습니다. 3(폴더 옮기기)도 같은 날 했습니다(사용자: Mac에 올릴 작업 없음).
+    - 모양은 제안대로 `gamedata/`·`scan/`·`box/`·`battle/`·`server/`(app.py·routes/·web/)이고, `store.py`·`__main__.py`·`platforms/`는 그대로입니다. 파일은 `git mv`로 옮겨 이력이 이어집니다.
+    - 제안과 다르게 둔 것: `accuracy`는 저장한 박스와 비교하므로 `box/`로, `sources`(바깥 목록 갱신)는 보스 목록을 부르므로 `battle/`로, `boxview`는 메가 모습 계산(`raid`)을 쓰므로 `battle/`로 갔습니다. `live`가 쓰던 `moves_shown`은 `scan/analysis`로 옮겼고, `live`도 `video`처럼 자동 저장을 부르는 쪽(`server/app.py`)에서 받습니다.
+    - 그래서 패키지가 한쪽으로만 기댑니다: `gamedata` ← `scan` ← `box`, `battle` → `gamedata`, 맨 위에 `server`·`__main__`. `tests/test_layers.py`가 이 방향을 지킵니다.
+    - 실제 데이터에서 API 응답이 옮기기 전 서버와 같았습니다. Mac 전용 테스트 7개(Vision OCR·실시간 캡처)는 Mac에서 `git pull` 뒤 한 번 돌려 확인해야 합니다.
 
 - [ ] **1-2. 사용자 데이터와 코드가 섞이지 않는가**
   - 확인 방법: `git status --ignored`, `.gitignore`, `data/` 아래에 무엇이 있는지 봅니다. 영상·프레임·DB·내보낸 파일이 저장소에 들어간 적이 있는지 `git log --stat -- data/`로 확인합니다.
@@ -65,9 +69,9 @@
   - 고친 것 (2026-12-09, 같은 날 사용자 요청): (가)~(다)를 고쳤습니다.
     - (가): `raid_bosses.listing_now`. 웹 `raid_listing`과 명령줄 `raids show`·`raids update`가 함께 씁니다. 실제 데이터로 명령줄이 웹과 같은 레이드 22개·맥스배틀 1개를 보이는 것을 확인했습니다.
     - (나): `autosave.match_target`. 검토 카드 제안(`api._code_match`는 모양만 바꿈)과 자동 저장(`autosave.plan`)이 함께 쓰고, 카드도 자동 저장과 같은 정리한 종·IV를 씁니다. 실제 스캔 2개(25마리)에서 카드 제안·자동 저장 판단·진화 의심이 고치기 전 서버와 모두 같았습니다.
-    - (다): 새 모듈 `boxscan/sources.py`의 `refresh`. 웹 `갱신`과 명령줄 `raids update`가 함께 씁니다.
+    - (다): 새 모듈 `boxscan/battle/sources.py`의 `refresh`. 웹 `갱신`과 명령줄 `raids update`가 함께 씁니다.
     - 테스트: 명령줄과 화면의 보스 목록이 같은지, 뒤 단계가 실패해도 나머지를 받는지 테스트를 더했습니다. 전체 392개 통과(Mac 전용 7개 건너뜀).
-    - 작은 것들도 고쳤습니다(같은 날): 다른 모듈이 쓰던 밑줄 함수 7개를 공개 이름으로(`raid.types_of`·`find_move`·`mega_plus_move`, `events.english_names`, `releases.fetch_limited`, `analysis.load_reference`, `accuracy.duplicate_candidates`), 웹 경로 13곳의 기준 데이터 읽기를 `reference.load_or_none` 하나로, `_with_family`를 새 모듈 `boxscan/boxview.py`로. 실제 데이터에서 박스 목록 910마리·스캔 2개·보스 목록이 고치기 전 서버와 같았습니다.
+    - 작은 것들도 고쳤습니다(같은 날): 다른 모듈이 쓰던 밑줄 함수 7개를 공개 이름으로(`raid.types_of`·`find_move`·`mega_plus_move`, `events.english_names`, `releases.fetch_limited`, `analysis.load_reference`, `accuracy.duplicate_candidates`), 웹 경로 13곳의 기준 데이터 읽기를 `reference.load_or_none` 하나로, `_with_family`를 새 모듈 `boxscan/battle/boxview.py`로. 실제 데이터에서 박스 목록 910마리·스캔 2개·보스 목록이 고치기 전 서버와 같았습니다.
     - `APIRouter` 나누기도 했습니다(같은 날, 1-1 결과). `approve`도 이제 `json_body`로 요청을 읽습니다.
   - 결과 (2026-12-09): **고칠 것**. 경로 하나하나는 얇은데, 규칙 세 가지가 `api.py` 안에 있거나 두 곳에 따로 있습니다.
     - 경로 62개, 보조 함수 19개가 모두 `create_app` 안에 있습니다. 가장 긴 경로가 57줄(`raid_recommend`)이고, 대부분 입력 검사 후 도메인 함수를 부르는 얇은 모양입니다.

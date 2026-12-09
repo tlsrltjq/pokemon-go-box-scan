@@ -5,7 +5,7 @@ import unittest.mock
 from datetime import datetime, timezone
 from pathlib import Path
 
-from boxscan import availability
+from boxscan.gamedata import availability
 
 # PvPoke's naming: one entry per form, Shadow and Mega form, each with a released flag.
 POKEMON = [

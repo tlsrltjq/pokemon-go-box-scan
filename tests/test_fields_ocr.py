@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import ocr
+from boxscan.scan import ocr
 from boxscan.platforms import mac
-from boxscan.fields import group_frames, nickname_code, parse_frame
+from boxscan.scan.fields import group_frames, nickname_code, parse_frame
 
 FFMPEG = shutil.which(os.environ.get("BOXSCAN_FFMPEG", "ffmpeg"))
 
@@ -113,7 +113,7 @@ class FieldParserTests(unittest.TestCase):
         self.assertEqual(group[0]["cp_candidates"], [349, 3492])
 
     def test_max_moves_cut_short_in_some_frames_merge(self):
-        from boxscan.fields import _max_moves
+        from boxscan.scan.fields import _max_moves
         frames = [{"max_moves": [{"name": "다이웜", "level": 2, "locked": False}, {"name": "다이리크", "level": None, "locked": True}]},
                   {"max_moves": [{"name": "다이웜", "level": 2, "locked": False}, {"name": "다이월", "level": 1, "locked": False},
                                  {"name": "다이리커버", "level": None, "locked": True}]},
@@ -157,8 +157,8 @@ class FieldParserTests(unittest.TestCase):
         self.assertEqual(only["frames"], [1, 2, 3, 4, 5, 6])
 
     def test_dense_frames_fill_only_missing_moves(self):
-        from boxscan.analysis import assemble
-        from boxscan.fields import fill_moves
+        from boxscan.scan.analysis import assemble
+        from boxscan.scan.fields import fill_moves
 
         def moves_frame(seconds, *rows, **extra):
             return {"frame": None, "seconds": seconds, "duration": 0.1, "screen": "DETAIL_MOVES", **extra,
@@ -194,7 +194,7 @@ class FieldParserTests(unittest.TestCase):
         self.assertNotIn("moves_recovery", result["individuals"][1])
 
     def test_iv_window_goes_to_the_pokemon_on_its_evidence_frame(self):
-        from boxscan.analysis import assemble
+        from boxscan.scan.analysis import assemble
         frames = [frame(n, "CP3119", "140 / 140 HP", "R글레이시아01") for n in range(1, 6)] + \
                  [frame(n, "CP3080", "204 / 204 HP", "R멜메탈01") for n in range(6, 10)]
         iv = lambda a, d, s: {"attack": a, "defense": d, "stamina": s}
@@ -219,8 +219,8 @@ class FieldParserTests(unittest.TestCase):
         self.assertEqual(result["unassigned_appraisals"][0]["evidence_mismatch"], True)
 
     def test_recording_marked_all_shiny_makes_every_candidate_shiny(self):
-        from boxscan.analysis import assemble
-        from boxscan.autosave import raw_values
+        from boxscan.scan.analysis import assemble
+        from boxscan.box.autosave import raw_values
         frames = [frame(1, "CP1000", "100 / 100 HP"), frame(2, "CP1000", "100 / 100 HP"),
                   frame(3, "CP2000", "150 / 150 HP"), frame(4, "CP2000", "150 / 150 HP")]
         marked = assemble("s", frames, [], None, "x", all_shiny=True)["individuals"]
@@ -231,14 +231,14 @@ class FieldParserTests(unittest.TestCase):
         self.assertIsNone(raw_values(plain)["shiny"])  # not sent: an update keeps the saved value
 
     def test_dense_reader_failure_keeps_the_candidate_and_leaves_no_files(self):
-        from boxscan.analysis import RECOVER_DIR, dense_reader
+        from boxscan.scan.analysis import RECOVER_DIR, dense_reader
         with TemporaryDirectory() as folder:
             read = dense_reader(str(Path(folder) / "no-ffmpeg"), Path(folder), None)
             self.assertEqual(read(3.0, 8.0), [])
             self.assertFalse((Path(folder) / RECOVER_DIR).exists())
 
     def test_crowned_zacian_and_eternatus_max_moves_are_read(self):
-        from boxscan.fields import parse_max_moves
+        from boxscan.scan.fields import parse_max_moves
         # 332 px frame: the header is centred over the middle column, names under the statuses.
         lines = boxed(("맥스기술", 139, 357, 49, 16), ("레벨 1", 65, 445, 26, 9), ("거수참", 59, 473, 35, 18),
                       ("레벨 1", 151, 445, 27, 10), ("다이월", 145, 473, 36, 16), ("LOCKED", 233, 445, 40, 10),
@@ -248,7 +248,7 @@ class FieldParserTests(unittest.TestCase):
         self.assertEqual(parse_max_moves(shield, 332), [{"slot": 1, "name": "거수탄", "level": 1, "locked": False}])
 
     def test_max_moves_are_read_by_column(self):
-        from boxscan.fields import parse_max_moves
+        from boxscan.scan.fields import parse_max_moves
         # 2026-11-26 recordings: garbled names in the fixed columns (가디안 "다이웍", "다이리케버").
         fairy = boxed(("맥스기술", 139, 529, 48, 16), ("LOCKED", 145, 617, 40, 10), ("LOCKED", 233, 617, 37, 10),
                       ("다이페어리", 49, 647, 56, 12), ("다이웍", 147, 647, 34, 9), ("다이리케버", 219, 647, 47, 12))
@@ -267,7 +267,7 @@ class FieldParserTests(unittest.TestCase):
                          [(1, "다이맥스포", 1, False), (2, "다이월", None, True), (3, "다이리커버리", None, True)])
 
     def test_max_moves_merge_by_column_and_keep_locked(self):
-        from boxscan.fields import _max_moves
+        from boxscan.scan.fields import _max_moves
         # 윈디: the second frame missed LOCKED over 다이월; 다태우지네: "다이윌" in column 3's place.
         frames = [{"max_moves": [{"slot": 1, "name": "다이아크", "level": 1, "locked": False},
                                  {"slot": 2, "name": "다이월", "level": None, "locked": True},
@@ -283,7 +283,7 @@ class FieldParserTests(unittest.TestCase):
 
     def test_garbled_max_attack_names_take_the_closest_game_name(self):
         from types import SimpleNamespace
-        from boxscan.analysis import known_max_moves
+        from boxscan.scan.analysis import known_max_moves
         data = SimpleNamespace(max_moves={"A": {"name": "다이맥스포"}, "B": {"name": "다이월"}, "C": {"name": None}})
         fixed = known_max_moves([{"name": "다이액스포", "level": 1, "locked": False},
                                  {"name": "거다이회심격", "level": None, "locked": False}], data)
@@ -314,7 +314,7 @@ class FieldParserTests(unittest.TestCase):
         self.assertNotIn("진화", [m["name"] for m in parse_frame(evolve, 332)["moves"]])
 
     def test_type_label_between_weight_and_height(self):
-        from boxscan.fields import parse_types
+        from boxscan.scan.fields import parse_types
         row = [("83.2kg", 45, 385, 48, 18), ("1.11m", 241, 385, 46, 15), ("가장 무거움", 45, 403, 46, 12)]
         self.assertEqual(parse_types(boxed(*row, ("전기 / 강청", 143, 403, 50, 12)), 332), ["ELECTRIC", "STEEL"])
         self.assertEqual(parse_types(boxed(*row, ("얼음", 167, 395, 18, 11)), 332), ["ICE"])

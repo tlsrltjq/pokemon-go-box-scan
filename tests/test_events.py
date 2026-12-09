@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import events
+from boxscan.gamedata import events
 
 from test_raid import reference
 
@@ -120,7 +120,7 @@ if __name__ == "__main__":
 
 class FeaturedTests(unittest.TestCase):
     def test_pokemon_named_in_the_title_only(self):
-        from boxscan.reference import BaseStats, Reference
+        from boxscan.gamedata.reference import BaseStats, Reference
         stats = {895: [BaseStats(895, "Regidrago", "Normal", 1, 1, 1)], 615: [BaseStats(615, "Cryogonal", "Normal", 1, 1, 1)],
                  641: [BaseStats(641, "Tornadus", "Normal", 1, 1, 1)], 642: [BaseStats(642, "Thundurus", "Normal", 1, 1, 1)],
                  27: [BaseStats(27, "Sandshrew", "Normal", 1, 1, 1)], 250: [BaseStats(250, "Ho_Oh", "Normal", 1, 1, 1)]}

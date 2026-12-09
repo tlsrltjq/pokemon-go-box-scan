@@ -75,7 +75,7 @@ flowchart LR
 | OCR 원문·프레임 메타데이터·작은 프레임·IV용 축소 영상을 파일 하나로 내보내기 | CP·HP·종·기술·IV 판정, 개체 묶기, 레벨 계산 (Mac 규칙 하나로 유지) |
 | 공유 시트(AirDrop·파일 앱)로 사용자가 직접 보냄 | 자동 업로드·자동 동기화, 앱스토어 배포 |
 
-판독 규칙(`boxscan/fields.py`, `boxscan/analysis.py`, `boxscan/ivbars.py`)은 Mac에만 둡니다. 앱은 Mac의 `vision_ocr.swift`와 **같은 OCR 설정**(`.accurate`, `ko-KR`·`en-US`, 언어 보정 끔)으로 **같은 크기의 프레임**(긴 변 720px로 줄인 332×720)을 읽어, Mac이 받은 결과를 지금의 OCR 출력과 똑같이 다룰 수 있게 합니다. `fields.py`의 위치 규칙은 프레임 폭 비율과 일부 픽셀 크기를 쓰므로, 원본 해상도로 OCR하면 같은 규칙이 다르게 동작할 수 있어 크기를 맞춥니다.
+판독 규칙(`boxscan/scan/fields.py`, `boxscan/scan/analysis.py`, `boxscan/scan/ivbars.py`)은 Mac에만 둡니다. 앱은 Mac의 `vision_ocr.swift`와 **같은 OCR 설정**(`.accurate`, `ko-KR`·`en-US`, 언어 보정 끔)으로 **같은 크기의 프레임**(긴 변 720px로 줄인 332×720)을 읽어, Mac이 받은 결과를 지금의 OCR 출력과 똑같이 다룰 수 있게 합니다. `fields.py`의 위치 규칙은 프레임 폭 비율과 일부 픽셀 크기를 쓰므로, 원본 해상도로 OCR하면 같은 규칙이 다르게 동작할 수 있어 크기를 맞춥니다.
 
 ## 4. 구성도
 

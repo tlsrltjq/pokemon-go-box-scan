@@ -1,7 +1,7 @@
 import unittest
 
-from boxscan import rankings
-from boxscan.reference import BaseStats, Reference
+from boxscan.battle import rankings
+from boxscan.gamedata.reference import BaseStats, Reference
 
 MOVES = {
     "SPARK_FAST": {"type": "ELECTRIC", "power": 6, "energy": 9, "duration_ms": 700, "damage_start_ms": 300},
@@ -119,7 +119,7 @@ class RankingTests(unittest.TestCase):
         self.assertEqual([(i["charged"], i["elite"]) for i in fused], [("합체번개", [])])
 
     def test_shared_stat_forms_with_other_moves_are_kept(self):
-        from boxscan.reference import _move_forms
+        from boxscan.gamedata.reference import _move_forms
         stats = {646: [BaseStats(646, "Kyurem", "Normal", 246, 170, 245),
                        BaseStats(646, "Kyurem", "Black", 310, 183, 245)]}
         lines = {"646|Normal": (246, 170, 245), "646|Black": (310, 183, 245), "646|White": (310, 183, 245),

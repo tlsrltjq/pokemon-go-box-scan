@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 
-from boxscan import ai_export
+from boxscan.box import ai_export
 
 from test_reference_level import synthetic_reference
 

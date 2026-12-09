@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from boxscan import autosave, evolution
+from boxscan.box import autosave, evolution
 
 # 미뇽 (147) -> 신뇽 (148) -> 망나뇽 (149) share one candy; 이브이 (133) is another family.
 DATA = SimpleNamespace(korean_names={"미뇽": 147, "신뇽": 148, "망나뇽": 149, "이브이": 133},
@@ -80,8 +80,8 @@ class EvolvesTests(unittest.TestCase):
     """Which species evolve further (spec 6.3: they get no management number)."""
 
     def test_forms_that_evolve_into_another_species(self):
-        from boxscan import reference
-        from boxscan.reference import BaseStats, Reference
+        from boxscan.gamedata import reference
+        from boxscan.gamedata.reference import BaseStats, Reference
 
         def template(number, name, form=None, branches=()):
             settings = {"pokemonId": name, "evolutionBranch": list(branches)}
@@ -116,7 +116,9 @@ class NeighbourAppraisalTests(unittest.TestCase):
     """2026-12-01 live captures: swiping with the appraisal open attached the next Pokémon's bars too."""
 
     def test_the_iv_that_fits_the_level_is_chosen_and_the_other_marked(self):
-        from boxscan import accuracy, analysis, level
+        from boxscan.box import accuracy
+        from boxscan.scan import analysis
+        from boxscan.gamedata import level
         own = {"iv": {"attack": 15, "defense": 15, "stamina": 13}, "stable_seconds": 3.7}
         neighbour = {"iv": {"attack": 13, "defense": 14, "stamina": 13}, "stable_seconds": 1.4}
         individual = {"appraisals": [own, neighbour], "cp": {"value": 1071}}
@@ -135,7 +137,7 @@ class NeighbourAppraisalTests(unittest.TestCase):
             self.assertEqual(analysis._choose_iv(both, None, resolved, None, 97), own["iv"])
 
     def test_a_misread_move_on_a_frame_with_cp_and_hp_does_not_start_a_new_pokemon(self):
-        from boxscan.fields import group_frames
+        from boxscan.scan.fields import group_frames
         def frame(n, cp, hp, fast):
             return {"frame": n, "seconds": n, "duration": 1, "cp": cp, "hp": {"current": hp, "max": hp},
                     "moves": [{"name": fast, "role": "fast", "power": 5, "boost": None, "boost_kind": None}] if fast else []}
@@ -149,6 +151,6 @@ class NeighbourAppraisalTests(unittest.TestCase):
         self.assertEqual(len(group_frames(others)), 2)
 
     def test_the_same_charged_move_is_saved_once(self):
-        from boxscan import review
+        from boxscan.box import review
         values = review.normalize({"species": "메타그로스", "charged_moves": ["러스터캐논", "러스터캐논"]}, None)
         self.assertEqual([m["name"] for m in values["moves"]["charged"]], ["러스터캐논"])

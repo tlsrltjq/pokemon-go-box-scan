@@ -13,7 +13,7 @@
 | 포켓몬·폼·그림자 출시 목록 | PvPoke 게임 데이터 | 보스 목록과 함께(같은 버튼·명령) | `data/availability/<UTC 시각>-PvPoke/` | 아니요 |
 | 포켓몬 이미지 | Pokémon Showdown 픽셀 스프라이트 | `내 박스`·`레이드 추천`·`이벤트`의 `포켓몬 이미지 받기` | `data/sprites/` | 아니요(개인 사용만) |
 
-인터넷 접속은 위 여섯 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/reference.py`, `boxscan/raid_bosses.py`, `boxscan/events.py`, `boxscan/releases.py`(PvPoke를 받는 `boxscan/availability.py`도 이것을 씀), `boxscan/sprites.py`의 `urlopen` 호출 다섯 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
+인터넷 접속은 위 여섯 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/gamedata/reference.py`, `boxscan/battle/raid_bosses.py`, `boxscan/gamedata/events.py`, `boxscan/gamedata/releases.py`(PvPoke를 받는 `boxscan/gamedata/availability.py`도 이것을 씀), `boxscan/gamedata/sprites.py`의 `urlopen` 호출 다섯 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
 
 외부로 보내는 것은 받을 파일의 주소뿐입니다. 박스 값, 영상, 판독 결과, 별명은 보내지 않습니다. 포켓몬 이미지를 받을 때는 어떤 포켓몬 이미지를 요청했는지가 출처 사이트에 보입니다.
 
@@ -94,8 +94,8 @@ uv run --locked python -m boxscan serve
 | `dynamax.wiki` 등 위키 원문 3개 | `https://bulbapedia.bulbagarden.net/w/index.php?title=<페이지>&action=raw` (Dynamax_(GO), Gigantamax_(GO), Mega_Evolution_(GO)) | 메가·원시, 다이맥스, 거다이맥스의 출시일 |
 | `gamemaster.json` | https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster.json | 종·지역 모습·폼·그림자의 출시 여부(`released`) |
 
-- Bulbapedia: 사람이 고치는 커뮤니티 위키(CC BY-NC-SA, 비상업 조건)입니다. 출시일 표를 읽어 오늘까지 나온 것만 씁니다. 표에서 읽은 줄이 너무 적으면 형식이 바뀐 것으로 보고 이전 목록을 씁니다. 코드는 `boxscan/releases.py`.
-- PvPoke: 커뮤니티 PvP 도구의 게임 데이터(코드와 데이터 MIT 라이선스)로, 폼·그림자·메가마다 `released` 표시가 있습니다. 2026-12-08 기준 약 0.9MB, 1,753개 항목 중 1,623개가 출시로 표시되어 있습니다. PvPoke와 게임 데이터의 폼 이름(`kyurem_white` ↔ `White`, `tauros_aqua` ↔ `Paldea_Aqua`)을 맞추는 규칙과 기본 폼("Normal")을 정하는 규칙은 `boxscan/availability.py`에 있습니다. PvPoke에 없는 폼은 나오지 않은 것으로 봅니다. 읽은 항목이 1,000개보다 적거나 형식이 다르면 이전 목록을 씁니다.
+- Bulbapedia: 사람이 고치는 커뮤니티 위키(CC BY-NC-SA, 비상업 조건)입니다. 출시일 표를 읽어 오늘까지 나온 것만 씁니다. 표에서 읽은 줄이 너무 적으면 형식이 바뀐 것으로 보고 이전 목록을 씁니다. 코드는 `boxscan/gamedata/releases.py`.
+- PvPoke: 커뮤니티 PvP 도구의 게임 데이터(코드와 데이터 MIT 라이선스)로, 폼·그림자·메가마다 `released` 표시가 있습니다. 2026-12-08 기준 약 0.9MB, 1,753개 항목 중 1,623개가 출시로 표시되어 있습니다. PvPoke와 게임 데이터의 폼 이름(`kyurem_white` ↔ `White`, `tauros_aqua` ↔ `Paldea_Aqua`)을 맞추는 규칙과 기본 폼("Normal")을 정하는 규칙은 `boxscan/gamedata/availability.py`에 있습니다. PvPoke에 없는 폼은 나오지 않은 것으로 봅니다. 읽은 항목이 1,000개보다 적거나 형식이 다르면 이전 목록을 씁니다.
 - 두 자료 모두 원문·읽은 표·SHA-256이 담긴 `manifest.json`을 버전 폴더에 두고 최근 5개 버전을 남깁니다. 실패하면 `레이드 추천`에 이유를 알리고 이전 목록을 씁니다. 목록을 받기 전에는 순위가 게임 데이터의 모든 폼·메가를 쓰고 화면 위에 그렇다고 알립니다.
 - 둘 다 2차 자료라 틀릴 수 있습니다. 공개 출시 때는 Bulbapedia의 비상업 조건을 다시 확인해야 합니다.
 
@@ -111,4 +111,4 @@ uv run --locked python -m boxscan serve
 
 ## 계산에 쓰지만 받지 않는 값
 
-레이드·맥스배틀 등급표(보스 HP, CP 배율), 그림자 레이드 격앙 수치처럼 게임 마스터에 없는 값은 공개 자료를 보고 코드에 적었습니다. 참고한 페이지와 확인 날짜는 README의 `레이드 추천`, `맥스배틀 추천`과 `boxscan/raid.py`·`boxscan/max_battle.py` 등급표의 `sources`와 `raid.py`의 `SHADOW_SOURCES`에 있습니다. 앱이 이 페이지에 접속하지는 않습니다.
+레이드·맥스배틀 등급표(보스 HP, CP 배율), 그림자 레이드 격앙 수치처럼 게임 마스터에 없는 값은 공개 자료를 보고 코드에 적었습니다. 참고한 페이지와 확인 날짜는 README의 `레이드 추천`, `맥스배틀 추천`과 `boxscan/battle/raid.py`·`boxscan/battle/max_battle.py` 등급표의 `sources`와 `raid.py`의 `SHADOW_SOURCES`에 있습니다. 앱이 이 페이지에 접속하지는 않습니다.

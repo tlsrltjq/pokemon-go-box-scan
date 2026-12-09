@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import ivbars
-from boxscan.ivbars import Frame, find_windows, read_bars, read_ppm_stream
+from boxscan.scan import ivbars
+from boxscan.scan.ivbars import Frame, find_windows, read_bars, read_ppm_stream
 
 FFMPEG = shutil.which(os.environ.get("BOXSCAN_FFMPEG", "ffmpeg"))
 WIDTH, HEIGHT = ivbars.REFERENCE_WIDTH, 216

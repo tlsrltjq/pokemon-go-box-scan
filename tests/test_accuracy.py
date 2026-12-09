@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import accuracy
-from boxscan.box import BoxStore
+from boxscan.box import accuracy
+from boxscan.box.box import BoxStore
 
 RESOLVED = "RESOLVED_BY_CONSTRAINTS"
 IV = {"attack": 15, "defense": 14, "stamina": 13}

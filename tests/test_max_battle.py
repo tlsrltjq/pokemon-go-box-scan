@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import max_battle, raid
+from boxscan.battle import max_battle, raid
 from test_raid import entry, reference as raid_reference
 
 MAX_MOVES = {
@@ -238,9 +238,9 @@ class SoloMaxTests(unittest.TestCase):
 class MaxApiTests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
-        from boxscan import reference as reference_module
-        from boxscan.api import create_app
-        from boxscan.box import BoxStore
+        from boxscan.gamedata import reference as reference_module
+        from boxscan.server.app import create_app
+        from boxscan.box.box import BoxStore
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         data_dir = Path(temporary.name)

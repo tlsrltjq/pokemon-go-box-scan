@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan import level, reference
-from boxscan.reference import BaseStats, Reference
+from boxscan.gamedata import level, reference
+from boxscan.gamedata.reference import BaseStats, Reference
 
 # Synthetic values only. Real game data is downloaded locally and never used in tests.
 WHOLE = [round(0.1 + 0.014 * (level - 1), 6) for level in range(1, 81)]  # game master lists 80
@@ -295,7 +295,7 @@ class LevelTests(unittest.TestCase):
         self.assertGreater(len(result["levels"]), 1)
 
     def test_form_display_names_follow_the_korean_client(self):
-        from boxscan.forms import display_name
+        from boxscan.gamedata.forms import display_name
         self.assertIsNone(display_name(1, "Normal"))
         self.assertEqual(display_name(103, "Alola"), "알로라의 모습")
         self.assertEqual(display_name(555, "Galarian_Zen"), "가라르의 모습 (Zen)")  # region, then the code
@@ -326,7 +326,7 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(no_mega["status"], level.UNKNOWN_SPECIES)
 
     def test_forced_fused_form_uses_its_own_stats(self):
-        from boxscan.reference import BaseStats
+        from boxscan.gamedata.reference import BaseStats
         fused = BaseStats(6, "Mon6", "Fused", 200, 180, 160)
         multiplier = CPM[30.0]
         result = level.estimate(self.data, "테스트몬6", IV, level.cp(fused, IV, multiplier),

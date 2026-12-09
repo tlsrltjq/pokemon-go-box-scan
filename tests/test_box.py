@@ -6,9 +6,9 @@ from tempfile import TemporaryDirectory
 
 from fastapi.testclient import TestClient
 
-from boxscan import review
-from boxscan.api import create_app
-from boxscan.box import BoxStore, Conflict, merge
+from boxscan.box import review
+from boxscan.server.app import create_app
+from boxscan.box.box import BoxStore, Conflict, merge
 from boxscan.store import JobStore
 
 from test_reference_level import CPM, IV, synthetic_reference
@@ -116,7 +116,7 @@ class BoxStoreTests(unittest.TestCase):
         self.assertEqual([e["code"] for e in box.list("미뇽")], ["01", None])
 
     def test_user_can_choose_a_number_and_swap_with_its_holder(self):
-        from boxscan.box import CodeTaken
+        from boxscan.box.box import CodeTaken
 
         def add(n):
             return self.box.approve("scan", n, {"species": "그란돈", "cp": 100 + n}, SOURCE)
@@ -232,7 +232,7 @@ class ReviewTests(unittest.TestCase):
         self.base = self.data.forms("테스트몬40")[0]
 
     def test_normalize_recomputes_level_and_marks_moves(self):
-        from boxscan import level
+        from boxscan.gamedata import level
         cp = level.cp(self.base, IV, CPM[30.0])
         hp = level.hp(self.base, IV, CPM[30.0])
         values = review.normalize({
@@ -246,7 +246,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual([m["marker"] for m in values["moves"]["charged"]], ["*"])
 
     def test_mega_candidate_keeps_screen_cp_apart_and_stores_regular_cp(self):
-        from boxscan import level
+        from boxscan.gamedata import level
         mega = self.data.temp_stats[5]["MEGA"]
         regular = self.data.forms("테스트몬5")[0]
         multiplier = CPM[22.5]
@@ -264,7 +264,7 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(values["mega_evolved"])  # scanned while mega evolved: it has mega evolved before
 
     def test_user_chosen_form_wins_and_is_checked(self):
-        from boxscan import level
+        from boxscan.gamedata import level
         regular, other = self.data.forms("테스트몬2")
         cp, hp = level.cp(regular, IV, CPM[20.0]), level.hp(regular, IV, CPM[20.0])
         auto = review.normalize({"species": "테스트몬2", "cp": cp, "max_hp": hp, "iv": IV}, self.data)
