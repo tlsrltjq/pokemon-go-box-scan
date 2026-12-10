@@ -557,6 +557,48 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertNotIn("현재 레이드·맥스배틀 추천", self.client.get("/api/exports/box-ai.md?raids=false").text)
         self.assertEqual(self.calls[5:], [])  # the export never downloads
 
+    def test_rankings_page_and_api_with_the_box(self):
+        # Added 2026-12-10 (checklist 7-1): the rankings module had tests, its route none.
+        self.assertEqual(self.client.get("/rankings").status_code, 200)
+        found = self.client.get("/api/rankings")
+        self.assertEqual(found.status_code, 200)
+        body = found.json()
+        self.assertEqual(set(body["lists"]), {"raid", "raid_all", "max", "tank"})
+        self.assertIsNone(body["releases"])  # no release list saved yet
+        lines = [line for by_type in body["lists"]["raid"].values() for line in by_type if line["species"] == "물몬"]
+        self.assertTrue(lines)
+        self.assertTrue(any(owned["level"] == 40.0 for line in lines for owned in line["owned"]))  # the box's 물몬
+        self.assertEqual(self.calls, [])  # opening the rankings never downloads
+
+    def test_tier_seen_in_the_game_for_a_calendar_max_boss(self):
+        # Added 2026-12-10 (checklist 7-1): POST /api/raids/current/max-tier had no test.
+        self.client.post("/api/raids/current/refresh")
+        now = datetime.now()
+        calendar = {"events": [{"type": "max-mondays", "status": "live", "name": "맥스 먼데이", "type_name": "맥스배틀",
+                                "start": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
+                                "end": (now + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M"), "link": None,
+                                "featured": [{"dex": 3, "species": "풀몬", "max": "다이맥스", "form": None}],
+                                "bosses": []}]}
+
+        def boss(listing):
+            return next(b for b in listing["max_battles"] if b["species"] == "풀몬")
+        with unittest.mock.patch.object(boss_calendar.events, "view", return_value=calendar):
+            self.assertEqual(boss(self.client.get("/api/raids/current").json())["tier_source"], "guess")
+            chosen = self.client.post("/api/raids/current/max-tier", json={"species": "풀몬", "form": None, "tier": "1"})
+            self.assertEqual(chosen.status_code, 200)
+            self.assertEqual((boss(chosen.json())["tier"], boss(chosen.json())["tier_source"]), ("1", "chosen"))
+            self.assertEqual(boss(self.client.get("/api/raids/current").json())["tier"], "1")  # kept
+            wrong = self.client.post("/api/raids/current/max-tier", json={"species": "풀몬", "form": None, "tier": "7"})
+            self.assertEqual(wrong.status_code, 422)
+            # Only bosses taken from the calendar: one of the source list (불꽃몬) has the source's tier.
+            listed = self.client.post("/api/raids/current/max-tier", json={"species": "불꽃몬", "form": None, "tier": "1"})
+            self.assertEqual(listed.status_code, 404)
+            other_site = self.client.post("/api/raids/current/max-tier", json={"species": "풀몬", "form": None, "tier": "3"},
+                                          headers={"Origin": "http://evil.test"})
+            self.assertEqual(other_site.status_code, 403)
+            back = self.client.post("/api/raids/current/max-tier", json={"species": "풀몬", "form": None, "tier": None})
+            self.assertEqual(boss(back.json())["tier_source"], "guess")
+
     def test_command_line_lists_the_same_bosses_as_the_pages(self):
         # 2026-12-09: `raids show` listed the source list only, the pages put it right with the calendar.
         import contextlib, io

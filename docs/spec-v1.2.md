@@ -391,6 +391,43 @@ POST /api/backups                   백업 생성
 POST /api/backups/restore           검증·미리보기 후 복원
 ```
 
+위 목록은 v1.2 설계안입니다. `(구현)` 표시가 붙은 것 말고는 실제 경로가 다릅니다(점검표 1-3, 2026-12-10 확인). 실제 경로는 아래와 같고, 프로필이 있으면 앞에 `/p/<프로필 id>`가 붙습니다. 코드 위치는 `boxscan/server/routes/`의 같은 이름 파일입니다.
+
+```text
+pages     GET  /, /box, /raid, /max, /events, /rankings, /raids     화면 (/raids는 /raid로 안내)
+          GET  /api/health
+scans     POST /api/scans                                       녹화 영상 올리기
+          GET  /api/scans, /api/scans/{id}                      스캔 목록, 상태와 판독 후보
+          GET  /api/scans/{id}/frames/{n}, …/evidence/{n}       원본 프레임, 판독 근거 그림
+          POST /api/scans/{id}/individuals/{i}/approve          후보 하나를 승인해 저장(새 개체 또는 갱신)
+          DELETE /api/scans/{id}/individuals/{i}/approval       승인 되돌리기
+          POST /api/scans/{id}/auto-save                        규칙을 통과한 후보 저장
+          GET  /api/scans/{id}/box-list, POST …/box-list/apply  박스 목록 화면 판독, 고른 개체에 표시
+          POST /api/scans/{id}/trim, DELETE /api/scans/{id}     스캔 정리·지우기
+          POST /api/reference/prune                             쓰지 않는 기준 데이터 정리
+          GET  /api/live, /api/live/windows, POST /api/live/start, /api/live/stop   실시간 캡처(Mac)
+box       GET  /api/pokemon, /api/pokemon/{id}                  목록(종 필터), 상세와 수정 이력
+          POST /api/pokemon                                     직접 추가
+          PATCH /api/pokemon/{id}, DELETE /api/pokemon/{id}     revision 확인 후 수정, 지우기
+          POST /api/pokemon/{id}/code                           관리 번호 바꾸기
+          GET  /api/candies, PATCH /api/candies/{계열}, PATCH /api/items   사탕·에너지, 별의모래 등 자원
+          GET  /api/exports/box.xlsx, /api/exports/box-ai.md    Excel, AI용 Markdown 내보내기
+battle    POST /api/raid/recommend, /api/max/recommend          다른 보스 계산(레이드, 맥스배틀)
+          GET  /api/raid/options, /api/max/options              계산 화면의 보스·기술 선택지
+          GET  /api/rankings                                    타입별 순위
+bosses    GET  /api/raids/current, /api/events                  지금 보스 목록, 이벤트 달력
+          POST /api/raids/current/refresh                       보스 목록·이벤트 달력·출시 목록 내려받기(누를 때만)
+          POST /api/raids/current/recommend, …/cached           보스 하나의 추천, 저장된 추천 한꺼번에
+          POST /api/raids/current/max-tier                      이벤트 달력에서 온 맥스배틀 보스에 게임에서 본 등급 적기
+sprites   GET  /api/sprite, /api/sprites, POST /api/sprites/download   포켓몬 그림, 받은 상태, 받기(누를 때만)
+profiles  GET/POST /api/profiles, PATCH/DELETE /api/profiles/{id}       프로필
+          GET/PUT /api/settings                                 프로필 설정(자동 저장 등)
+backups   GET  /api/backups, /api/backups/{name}                목록, 내려받기
+          POST /api/backups, /api/backups/preview, /api/backups/restore   만들기, 미리보기, 복원(지금 박스를 먼저 백업)
+```
+
+설계안에서 아직 없는 것: 스캔 취소·재시도, 개체 이력만 따로 주는 경로(상세에 포함), 보스 목록 일반 조회(`/api/battle-bosses`), 기준 데이터 버전 조회·갱신 경로(명령줄 `reference update`로 함).
+
 API 오류는 미확인 입력, 지원하지 않는 규칙, 데이터 충돌, 외부 데이터 갱신 실패, 저장 공간 부족을 구분한다. revision 불일치 시 최신 값과 비교하도록 하며 여러 탭의 수정 내용을 덮어쓰지 않는다.
 
 ## 12. Excel·원본·백업

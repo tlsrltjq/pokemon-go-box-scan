@@ -1134,30 +1134,27 @@ liveStop.addEventListener("click", async () => {
 });
 
 document.querySelector("#live-refresh").addEventListener("click", loadWindows);
-loadWindows();
 fetch("api/live").then(jsonResponse).then(({ session, unavailable }) => {
   if (unavailable) {
-    // Live capture needs a Mac: say so where the button would be and open the upload tab.
+    // Live capture needs a Mac: say so where the button would be and open the upload tab. The window list
+    // is not asked for then (it answered 409 on every visit on Windows, 2026-12-10).
     liveStatus.textContent = unavailable;
     liveStart.disabled = true;
     document.querySelector("#live-refresh").disabled = true;
     selectTab("tab-upload");
+  } else {
+    loadWindows();
   }
   if (session?.running && !previous) {
     history.replaceState(null, "", `./?scan=${encodeURIComponent(session.scan_id)}`);
     run(() => monitor(session.scan_id));
   }
-}).catch(() => {});
+}).catch(() => loadWindows());
 
 // Past scans and disk use. Nothing is removed without the user's confirmation.
 const scanList = document.querySelector("#scan-list");
 const storageSummary = document.querySelector("#storage-summary");
 const referenceCleanup = document.querySelector("#reference-cleanup");
-
-function formatBytes(bytes) {
-  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)}GB`
-    : bytes >= 1024 ** 2 ? `${(bytes / 1024 ** 2).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
-}
 
 async function cleanupAction(url, method, message) {
   if (!confirm(message)) return;

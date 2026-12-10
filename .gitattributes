@@ -3,5 +3,13 @@
 *.py text eol=lf
 *.yml text eol=lf
 uv.lock text eol=lf
+# Web files too (2026-12-10, checklist 9-2): the same bytes on Mac and Windows, no CRLF warnings on commit.
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.ps1 text eol=lf
+*.swift text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
 # Preserve the original Markdown hard breaks and whitespace in the archived spec.
 docs/archive/spec-v1.1.md whitespace=-blank-at-eol
