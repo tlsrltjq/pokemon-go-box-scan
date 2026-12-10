@@ -219,7 +219,8 @@ def run(store, box, scan_id: str, data) -> dict:
             continue
         target = item.get("target")
         try:
-            entry = box.approve(scan_id, item["index"], values[item["index"]], source(job, result, item["index"], "auto_save"),
+            entry = box.approve(scan_id, item["index"], values[item["index"]],
+                                source(job, result, item["index"], "auto_save"),
                                 target["id"] if target else None, target["revision"] if target else None)
         except Conflict as error:  # changed meanwhile: leave it for a check
             held.append({**item, "status": "check", "reasons": [str(error)]})

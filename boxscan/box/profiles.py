@@ -6,7 +6,8 @@ images and the scan queue are shared; each scan records the profile it belongs t
 
 There is no built-in profile (2026-12-03: the 기본 profile, the data folder itself, was removed).
 The data folder's own box is still what requests without /p/<id>/ use, and what the command line
-uses while there is no profile (for_command_line); pages never show it. A box left there by an older version is moved into a profile named 기본 when the
+uses while there is no profile (for_command_line); pages never show it. A box left there by an older
+version is moved into a profile named 기본 when the
 server starts (adopt_root).
 """
 import json
@@ -193,7 +194,8 @@ def adopt_root(root: Path) -> dict | None:
         return None
     old = next((p for p in _stored(root) if p.get("id") == DEFAULT), {})
     taken = {p["name"] for p in _read(root)}
-    name = next(n for n in (old.get("name") or DEFAULT_NAME, f"{DEFAULT_NAME} 박스", *(f"{DEFAULT_NAME} {i}" for i in range(2, 99)))
+    name = next(n for n in (old.get("name") or DEFAULT_NAME, f"{DEFAULT_NAME} 박스",
+                            *(f"{DEFAULT_NAME} {i}" for i in range(2, 99)))
                 if n not in taken)
     profile = create(root, name, old.get("color"))
     target = folder(root, profile["id"])

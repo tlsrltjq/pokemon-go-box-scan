@@ -58,7 +58,8 @@ def _power_up_matches(upgrades: dict, level: float, stardust: int, candy: int | 
         for lucky in (1.0, 0.5):
             if round(upgrades["stardust"][index] * state * lucky) != stardust:
                 continue
-            if candy is None or base_candy is None or candy in {round(base_candy * state), math.ceil(base_candy * state)}:
+            if (candy is None or base_candy is None
+                    or candy in {round(base_candy * state), math.ceil(base_candy * state)}):
                 return True
     return False
 

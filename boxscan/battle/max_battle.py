@@ -24,7 +24,8 @@ Battle model (max-sim/3), deterministic:
   자마젠타 거수탄 with a Max Attack's power, 무한다이노 다이맥스포 with a G-Max move's (max-sim/3; max-sim/2
   gave 다이맥스포 250/300/350). Max Guard adds a 20/40/60 HP shield (up to 3 stacked), Max Spirit heals 8/12/16 %
   of max HP of the Pokémon on the field (of mine only the one using it, not those waiting in their
-  balls; teammates' Pokémon are not modelled). Only moves unlocked in the box are used; Max Attack level 1 is assumed when the box
+  balls; teammates' Pokémon are not modelled). Only moves unlocked in the box are used; Max Attack
+  level 1 is assumed when the box
   has no max move data. Each Pokémon's three-move plan is chosen from attack-only and
   guard/spirit-first plans by the damage it leads to.
 - Boss: attack and defense = (base + 15) × tier CPM, attack × tier attack multiplier. It attacks
@@ -45,7 +46,8 @@ from dataclasses import dataclass, field
 
 from ..gamedata import level as level_rules
 from ..gamedata.forms import display_name
-from .common import DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, find_move, types_of, damage, dodge_settings, rank
+from .common import (DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, find_move, types_of, damage,
+                     dodge_settings, rank)
 from ..gamedata.reference import Reference
 
 ENGINE_VERSION = "max-sim/3"
@@ -193,14 +195,16 @@ def fighter(reference: Reference, entry: dict) -> tuple[MaxFighter | None, str |
         data = (reference.max_moves or {}).get((reference.max_move_by_type or {}).get(fast.type, ""))
     move_type = (data or {}).get("type") or fast.type
     fallback = "거다이맥스 기술" if gmax else "맥스어택"
-    name = (attack_move or {}).get("name") or (data or {}).get("name") or f"{fallback} ({TYPE_NAMES.get(move_type, move_type)})"
+    name = ((attack_move or {}).get("name") or (data or {}).get("name")
+            or f"{fallback} ({TYPE_NAMES.get(move_type, move_type)})")
     power = attack_power(data, gmax)[min(attack_level, 3)]
 
     def level_of(kind):
         move = known.get(kind)
         return move.get("level") if move and move.get("level") and not move.get("locked") else None
 
-    marks = "".join(mark for key, mark in (("shiny", "*"), ("lucky", "♣"), ("background", "◆")) if entry.get(key) is True)
+    marks = "".join(mark for key, mark in (("shiny", "*"), ("lucky", "♣"), ("background", "◆"))
+                    if entry.get(key) is True)
     form_name = entry.get("form_name") if form != "Normal" else None
     label = (form_name + marks if form_name and species in form_name else
              f"{species}{marks} ({form_name})" if form_name else species + marks)
@@ -556,8 +560,10 @@ def _report(reference, foe, limit_s, weather, orbs, trainers, moves, team, runs,
             "필드에는 내 포켓몬 1마리만 있고, 기절하면 1초 뒤 다음 개체가 나옵니다. 3마리가 모두 기절하면 끝납니다.",
             f"맥스 게이지: 공격마다 max(1, floor(피해 × {rule['meter']} ÷ (보스 HP ÷ 200))) 충전"
             + (", 15초마다 에너지 구슬 +10을 모두 줍는다고 가정합니다." if orbs else ", 에너지 구슬은 줍지 않는다고 가정합니다."),
-            "게이지가 차면 필드에 있는 개체가 다이맥스해 3초 뒤 맥스 기술 3번을 씁니다. 다른 개체의 맥스 기술이 교체 왕복 시간만큼의 공격보다 더 깎을 때만 그 개체로 바꿔 다이맥스합니다. 그동안 보스는 공격하지 않습니다.",
-            "맥스어택 250/300/350, 거다이맥스 기술 350/400/450, 다이월 20/40/60 보호막(최대 3개), 다이리커버리 최대 HP의 8/12/16% 회복. 박스에 맥스기술 정보가 없으면 맥스어택 레벨 1만 있다고 봅니다.",
+            "게이지가 차면 필드에 있는 개체가 다이맥스해 3초 뒤 맥스 기술 3번을 씁니다. 다른 개체의 맥스 기술이 교체 왕복 시간만큼의 공격보다 더 깎을 때만 그 개체로 바꿔 다이맥스합니다. "
+            "그동안 보스는 공격하지 않습니다.",
+            "맥스어택 250/300/350, 거다이맥스 기술 350/400/450, 다이월 20/40/60 보호막(최대 3개), 다이리커버리 최대 HP의 8/12/16% 회복. "
+            "박스에 맥스기술 정보가 없으면 맥스어택 레벨 1만 있다고 봅니다.",
             "다이리커버리는 필드에 나와 있는 포켓몬만 회복합니다. 내 포켓몬 중에는 기술을 쓰는 개체 1마리만 회복하고, 볼에 들어가 있는 나머지는 회복하지 않습니다.",
             "보스가 몇 분 뒤 강해지는 격앙은 넣지 않았습니다. 날씨 보너스는 내 기술·맥스 기술·보스 기술에 같은 규칙으로 적용합니다.",
             f"보스 HP·배율·공격 간격·제한 시간·회피 감소는 커뮤니티 자료 기반 {RULESET['version']} 표의 값이며 보스마다 다를 수 있습니다.",

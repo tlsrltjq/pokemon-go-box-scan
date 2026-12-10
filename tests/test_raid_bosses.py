@@ -620,7 +620,9 @@ class CurrentRaidApiTests(unittest.TestCase):
         from boxscan.battle import sources
         def broken(data_dir, fetch=None):
             raise OSError("연결 끊김")
-        with unittest.mock.patch.object(bosses, "update", return_value={"errors": {}}),                 unittest.mock.patch.object(sources, "LATER", (("events", broken), ("releases", lambda d, fetch=None: {"counts": {}}))):
+        with unittest.mock.patch.object(bosses, "update", return_value={"errors": {}}), \
+                unittest.mock.patch.object(sources, "LATER", (("events", broken),
+                                                              ("releases", lambda d, fetch=None: {"counts": {}}))):
             found = sources.refresh(self.data_dir)
         self.assertEqual((found["events"], found["errors"]), (None, {"events": "연결 끊김"}))
         self.assertEqual(found["releases"], {"counts": {}})

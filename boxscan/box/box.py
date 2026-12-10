@@ -364,7 +364,8 @@ class BoxStore:
             account = {row["key"]: row for row in db.execute("SELECT * FROM account").fetchall()}
         items = {key: {"value": account[key]["value"], "updated_at": account[key]["updated_at"]}
                  for key in ITEMS if key in account}
-        return {"candies": {row["family"]: {key: row[key] for key in ("candy", "xl", "energy", "energy_kind", "updated_at")}
+        return {"candies": {row["family"]: {key: row[key]
+                                               for key in ("candy", "xl", "energy", "energy_kind", "updated_at")}
                             for row in rows},
                 "stardust": items.get("stardust"),
                 "items": items,
@@ -387,7 +388,8 @@ class BoxStore:
         if row is None:
             return None
         source = json.loads(row["approved_source"]) if row["approved_source"] else {}
-        return {"pokemon_id": row["id"], "code": code(row["code_number"]), "species": json.loads(row["data"]).get("species"),
+        return {"pokemon_id": row["id"], "code": code(row["code_number"]),
+                "species": json.loads(row["data"]).get("species"),
                 "revision": row["approved_revision"], "deleted": row["deleted_at"] is not None,
                 "change": row["approved_change"], "auto": source.get("kind") == "auto_save",
                 # Undo is offered while nothing changed the entry after this save.
@@ -515,7 +517,8 @@ class BoxStore:
         if number is None or not species:
             return False
         with self._read() as db:
-            return db.execute("SELECT 1 FROM codes WHERE species = ? AND number = ?", (species, number)).fetchone() is None
+            return db.execute("SELECT 1 FROM codes WHERE species = ? AND number = ?",
+                              (species, number)).fetchone() is None
 
     def by_code(self, species: str | None, value: str | None) -> dict | None:
         """The entry holding this code in this species, including removed ones (codes are never reused)."""
@@ -627,8 +630,10 @@ class BoxStore:
                 if old is None:
                     raise Conflict("이 개체에 번호가 없어 맞바꿀 수 없습니다.")
                 # Swap the two holders of the rows; both rows stay current.
-                db.execute("UPDATE codes SET pokemon_id = ? WHERE species = ? AND number = ?", (holder["id"], species, old))
-                db.execute("UPDATE codes SET pokemon_id = ? WHERE species = ? AND number = ?", (pokemon_id, species, number))
+                db.execute("UPDATE codes SET pokemon_id = ? WHERE species = ? AND number = ?",
+                           (holder["id"], species, old))
+                db.execute("UPDATE codes SET pokemon_id = ? WHERE species = ? AND number = ?",
+                           (pokemon_id, species, number))
             else:
                 db.execute("UPDATE codes SET current = 0 WHERE pokemon_id = ? AND current = 1", (pokemon_id,))
                 if target is not None:  # a reserved number, chosen on purpose
@@ -639,7 +644,8 @@ class BoxStore:
             changes = [(row, old, number)] + ([(holder, number, old)] if holder is not None else [])
             for changed, before, after in changes:
                 revision = changed["revision"] + 1
-                db.execute("UPDATE pokemon SET revision = ?, updated_at = ? WHERE id = ?", (revision, stamp, changed["id"]))
+                db.execute("UPDATE pokemon SET revision = ?, updated_at = ? WHERE id = ?",
+                           (revision, stamp, changed["id"]))
                 db.execute("INSERT INTO revisions VALUES (?, ?, 'updated', ?, ?, ?, ?)",
                            (changed["id"], revision, changed["data"], changed["data"],
                             json.dumps({"kind": "code_change", "from": code(before), "to": code(after),

@@ -54,7 +54,8 @@ MAX_NAMES = {"dynamax": "다이맥스", "gigantamax": "거다이맥스"}
 
 def _max_moves(entry: dict) -> str | None:
     moves = entry.get("max_moves") or []
-    return ", ".join(f"{m['name']} {'레벨 ' + str(m['level']) if m.get('level') else '잠김' if m.get('locked') else ''}".strip()
+    return ", ".join(
+        f"{m['name']} {'레벨 ' + str(m['level']) if m.get('level') else '잠김' if m.get('locked') else ''}".strip()
                      for m in moves) or None
 
 

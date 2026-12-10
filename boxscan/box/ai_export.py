@@ -26,8 +26,10 @@ GUIDE = """## 이 파일을 읽는 AI에게
 - 이 파일은 사용자의 포켓몬 GO 박스와, 사용자의 앱(포켓몬 GO 박스 스캔)이 계산한 전투 결과입니다.
 - **숫자는 다시 계산하지 마세요.** 레벨·CP·IV·피해·처치 시간은 앱이 게임 데이터와 전투 계산 엔진으로 낸 값입니다. 답할 때 이 값을 근거로 인용하고, 추측한 숫자를 만들지 마세요.
 - 표에 없는 포켓몬이나 값(`-`)은 "자료에 없음"이라고 답하세요. 빈 값은 0이 아니라 모른다는 뜻입니다.
-- 개체는 `종 + 관리 번호`(예: 마기라스 02)로 부르세요. 사용자는 게임 별명에 이 번호를 붙여 둡니다. 번호가 `-`인 개체는 그 종이 한 마리뿐이거나 진화 전이라 번호가 없으니 종 이름(같은 종이 여럿이면 CP도)으로 부르세요.
-- 레이드 전투 결과는 아래 `육성 판단 규칙`의 기준(혼자, 모두 기절하면 같은 파티를 살려 10초 뒤 재입장, 메가진화해 본 개체 1마리까지)으로 계산한 파티입니다. 보스를 쓰러뜨리는지 → 처치 시간 → 제한 시간 안에 준 피해 순으로 골랐습니다.
+- 개체는 `종 + 관리 번호`(예: 마기라스 02)로 부르세요. 사용자는 게임 별명에 이 번호를 붙여 둡니다. \
+번호가 `-`인 개체는 그 종이 한 마리뿐이거나 진화 전이라 번호가 없으니 종 이름(같은 종이 여럿이면 CP도)으로 부르세요.
+- 레이드 전투 결과는 아래 `육성 판단 규칙`의 기준(혼자, 모두 기절하면 같은 파티를 살려 10초 뒤 재입장, 메가진화해 본 개체 1마리까지)으로 계산한 파티입니다. \
+보스를 쓰러뜨리는지 → 처치 시간 → 제한 시간 안에 준 피해 순으로 골랐습니다.
 - 계산 가정과 한계는 맨 아래 `계산 기준`에 있습니다. 실전 처치 시간과는 아직 대조하지 않은 계산값입니다.
 - 강화 비용(별의모래·사탕), 기술머신, 최신 메타처럼 이 파일에 없는 정보는 일반 지식으로 답하되 이 파일의 값과 구분해서 말하세요."""
 
@@ -37,11 +39,13 @@ GROWTH_RULES = """## 육성 판단 규칙 (사용자가 정한 기준)
 - 목표는 레이드와 맥스배틀입니다. 트레이너 배틀은 고려하지 않습니다.
 - **레이드는 제한 시간 안에 넣는 피해가 가장 큰 파티**가 기준입니다. 기절은 상관없고, 6마리가 모두 기절하면 같은 파티를 살려 다시 들어갑니다. 여럿이 하면 어차피 깨므로 혼자 + 재입장으로 판단합니다.
 - 약점을 찌르는지가 아니라 실제 피해로 판단합니다. 보통 데미지라도 메가 보너스·버티는 힘으로 더 많이 넣는 포켓몬이 있습니다.
-- 메가: 메가진화해 본 개체는 언제든 다시 할 수 있다고 봅니다. 파티에는 1마리만 넣습니다. 처음 메가진화는 메가 에너지가 필요하고 종마다 비용이 다릅니다(사용자에게 확인). 그림자 포켓몬은 메가진화할 수 없습니다. 게임 데이터에 `+` 기술이 있는 메가는 그 기술을 씁니다.
+- 메가: 메가진화해 본 개체는 언제든 다시 할 수 있다고 봅니다. 파티에는 1마리만 넣습니다. 처음 메가진화는 메가 에너지가 필요하고 종마다 비용이 다릅니다(사용자에게 확인). \
+그림자 포켓몬은 메가진화할 수 없습니다. 게임 데이터에 `+` 기술이 있는 메가는 그 기술을 씁니다.
 - 레벨 상한은 L40입니다. 자주 쓰는 메가·주력 몇 마리만 XL사탕으로 L50까지 봅니다.
 - 별의모래는 20만을 남기고 계획합니다.
 - 사탕이 귀한 전설·환상(이상한 사탕 대상)은 같은 사탕으로 피해가 가장 많이 늘어나는 개체에 먼저 씁니다.
-- 강화와 맥스기술: Lv20 전후 다이맥스 개체는 강화가 먼저(Lv30 이상), Lv30 이상 주력은 맥스어택 Lv2(사탕 100개), Lv3(사탕XL)은 핵심 몇 마리에만 씁니다. 무한다이노는 강화 사탕이 약 10배이고 맥스기술 강화도 같은 사탕(1,200개)이라 Lv40까지 강화가 먼저입니다. 다이월·다이리커버리 해금은 방패왕 자마젠타가 있으면 우선순위가 낮습니다.
+- 강화와 맥스기술: Lv20 전후 다이맥스 개체는 강화가 먼저(Lv30 이상), Lv30 이상 주력은 맥스어택 Lv2(사탕 100개), Lv3(사탕XL)은 핵심 몇 마리에만 씁니다. \
+무한다이노는 강화 사탕이 약 10배이고 맥스기술 강화도 같은 사탕(1,200개)이라 Lv40까지 강화가 먼저입니다. 다이월·다이리커버리 해금은 방패왕 자마젠타가 있으면 우선순위가 낮습니다.
 - CP는 판단 기준이 아닙니다. 피해는 공격 수치와 기술로 정해지고, CP가 높아도 튼튼해서 높은 것일 수 있습니다.
 - 추천은 결론 → 할 일(개체 `종 + 관리 번호`, 레벨, 기술 변경) → 비용(별의모래·사탕·기술머신) → 효과(피해·처치 시간 변화) → 가정과 모르는 값 순서로 답합니다.
 - 메가레벨, 처음 메가진화 에너지 비용, 기술이 비어 있는 개체의 기술, 아이템 보유량처럼 판단에 필요한데 파일에 없는 값은 추측하지 말고 사용자에게 물어보세요."""
@@ -94,13 +98,15 @@ def _state(entry: dict, reference: Reference | None) -> str | None:
     if entry.get("shadow") is True:
         parts.append("그림자")
     if entry.get("max_state"):
-        moves = ", ".join(f"{m['name']} {'Lv' + str(m['level']) if m.get('level') else '잠김' if m.get('locked') else ''}".strip()
+        moves = ", ".join(
+            f"{m['name']} {'Lv' + str(m['level']) if m.get('level') else '잠김' if m.get('locked') else ''}".strip()
                           for m in entry.get("max_moves") or [])
         parts.append(MAX_NAMES.get(entry["max_state"], entry["max_state"]) + (f"({moves})" if moves else ""))
     mega = species_names.mega_info(reference, entry)
     if mega:
         status = (f"메가 Lv.{mega['level']}" if mega["level"] else "메가진화해 봄") if mega["evolved"] else "메가 가능"
-        parts.append(status + (f"(+기술 {', '.join(mega['plus_moves'])})" if mega["plus_moves"] and not mega["plus_off"] else ""))
+        parts.append(status + (f"(+기술 {', '.join(mega['plus_moves'])})"
+            if mega["plus_moves"] and not mega["plus_off"] else ""))
     return ", ".join(parts) or None
 
 
@@ -125,7 +131,8 @@ def _box(entries: list[dict], reference: Reference | None, candies: dict) -> lis
             entry.get("cp"), entry.get("max_hp"), _level(entry.get("level")),
             f"{iv['attack']}/{iv['defense']}/{iv['stamina']}" if iv else None,
             f"{round((iv['attack'] + iv['defense'] + iv['stamina']) / 45 * 100)}%" if iv else None,
-            _move_name(moves.get("fast"), reference), ", ".join(filter(None, charged)), _state(entry, reference), family,
+            _move_name(moves.get("fast"), reference), ", ".join(filter(None, charged)),
+            _state(entry, reference), family,
         ])
     return [f"## 내 박스 ({len(entries)}마리)", "",
             "종 뒤 기호: `*` 이로치, `♣` 반짝반짝, `◆` 배경. IV는 공격/방어/HP(0~15). 사탕은 `계열`의 사탕을 씁니다.", "",
@@ -155,7 +162,8 @@ def _clear(summary: dict) -> str:
         return "추천할 수 있는 개체 없음"
     scenarios = summary.get("scenarios")
     rejoins = (summary.get("rejoins") or {}).get("avg") if summary.get("rejoin_delay_s") is not None else None
-    return clear + (f" · 보스 기술 조합 {scenarios}가지 중 {summary.get('defeated_scenarios') or 0}가지에서 처치" if scenarios else "") \
+    return clear + (f" · 보스 기술 조합 {scenarios}가지 중 {summary.get('defeated_scenarios') or 0}가지에서 처치"
+                    if scenarios else "") \
         + (f" · 평균 재입장 {rejoins:g}번" if rejoins else "")
 
 
@@ -170,7 +178,8 @@ def _mega_line(comparison: dict | None) -> str | None:
         if not other or not other.get("member") or other == options.get("evolved") and key == "all":
             continue
         result = f"평균 {other['clear_s']:.1f}초에 처치" if other.get("clear_s") else f"평균 피해 {round(other['damage']):,}"
-        parts.append(f"{label} 중 {other['member']}{'(' + other['code'] + '번)' if other.get('code') else ''}을 넣으면 {result}")
+        parts.append(f"{label} 중 {other['member']}{'(' + other['code'] + '번)' if other.get('code') else ''}"
+                     f"을 넣으면 {result}")
     if not parts:
         return None
     plain = (f"메가 없이 평균 {base['clear_s']:.1f}초" if base and base.get("clear_s")
@@ -207,7 +216,8 @@ def _battles(raids: list[tuple[dict, dict]]) -> list[str]:
 
 ASSUMPTIONS = [
     "레벨: 종·CP·최대 HP·IV를 게임 데이터의 종족값·CP 배율과 맞춰 구했습니다. 하나로 정해지지 않으면 후보를 적었습니다.",
-    "레이드 계산: 혼자 기준, 전원 체력 가득·에너지 0에서 시작, 스페셜어택은 에너지가 차면 바로 사용, 보스 기술 조합은 모두 같은 비중으로 평균. 6마리가 모두 기절하면 10초 뒤 같은 파티가 체력 가득으로 재입장합니다(기력의조각 등 회복 아이템은 따지지 않음). 친구·파티 파워·베스트 파트너 보너스는 넣지 않았습니다.",
+    "레이드 계산: 혼자 기준, 전원 체력 가득·에너지 0에서 시작, 스페셜어택은 에너지가 차면 바로 사용, 보스 기술 조합은 모두 같은 비중으로 평균. "
+    "6마리가 모두 기절하면 10초 뒤 같은 파티가 체력 가득으로 재입장합니다(기력의조각 등 회복 아이템은 따지지 않음). 친구·파티 파워·베스트 파트너 보너스는 넣지 않았습니다.",
     "회피: 보스 스페셜어택을 피하면 일부 피해만 받고 잠깐 공격하지 못한다고 봅니다. 회피는 항상 성공한다고 가정합니다.",
     "메가진화: 한 번 메가진화한 개체는 언제든 다시 할 수 있다고 보고, 메가에너지·재사용 대기는 따지지 않습니다. 게임 데이터에 '+' 기술이 있는 메가는 쓸 수 있다고 가정합니다.",
     "맥스배틀·그림자 레이드의 일부 수치(맥스 보스 공격 간격·회피 50%, 그림자 격앙)는 공식 수치가 없어 커뮤니티 추정값입니다.",

@@ -90,7 +90,8 @@ def router(ctx: Context) -> APIRouter:
                     continue
                 try:  # cached per boss, box and options; raids follow the growth rules (mega, rejoin)
                     options = ai_export.RAID_OPTIONS if boss["kind"] == "raid" else {}
-                    battles.append((boss, boss_recommend.recommend(store.root, data, entries, boss, options)["summary"]))
+                    battles.append((boss,
+                        boss_recommend.recommend(store.root, data, entries, boss, options)["summary"]))
                 except raid.RaidError:
                     continue
         content = ai_export.markdown(entries, data, box_of().candies(), export.app_version(), battles,

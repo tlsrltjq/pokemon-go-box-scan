@@ -275,7 +275,8 @@ def pokemon(name: str, reference: Reference | None, english: dict[str, int] | No
 
 PREFIXES = {"Mega", "Primal", "Shadow", *REGIONAL}
 MAX_WORDS = {"Dynamax": "다이맥스", "Gigantamax": "거다이맥스"}
-REGION_FORMS = {"Alolan": "Alola", "Galarian": "Galarian", "Hisuian": "Hisuian", "Paldean": "Paldea"}  # game data form codes
+# Game data form codes of the regional prefixes
+REGION_FORMS = {"Alolan": "Alola", "Galarian": "Galarian", "Hisuian": "Hisuian", "Paldean": "Paldea"}
 
 
 def featured(name: str, reference: Reference | None, english: dict[str, int] | None = None) -> list[dict]:
@@ -366,7 +367,8 @@ def view(listing: dict | None, reference: Reference | None, now: datetime | None
                           if spotlight.get("name") else None),
             "spawns": [pokemon(str(s.get("name", "")), reference, english)["name"]
                        for s in community.get("spawns") or [] if isinstance(s, dict) and s.get("name")],
-            "bonuses": [str(b.get("text")) for b in community.get("bonuses") or [] if isinstance(b, dict) and b.get("text")],
+            "bonuses": [str(b.get("text")) for b in community.get("bonuses") or []
+                        if isinstance(b, dict) and b.get("text")],
         }
         item["page_tier"] = (listing.get("page_tiers") or {}).get(event["id"])
         item["page_raids"] = page_raid_bosses(event, listing.get("page_raids"), reference, english)

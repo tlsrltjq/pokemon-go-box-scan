@@ -29,7 +29,8 @@ Max Battles: a Max Attack's power does not depend on the moves, only on its leve
 its type is the fast attack's (G-Max: its own move). So the attack ranking is attack × STAB × power. The
 game data does not say which species have been released as Dynamax, so the Max lists hold only species
 known to be Dynamax: the release list (releases.py) and current Max Battle bosses, or before the first
-refresh those with a G-Max move in the game data. The user's box does not change what is ranked. 검왕 자시안, 방패왕 자마젠타 and 무한다이노 cannot Dynamax but fight in Max Battles
+refresh those with a G-Max move in the game data. The user's box does not change what is ranked.
+검왕 자시안, 방패왕 자마젠타 and 무한다이노 cannot Dynamax but fight in Max Battles
 with their own Max move (거수참·거수탄 at a Max Attack's power, 다이맥스포 at a G-Max move's): they are listed
 when released, without the 다이맥스 prefix.
 
@@ -96,7 +97,8 @@ def _learnset(reference: Reference, pokemon_id: int, form: str) -> dict[str, lis
     """The form's moves plus what a fusion or form change into it gives. A move that replaces an Elite TM
     move (큐레무's 얼어붙은세계 -> 콜드플레어) is marked elite too; one that comes with the change itself
     (네크로즈마 합체, 자시안 검왕의 모습 from 아이언헤드) is not."""
-    learnset = {role: list(moves) for role, moves in ((reference.learnsets or {}).get(f"{pokemon_id}|{form}") or {}).items()
+    learnset = {role: list(moves)
+                for role, moves in ((reference.learnsets or {}).get(f"{pokemon_id}|{form}") or {}).items()
                 if isinstance(moves, list)}
     if (reference.learnsets or {}).get(f"{pokemon_id}|{form}", {}).get("shadow"):
         learnset["shadow"] = True
@@ -129,7 +131,8 @@ def _label(species: str, pokemon_id: int, form: str, temp: str | None = None, sh
     return ("그림자 " if shadow else "") + name
 
 
-def _hit(reference: Reference, move: raid.Move, attack: float, types: list[str], target: str, boost: dict | None) -> int:
+def _hit(reference: Reference, move: raid.Move, attack: float, types: list[str], target: str,
+         boost: dict | None) -> int:
     stab = reference.battle.get("sameTypeAttackBonusMultiplier", 1.2) if move.type in types else 1.0
     effective = SUPER_EFFECTIVE if move.type == target else 1.0
     mega = 1.0
@@ -213,8 +216,8 @@ def raid_lists(reference: Reference, megas: set | None = None,
                         for rule in ("pure", "every") if both else ("every",):
                             if best[rule] is None or er > best[rule]["score"]:
                                 best[rule] = {"score": er, "dps": dps, "tdo": tdo, "fast": fast, "charged": charged,
-                                              "elite": [m.name for m, e in ((fast, fast_elite), (charged, charged_elite))
-                                                        if e]}
+                                              "elite": [m.name for m, e in ((fast, fast_elite),
+                                                                            (charged, charged_elite)) if e]}
                 for rule, found in (("pure", pure), ("every", every)):
                     line = best[rule]
                     if line:
@@ -241,7 +244,8 @@ def known_dynamax(reference: Reference, extra: list[tuple[str, str | None, str]]
     known: dict[tuple[int, str], set] = {}
     for state, kind in (("dynamax", "dynamax"), ("gigantamax", "gigantamax")):
         for dex, form in (released or {}).get(kind, ()):
-            shared = [key.split("|", 1)[1] for key in list(reference.type_forms or {}) + list(reference.move_forms or {})
+            shared = [key.split("|", 1)[1]
+                      for key in list(reference.type_forms or {}) + list(reference.move_forms or {})
                       if key.startswith(f"{dex}|")]
             forms = [s.form or "Normal" for s in reference.stats.get(dex, [])] + shared if form == "*" else [form]
             for each in forms:

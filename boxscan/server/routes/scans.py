@@ -159,9 +159,11 @@ def router(ctx: Context) -> APIRouter:
         for index, individual in enumerate(job["analysis"]["individuals"]):
             individual["approval"] = box.approval(str(scan_id), index)
             # The same rule as the automatic save, with the same normalized species and IV (autosave.match_target).
-            individual["code_match"] = _code_match(autosave.match_target(individual, box, normalized.get(index), entries))
+            individual["code_match"] = _code_match(
+                autosave.match_target(individual, box, normalized.get(index), entries))
             individual["evolution"] = None
-            if individual["approval"] is None and (individual["code_match"] or {}).get("status") not in ("match", "sole"):
+            if (individual["approval"] is None
+                    and (individual["code_match"] or {}).get("status") not in ("match", "sole")):
                 # Saved before as the pre-evolution (the nickname still says 미뇽01 on a 신뇽).
                 individual["evolution"] = evolution.find(individual, autosave.raw_values(individual)["iv"],
                                                          box, data, entries)

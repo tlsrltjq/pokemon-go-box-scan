@@ -139,7 +139,8 @@ class AutoSaveTests(unittest.TestCase):
             with mock.patch("boxscan.gamedata.reference.load", return_value=None):
                 autosave.after_analysis(self.store, "s1")  # without game data nothing would pass
             run.assert_not_called()
-            with mock.patch("boxscan.gamedata.reference.load", return_value=object()),                     mock.patch("sys.stderr", new_callable=io.StringIO) as log:
+            with mock.patch("boxscan.gamedata.reference.load", return_value=object()), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as log:
                 run.side_effect = RuntimeError("boom")
                 autosave.after_analysis(self.store, "s1")  # never breaks the analysis, only logs
             self.assertIn("RuntimeError: boom", log.getvalue())

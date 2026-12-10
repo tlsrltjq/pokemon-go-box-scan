@@ -15,7 +15,9 @@ from . import max_battle, raid
 from .bosses import root
 
 KEEP_CACHE = 300
-SUMMARY_VERSION = 6  # bump when summary() gains fields or names change (3: 테오키스 (어택폼), 4: mega parties, 5: rejoins, 6: 1~2마리 반복), so saved results are computed again
+# Bump when summary() gains fields or names change, so saved results are computed again
+# (3: 테오키스 (어택폼), 4: mega parties, 5: rejoins, 6: 1~2마리 반복).
+SUMMARY_VERSION = 6
 
 # Fields that never change a recommendation: editing only these keeps the saved results.
 UNUSED_FIELDS = ("revision", "created_at", "updated_at", "cp_source", "background", "lucky", "candy_family")

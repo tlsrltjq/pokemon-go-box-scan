@@ -145,7 +145,8 @@ class Checker:
         self.temp: dict[tuple[int, str], bool] = {}
         for row in rows:
             if row["temp"]:
-                self.temp[(row["dex"], row["temp"])] = self.temp.get((row["dex"], row["temp"]), False) or row["released"]
+                self.temp[(row["dex"], row["temp"])] = (self.temp.get((row["dex"], row["temp"]), False)
+                                                         or row["released"])
                 continue
             target = self.shadow if row["shadow"] else self.plain
             found = target.setdefault(row["dex"], {})

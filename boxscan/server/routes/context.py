@@ -91,7 +91,8 @@ class Context:
             bosses = []
         for boss in bosses:
             if boss.get("species"):
-                extra.append((boss["species"], boss.get("form"), "gigantamax" if boss.get("tier") == "gmax" else "dynamax"))
+                extra.append((boss["species"], boss.get("form"),
+                              "gigantamax" if boss.get("tier") == "gmax" else "dynamax"))
         try:
             saved = releases.current(self.store.root)
         except (OSError, ValueError, KeyError):

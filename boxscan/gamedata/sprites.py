@@ -33,7 +33,8 @@ FORM_SUFFIX = {"alola": "alola", "alolan": "alola", "galarian": "galar", "galar"
                "hisui": "hisui", "paldea": "paldea", "paldean": "paldea"}
 # Forms that are the species' plain sprite in the source.
 DEFAULT_FORMS = {"normal", "incarnate", "altered", "land", "ordinary", "aria", "standard", "average", "midday",
-                 "baile", "shield", "solo", "red_striped", "plant", "west", "overcast", "disguised", "amped", "full_belly",
+                 "baile", "shield", "solo", "red_striped", "plant", "west", "overcast", "disguised", "amped",
+                 "full_belly",
                  "hero", "zero", "family_of_four", "curly", "two_segment", "green_plumage", "chest", "single_strike"}
 # Game master species names whose Showdown id is spelled differently.
 SPECIES_IDS = {"nidoranfemale": "nidoranf", "nidoranmale": "nidoranm"}
@@ -171,5 +172,6 @@ def download(data_dir: Path, names: list[str], reference, fetch=None, workers: i
 def status(data_dir: Path, names: list[str]) -> dict:
     folder = root(data_dir)
     stored = [p for p in folder.glob("*.png") if NAME.fullmatch(p.name)] if folder.is_dir() else []
-    return {"stored": len(stored), "bytes": sum(p.stat().st_size for p in stored), "missing": len(missing(data_dir, names)),
+    return {"stored": len(stored), "bytes": sum(p.stat().st_size for p in stored),
+            "missing": len(missing(data_dir, names)),
             "wanted": len(names), "source": SOURCE_NAME, "source_home": SOURCE_HOME}

@@ -132,7 +132,8 @@ class Reference:
         if not forms:
             return []
         prefix = f"{forms[0].pokemon_id}|"
-        return [f.form for f in forms] + [key[len(prefix):] for key in (self.type_forms or {}) if key.startswith(prefix)]
+        return [f.form for f in forms] + [key[len(prefix):] for key in (self.type_forms or {})
+                                          if key.startswith(prefix)]
 
     def candy_name(self, korean_name: str | None) -> str | None:
         """The species whose name the candy carries: 마기라스 -> 애버라스."""
@@ -360,7 +361,8 @@ def _max_data(master: list[dict], move_names_csv: bytes) -> tuple[dict, dict, di
             else:
                 kind = "gmax" if vfx.startswith("GMAX_") else "attack"
                 name = english.get(_move_key(vfx)) or CLIENT_MAX_NAMES.get(vfx)
-            moves[template] = {"type": _type(settings.get("pokemonType")), "kind": kind, "name": name, "vfx": vfx.lower()}
+            moves[template] = {"type": _type(settings.get("pokemonType")), "kind": kind, "name": name,
+                               "vfx": vfx.lower()}
         if "breadMoveMappings" in data:
             by_type = {_type(m["type"]): m["move"] for m in data["breadMoveMappings"].get("mappings", [])}
         if "sourdoughMoveMappingSettings" in data:
@@ -400,7 +402,8 @@ def _battle_data(master: list[dict]):
             if form == "Normal":
                 for override in settings.get("tempEvoOverrides") or []:
                     kind = str(override.get("tempEvoId", "")).removeprefix("TEMP_EVOLUTION_")
-                    found = [t for t in (_type(override.get("typeOverride1")), _type(override.get("typeOverride2"))) if t]
+                    found = [t for t in (_type(override.get("typeOverride1")), _type(override.get("typeOverride2")))
+                             if t]
                     if kind and found:
                         types[f"{int(match[1])}|{kind}"] = found
         move = data.get("moveSettings")

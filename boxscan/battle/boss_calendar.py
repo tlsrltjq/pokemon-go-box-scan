@@ -86,7 +86,8 @@ def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict]
     empty on 2026-11-29): Pokémon named in a Max Battle Day or Max Monday that is on now or starts
     within a week. Gigantamax is the 거다이맥스 tier; a Dynamax boss's tier is not published, so it is
     calculated as 3성 and said to be a guess, unless the event's page states the tier (page_tier from
-    the calendar view) or the user chose the tier seen in the game (chosen, from chosen_tiers, first). Bosses the source already lists are skipped."""
+    the calendar view) or the user chose the tier seen in the game (chosen, from chosen_tiers, first).
+    Bosses the source already lists are skipped."""
     if not calendar or reference is None:
         return []
     chosen = chosen or {}
@@ -103,7 +104,8 @@ def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict]
             pokemon_id = pokemon.get("dex")
             if not pokemon_id or not pokemon.get("species"):
                 continue
-            form = pokemon.get("form") if pokemon.get("form") and known_form(reference, pokemon_id, pokemon["form"]) else None
+            form = (pokemon.get("form") if pokemon.get("form") and known_form(reference, pokemon_id, pokemon["form"])
+                    else None)
             if (pokemon["species"], form) in taken:
                 continue
             taken.add((pokemon["species"], form))
@@ -126,8 +128,8 @@ def calendar_max(reference: Reference, calendar: dict | None, listed: list[dict]
                 "label": pokemon["species"] + (f" ({form_name})" if form_name else ""),
                 "species": pokemon["species"], "pokemon_id": pokemon_id, "form": form, "form_name": form_name,
                 "temp": None, "temp_name": None, "variant": None, "tier": tier,
-                "tier_name": max_battle.RULESET["tiers"][tier]["name"] + {"chosen": " (직접 고름)", "page": "",
-                                                                           "calendar": "", "guess": " (짐작)"}[tier_source],
+                "tier_name": max_battle.RULESET["tiers"][tier]["name"]
+                    + {"chosen": " (직접 고름)", "page": "", "calendar": "", "guess": " (짐작)"}[tier_source],
                 "tier_source": tier_source, "shadow": False,
                 "types": [raid.TYPE_NAMES.get(t, t) for t in raid.types_of(reference, pokemon_id, form)],
                 "calendar_event": {k: event.get(k) for k in ("name", "type_name", "start", "end", "status", "link")},
@@ -237,7 +239,8 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
             for boss in (b for b in on_page if b["mapped"]):
                 names.append(boss["name"])
                 if _key(boss) not in listed and all(m["name"] != boss["name"] for m in missing):
-                    missing.append({"name": boss["name"], "dex": boss["dex"], "temp": boss["temp"], "event": event["name"],
+                    missing.append({"name": boss["name"], "dex": boss["dex"], "temp": boss["temp"],
+                                    "event": event["name"],
                                     "start": _minutes(event["start"]), "end": _minutes(event["end"]),
                                     "species": boss["species"], "shadow": boss["shadow"], "form": boss.get("form"),
                                     "link": event.get("link"), "tier": tier, "event_type": event["type"]})
@@ -264,7 +267,8 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
     manifest = calendar["manifest"]
     return {
         "now": _minutes(now), "list_fetched_at": _minutes(fetched),
-        "calendar_version": manifest.get("version"), "calendar_fetched_at": _minutes(_local(manifest["fetched_at"], tz)),
+        "calendar_version": manifest.get("version"),
+        "calendar_fetched_at": _minutes(_local(manifest["fetched_at"], tz)),
         "live_rotations": sum(1 for e in rotations if live(e)),
         "started_after_fetch": started, "missing": missing, "not_in_calendar": extra, "replaced": replaced,
         "unmapped": unmapped,
@@ -307,7 +311,8 @@ def _calendar_raid(reference: Reference, missing: dict, index: int) -> dict | No
         "tier": tier, "tier_name": raid.RULESET["tiers"][tier]["name"], "shadow": shadow,
         "types": [raid.TYPE_NAMES.get(t, t) for t in raid.types_of(reference, pokemon_id, form, temp)],
         "calendar_event": {"name": missing["event"], "type_name": events.TYPE_NAMES.get(kind, kind),
-                           "start": missing["start"], "end": missing["end"], "status": "live", "link": missing.get("link")},
+                           "start": missing["start"], "end": missing["end"], "status": "live",
+                           "link": missing.get("link")},
     }
 
 

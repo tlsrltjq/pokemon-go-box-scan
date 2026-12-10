@@ -154,7 +154,8 @@ def mega_preview(reference: Reference | None, entry: dict) -> list[dict]:
         for role, item in own:
             move = find_move(reference, (item or {}).get("move_id"))
             if move:
-                listed.append({"role": role, "name": item.get("name") or move.name, "type": TYPE_NAMES.get(move.type, move.type),
+                listed.append({"role": role, "name": item.get("name") or move.name,
+                               "type": TYPE_NAMES.get(move.type, move.type),
                                "power": move.power, "stab": move.type in types})
         plus = ((reference.mega_moves or {}).get(pokemon_id) or {}).get(kind)
         if plus and entry.get("mega_move_off") is not True:
@@ -201,7 +202,8 @@ def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tupl
     # Fused or other forms show their own name (블랙큐레무), like the box does.
     # A fused form has its own name (블랙큐레무); other forms are shown after the species.
     form_name = entry.get("form_name") if form != "Normal" else None
-    marks = "".join(mark for key, mark in (("shiny", "*"), ("lucky", "♣"), ("background", "◆")) if entry.get(key) is True)
+    marks = "".join(mark for key, mark in (("shiny", "*"), ("lucky", "♣"), ("background", "◆"))
+                    if entry.get(key) is True)
     name = temp_name(species, temp) + marks if temp else (
         # 블랙큐레무 already names the species; 어택폼 or 방패왕의 모습 alone would hide it (테오키스 (어택폼)).
         form_name + marks if form_name and species in form_name else
@@ -224,7 +226,8 @@ def attacker(reference: Reference, entry: dict, temp: str | None = None) -> tupl
         info["mega"] = {"kind": temp, "name": TEMP_NAMES.get(temp, temp), "boost_types": boosted,
                         "same_type": boosts.get("same_type", 1.0), "different_type": boosts.get("different_type", 1.0),
                         "plus_move": plus.name if plus else None, "plus_confirmed": confirmed,
-                        "evolved": temp in evolved_kinds(entry, list((reference.temp_stats or {}).get(stats.pokemon_id, {}))),
+                        "evolved": temp in evolved_kinds(
+                            entry, list((reference.temp_stats or {}).get(stats.pokemon_id, {}))),
                         "level": entry.get("mega_level")}
     return Fighter(entry["id"], name, attack, defense, int(hp), types, fast, charged, info), None
 
@@ -336,7 +339,8 @@ def simulate(reference: Reference, party: list[tuple[Fighter, int]], foe: dict, 
             boss_hp -= total
             stats[current]["damage"] += dealt
             energy = min(max_energy, energy + gained)
-            boss_energy = min(max_energy, boss_energy + math.ceil(dealt * settings["bossEnergyRegenerationPerHealthLost"]))
+            boss_energy = min(max_energy,
+                              boss_energy + math.ceil(dealt * settings["bossEnergyRegenerationPerHealthLost"]))
             if boss_hp <= 0:
                 defeated, end_time = True, time
             elif shadow and enraged_ms is None and boss_hp <= shadow["enrage_at"] * foe["hp"]:
@@ -602,7 +606,8 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
         teams += [team[::-1] for team in teams if len(team) == 2]
     for team in teams:
         party = [(c["fighter"], c["choice"]) for c in team]
-        key = f"party|{battle}|{rejoin_delay_s}|{loop}|" + "|".join(f"{_fighter_key(f)}#{choice}" for f, choice in party)
+        key = (f"party|{battle}|{rejoin_delay_s}|{loop}|"
+               + "|".join(f"{_fighter_key(f)}#{choice}" for f, choice in party))
         runs = _remembered(key, lambda: [simulate(reference, party, foe, f, ch, limit_s, weather, rejoin_delay_s,
                                                   trainers, dodge, loop) for f, ch in scenarios])
         score = _run_rank(runs)
@@ -717,7 +722,8 @@ def _mega_comparison(reference, entries, species, tier, args, kwargs, mode, chos
     chosen is the six-Pokémon report already calculated in mode, or None (a loop was asked for)."""
     pool = _mega_pool(reference, entries)
     def kinds(entry):
-        return list((reference.temp_stats or {}).get(reference.korean_names.get((entry.get("species") or "").strip()), {}))
+        return list((reference.temp_stats or {}).get(
+            reference.korean_names.get((entry.get("species") or "").strip()), {}))
     counts = {"all": len(pool), "evolved": sum(1 for entry in pool if evolved_kinds(entry, kinds(entry)))}
     outcomes = {} if chosen is None else {mode: chosen}
 
@@ -828,7 +834,8 @@ def compare_weather(reference: Reference, entries: list[dict], species: str, tie
     rows = []
     for weather, name in WEATHER_NAMES.items():
         result = recommend(reference, entries, species, tier,
-                           **{**options, "weather": weather, "compare_mega": False, "compare_loop": False, "compare_shadow": False})
+                           **{**options, "weather": weather, "compare_mega": False, "compare_loop": False,
+                              "compare_shadow": False})
         if result["result"]:
             r = result["result"]
             rows.append({"weather": weather, "name": name, "damage": r["damage"], "clear_s": r["clear_s"],
@@ -891,7 +898,8 @@ def _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, r
             shortfall=False, mega="off", dodge=True, style="party") -> dict:
     shadow = foe.get("shadow")
     shadow_notes = [] if not shadow else [
-        f"그림자 레이드: 보스 HP가 {shadow['enrage_at'] * 100:.0f}% 남으면 격앙해 공격 ×{shadow['attack']:g}, 방어 ×{shadow['defense']:g}가 됩니다. "
+        f"그림자 레이드: 보스 HP가 {shadow['enrage_at'] * 100:.0f}% 남으면 격앙해 "
+        f"공격 ×{shadow['attack']:g}, 방어 ×{shadow['defense']:g}가 됩니다. "
         "공식 안내에는 수치가 없어 커뮤니티 추정값을 기본으로 쓰며, 화면에서 바꿀 수 있습니다.",
         "격앙 시점은 내 피해만으로 계산합니다. 다른 트레이너가 함께 때리면 더 빨리 격앙합니다.",
         ("정화 크리스탈로 진정하지 않는 경우입니다." if shadow.get("calm_after_ms") is None
@@ -932,7 +940,8 @@ def _report(reference, foe, limit_s, weather, rejoin_delay_s, scenarios, team, r
         }
     return {
         "engine": ENGINE_VERSION, "ruleset": RULESET["version"], "reference": reference.version,
-        "boss": {k: foe[k] for k in ("species", "form", "form_name", "temp", "tier", "tier_name", "hp")} | {"shadow": bool(shadow)}
+        "boss": {k: foe[k] for k in ("species", "form", "form_name", "temp", "tier", "tier_name", "hp")}
+        | {"shadow": bool(shadow)}
         | {"dex": reference.korean_names.get(foe["species"])}
         | {"types": [TYPE_NAMES.get(t, t) for t in foe["types"]],
            "attack": round(foe["attack"], 1), "defense": round(foe["defense"], 1), "moves": _boss_moves(foe)},

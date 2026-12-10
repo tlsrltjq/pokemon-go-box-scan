@@ -1,4 +1,5 @@
-"""Live capture: read a mirrored iPhone screen (iPhone Mirroring, AirPlay or QuickTime with a cable) while the user browses.
+"""Live capture: read a mirrored iPhone screen (iPhone Mirroring, AirPlay or QuickTime with a cable) while
+the user browses.
 
 The Swift helper (platforms/mac/window_capture.swift) captures one window on this Mac. It streams small frames
 at FPS for the IV bars and saves one 720 px JPEG per second for OCR, the same sampling as an
@@ -264,7 +265,8 @@ class Manager:
         return windows
 
     def _stream_command(self, tool: Path, window: int, folder: Path) -> list[str]:
-        command = [str(tool), "stream", str(window), str(folder), str(FPS), str(MAX_SECONDS), str(ivbars.REFERENCE_WIDTH)]
+        command = [str(tool), "stream", str(window), str(folder), str(FPS), str(MAX_SECONDS),
+                   str(ivbars.REFERENCE_WIDTH)]
         if self._listed.get(window, {}).get("bundle") in FRAMELESS_BUNDLES:
             command.append("plain")  # QuickTime: its edge is the game's, not a window frame
         return command

@@ -141,7 +141,8 @@ def _power_up(group: list[dict]) -> dict | None:
     dust = vote([f["power_up"]["stardust"] for f in group if f.get("power_up")])
     if dust is None:
         return None
-    candy = vote([f["power_up"]["candy"] for f in group if f.get("power_up") and f["power_up"].get("candy") is not None])
+    candy = vote([f["power_up"]["candy"] for f in group
+                  if f.get("power_up") and f["power_up"].get("candy") is not None])
     return {"stardust": dust["value"], "candy": candy["value"] if candy else None,
             "votes": dust["votes"], "observations": dust["observations"]}
 

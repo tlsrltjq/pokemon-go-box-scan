@@ -97,7 +97,8 @@ def parse_mega(text: str) -> list[dict]:
             temp = TEMP.get(code.strip())
             if temp:
                 # a row without its own date shares the one above (X and Y forms, rowspan)
-                rows.append({"dex": int(dex), "temp": temp, "name": name, "date": last if not found else found.group(1)})
+                rows.append({"dex": int(dex), "temp": temp, "name": name,
+                             "date": last if not found else found.group(1)})
     return rows
 
 
@@ -172,5 +173,6 @@ def released(listing: dict | None, today: date | None = None) -> dict | None:
     out = {}
     for kind in PARSERS:
         key = "temp" if kind == "mega" else "form"
-        out[kind] = {(row["dex"], row[key]) for row in listing.get(kind, []) if row.get("date") and row["date"] <= today}
+        out[kind] = {(row["dex"], row[key]) for row in listing.get(kind, [])
+                     if row.get("date") and row["date"] <= today}
     return out

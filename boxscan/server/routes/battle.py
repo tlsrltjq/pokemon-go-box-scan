@@ -36,7 +36,8 @@ def router(ctx: Context) -> APIRouter:
             forms_source = {"credit": manifest["credit"], "fetched_at": manifest["fetched_at"],
                             "released": manifest["counts"]["released"]}
         # Plain JSON (no FastAPI encoder walk over the ~4,300 lines: about a second, 2026-12-09)
-        return JSONResponse({"kinds": rankings.KINDS, "limit": rankings.LIMIT, "show": rankings.SHOW, "level": rankings.LEVEL,
+        return JSONResponse({"kinds": rankings.KINDS, "limit": rankings.LIMIT, "show": rankings.SHOW,
+                             "level": rankings.LEVEL,
                              "releases": source, "availability": forms_source,
                              "types": [{"code": t, "name": raid.TYPE_NAMES.get(t, t)} for t in rankings.TYPES],
                              "lists": lists})
