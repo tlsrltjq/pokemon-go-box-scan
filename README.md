@@ -500,7 +500,8 @@ boxscan/           패키지는 한쪽으로만 기댑니다: gamedata ← scan 
     video.py       FFmpeg 프레임 추출 (분석 뒤 할 일은 부르는 쪽이 넘김)
     analysis.py    OCR·IV 판독 후보를 analysis.json으로 저장
     ocr.py         이 컴퓨터의 OCR 엔진 고르기·실행 (BOXSCAN_OCR로 직접 지정 가능)
-    fields.py      OCR 원문에서 CP·HP·종 후보 추출, 개체 구간 나누기
+    fields.py      OCR 원문에서 CP·HP·종·기술 후보 추출 (프레임 한 장씩)
+    grouping.py    프레임을 개체별로 묶고 칸마다 투표
     ivbars.py      원본 영상의 조사 화면 IV 막대 판독
     live.py        미러링한 iPhone 창의 실시간 캡처·판독 (Mac 전용)
     hangul.py      한글 OCR 오독 보정
@@ -518,6 +519,7 @@ boxscan/           패키지는 한쪽으로만 기댑니다: gamedata ← scan 
     export.py      박스 Excel 내보내기 (포켓몬 목록·기술·메타데이터)
     ai_export.py   내 AI(Claude·ChatGPT)에 올릴 박스·추천 결과 Markdown 내보내기
   battle/          전투: 계산·보스·순위
+    common.py      레이드·맥스배틀 공통 부품(기술·타입 찾기, 피해 공식, 회피 설정, 순위 기준)
     raid.py        일반 레이드 전투 계산과 파티·순서 추천
     max_battle.py  맥스배틀(다이맥스·거다이맥스) 계산과 3마리 순서·맥스 기술 계획 추천
     bosses.py      현재 레이드·맥스배틀 보스 목록 내려받기·저장·게임 데이터에 맞추기 (data/raid-bosses/)

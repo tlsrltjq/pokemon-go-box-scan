@@ -50,6 +50,8 @@ from ..gamedata import level as level_rules
 from ..gamedata.forms import display_name
 from ..gamedata.reference import Reference
 from ..gamedata.species import TEMP_NAMES, evolved_kinds, mega_evolved
+from .common import (DODGE_MODES, DODGE_MS_DEFAULT, DODGE_REDUCTION_DEFAULT, TYPE_NAMES,  # noqa: F401
+                     WEATHER_NAMES, Move, RaidError, damage, dodge_settings, find_move, rank, types_of)
 
 ENGINE_VERSION = "raid-sim/5"
 PARTY_SIZE = 6
@@ -64,9 +66,6 @@ FLEE_LOCK_MS = 15_000
 LOOP_REJOIN_DEFAULT_S = 10
 PARTY_STYLES = ("party", "loop")
 BOSS_EXTRA_DELAY_MS = 500
-# Game master battleSettings values, used when the saved reference predates reading them.
-DODGE_REDUCTION_DEFAULT = 0.75
-DODGE_MS_DEFAULT = 500
 
 # Raid tiers. HP and CPM as listed on Bulbapedia's "Raid Battle (GO)" page (checked 2026-11-16);
 # the 22,500 HP tier as listed by GamePress. Time limits are the app's scenario defaults, not
@@ -85,28 +84,6 @@ RULESET = {
         "https://gamepress.gg/pokemongo/q-a/raid-boss-cp-multiplier",
     ],
 }
-WEATHER_NAMES = {"": "날씨 보너스 없음", "CLEAR": "맑음", "RAINY": "비", "PARTLY_CLOUDY": "구름 조금",
-                 "OVERCAST": "흐림", "WINDY": "바람", "SNOW": "눈", "FOG": "안개"}
-TYPE_NAMES = {"NORMAL": "노말", "FIGHTING": "격투", "FLYING": "비행", "POISON": "독", "GROUND": "땅",
-              "ROCK": "바위", "BUG": "벌레", "GHOST": "고스트", "STEEL": "강철", "FIRE": "불꽃", "WATER": "물",
-              "GRASS": "풀", "ELECTRIC": "전기", "PSYCHIC": "에스퍼", "ICE": "얼음", "DRAGON": "드래곤",
-              "DARK": "악", "FAIRY": "페어리"}
-
-
-class RaidError(ValueError):
-    """The request cannot be calculated. The message is shown to the user."""
-
-
-@dataclass
-class Move:
-    move_id: str
-    name: str
-    type: str
-    power: float
-    energy: int
-    duration_ms: int
-    damage_ms: int
-    bonus: float = 1.0  # mega "+" moves get a multiplier by mega level
 
 
 @dataclass
@@ -120,20 +97,6 @@ class Fighter:
     fast: Move
     charged: list[Move]
     info: dict = field(default_factory=dict)
-
-
-def find_move(reference: Reference, move_id: str | None) -> Move | None:
-    stats = (reference.move_stats or {}).get(move_id or "")
-    if not stats or not stats.get("duration_ms"):
-        return None
-    return Move(move_id, reference.move_names.get(move_id, move_id), stats["type"], stats["power"],
-                stats["energy"], stats["duration_ms"], stats["damage_start_ms"])
-
-
-def types_of(reference: Reference, pokemon_id: int, form: str | None, temp: str | None = None) -> list[str]:
-    types = reference.types or {}
-    return (types.get(f"{pokemon_id}|{temp}") if temp else None) or types.get(f"{pokemon_id}|{form or 'Normal'}") \
-        or types.get(f"{pokemon_id}|Normal") or []
 
 
 def boss(reference: Reference, species: str, tier: str, form: str | None = None,
@@ -294,22 +257,6 @@ def mega_bonus(fighter: Fighter, move: Move) -> float:
     return boost * move.bonus
 
 
-def damage(reference: Reference, move: Move, attack: float, defense: float, attacker_types: list[str],
-           defender_types: list[str], weather_types: list[str], bonus: float = 1.0) -> int:
-    stab = reference.battle["sameTypeAttackBonusMultiplier"] if move.type in attacker_types else 1.0
-    boost = 1.2 if move.type in weather_types else 1.0
-    effective = math.prod(reference.type_chart[move.type][t] for t in defender_types)
-    return math.floor(0.5 * move.power * attack / defense * stab * boost * effective * bonus) + 1
-
-
-def dodge_settings(reference: Reference) -> tuple[float, int, bool]:
-    """(share of a dodged hit's damage that still lands, dodge time in ms, read from the game data)."""
-    settings = reference.battle or {}
-    known = "dodgeDamageReductionPercent" in settings and "dodgeDurationMs" in settings
-    reduction = float(settings.get("dodgeDamageReductionPercent", DODGE_REDUCTION_DEFAULT))
-    return 1.0 - reduction, int(settings.get("dodgeDurationMs", DODGE_MS_DEFAULT)), known
-
-
 def simulate(reference: Reference, party: list[tuple[Fighter, int]], foe: dict, boss_fast: Move,
              boss_charged: Move, time_limit_s: float, weather: str = "", rejoin_delay_s: float | None = None,
              trainers: int = 1, dodge: bool = False, flee: bool = False) -> dict:
@@ -465,15 +412,6 @@ def _scenarios(foe: dict, boss_fast: str | None, boss_charged: str | None) -> li
     if not fast or not charged:
         raise RaidError("선택한 보스 기술이 보스의 기술 목록에 없습니다.")
     return [(f, c) for f in fast for c in charged]
-
-
-def rank(outcomes: list[tuple[bool, float, float]]) -> tuple:
-    """Solo raid ranking over boss moveset scenarios, larger is better. Each outcome is
-    (boss defeated, my damage, end ms): more scenarios cleared first, then more damage where the boss
-    survives, then the faster clears."""
-    return (sum(1 for defeated, _, _ in outcomes if defeated),
-            round(sum(dealt for defeated, dealt, _ in outcomes if not defeated)),
-            -sum(end for defeated, _, end in outcomes if defeated))
 
 
 def _run_rank(runs: list[dict]) -> tuple:
@@ -700,7 +638,6 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     return report
 
 
-DODGE_MODES = ("auto", "dodge", "tank")
 MEGA_MODES = ("off", "evolved", "all")
 
 

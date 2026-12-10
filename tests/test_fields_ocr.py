@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 
 from boxscan.scan import ocr
 from boxscan.platforms import mac
-from boxscan.scan.fields import group_frames, nickname_code, parse_frame
+from boxscan.scan.fields import nickname_code, parse_frame
+from boxscan.scan.grouping import group_frames
 
 FFMPEG = shutil.which(os.environ.get("BOXSCAN_FFMPEG", "ffmpeg"))
 
@@ -113,7 +114,7 @@ class FieldParserTests(unittest.TestCase):
         self.assertEqual(group[0]["cp_candidates"], [349, 3492])
 
     def test_max_moves_cut_short_in_some_frames_merge(self):
-        from boxscan.scan.fields import _max_moves
+        from boxscan.scan.grouping import _max_moves
         frames = [{"max_moves": [{"name": "다이웜", "level": 2, "locked": False}, {"name": "다이리크", "level": None, "locked": True}]},
                   {"max_moves": [{"name": "다이웜", "level": 2, "locked": False}, {"name": "다이월", "level": 1, "locked": False},
                                  {"name": "다이리커버", "level": None, "locked": True}]},
@@ -158,7 +159,7 @@ class FieldParserTests(unittest.TestCase):
 
     def test_dense_frames_fill_only_missing_moves(self):
         from boxscan.scan.analysis import assemble
-        from boxscan.scan.fields import fill_moves
+        from boxscan.scan.grouping import fill_moves
 
         def moves_frame(seconds, *rows, **extra):
             return {"frame": None, "seconds": seconds, "duration": 0.1, "screen": "DETAIL_MOVES", **extra,
@@ -267,7 +268,7 @@ class FieldParserTests(unittest.TestCase):
                          [(1, "다이맥스포", 1, False), (2, "다이월", None, True), (3, "다이리커버리", None, True)])
 
     def test_max_moves_merge_by_column_and_keep_locked(self):
-        from boxscan.scan.fields import _max_moves
+        from boxscan.scan.grouping import _max_moves
         # 윈디: the second frame missed LOCKED over 다이월; 다태우지네: "다이윌" in column 3's place.
         frames = [{"max_moves": [{"slot": 1, "name": "다이아크", "level": 1, "locked": False},
                                  {"slot": 2, "name": "다이월", "level": None, "locked": True},

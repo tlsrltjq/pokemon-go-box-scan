@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 
 from ..gamedata import level as level_rules
 from ..gamedata.forms import display_name
-from .raid import DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, find_move, types_of, damage, dodge_settings, rank
+from .common import DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, find_move, types_of, damage, dodge_settings, rank
 from ..gamedata.reference import Reference
 
 ENGINE_VERSION = "max-sim/3"

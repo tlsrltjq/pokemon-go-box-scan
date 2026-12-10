@@ -15,7 +15,8 @@ from pathlib import Path
 from . import hangul, ivbars, ocr
 from ..gamedata import level, reference, species
 from . import moves as move_dictionary
-from .fields import CODE as CODE_PK, fill_moves, group_frames, needs_moves, nickname_code, parse_frame
+from .fields import CODE as CODE_PK, nickname_code, parse_frame
+from .grouping import fill_moves, group_frames, needs_moves
 from ..store import JobStore
 from .video import MAX_VIDEO_SECONDS, SAMPLE_SECONDS
 

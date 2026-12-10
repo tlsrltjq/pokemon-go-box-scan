@@ -98,7 +98,7 @@ flowchart TB
         V --> F["scan 폴더: frame-NNN.jpg, ocr.jsonl, source(=iv.mp4)"]
         F --> A["워커: 추출 건너뜀 → analyze_scan<br/>(OCR은 파일에서 읽음)"]
         A --> I["ivbars.read_video(iv.mp4) · 근거 이미지"]
-        I --> G["fields.group_frames → 판독 후보 → 승인 → 박스"]
+        I --> G["grouping.group_frames → 판독 후보 → 승인 → 박스"]
     end
 ```
 

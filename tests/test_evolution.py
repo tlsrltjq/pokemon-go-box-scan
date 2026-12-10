@@ -137,7 +137,7 @@ class NeighbourAppraisalTests(unittest.TestCase):
             self.assertEqual(analysis._choose_iv(both, None, resolved, None, 97), own["iv"])
 
     def test_a_misread_move_on_a_frame_with_cp_and_hp_does_not_start_a_new_pokemon(self):
-        from boxscan.scan.fields import group_frames
+        from boxscan.scan.grouping import group_frames
         def frame(n, cp, hp, fast):
             return {"frame": n, "seconds": n, "duration": 1, "cp": cp, "hp": {"current": hp, "max": hp},
                     "moves": [{"name": fast, "role": "fast", "power": 5, "boost": None, "boost_kind": None}] if fast else []}
