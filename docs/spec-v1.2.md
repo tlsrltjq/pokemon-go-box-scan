@@ -363,6 +363,8 @@ PoGo API를 첫 수치 공급원 후보로 사용하고 로컬 정규화 스냅�
 
 타입별 순위(구현 2026-12-08, 사용자 요청): `순위` 화면은 커뮤니티의 타입별 어태커 표처럼 18개 타입마다 레이드 어태커·맥스배틀 어태커·맥스배틀 탱커를 보여 준다. 기준 없는 정렬이 아니라 타입마다 고정한 기준(레이드: 그 타입에 약점인 방어 180 보스 상대 ER, 맥스: 맥스 기술 1레벨 피해, 탱커: 그 타입 공격을 받을 때 버티는 힘)으로 매기고 결과에 그 기준을 적는다. 순위 대상은 출시 목록·게임 데이터로 정하고, 내 박스는 줄마다 내 개체와 진화 전 개체를 붙이는 데만 쓴다. 계산 규칙과 Dittobase 등 커뮤니티 표와 다른 점은 README `순위` 절에 둔다.
 
+육성 목표(구현 2026-12-14, 사용자 요청): `육성` 화면(`/growth`)은 AI와 함께 정한 키울 순서를 보여 주고, 박스가 목표에 닿으면 저절로 달성으로 옮긴다. 목표 하나는 박스 개체 1~6마리와 각각의 목표(종·레벨 이상·노말 기술·스페셜 기술)이며, 목록은 박스 파일(`growth_plan` 표)에 함께 저장해 백업과 다른 노트북에 따라간다. 앱은 목록을 계산하지 않고(외부 AI 호출 없음) 사용자가 붙여넣은 JSON을 검사해 저장하고, 화면을 열 때마다 박스와 맞춰 본다(`boxscan/box/growth.py`). 진화한 개체를 새 개체로 저장했으면 목표를 정한 뒤 저장된 같은 IV·그림자 여부의 목표 종 개체 하나를 대신 본다. 달성 판정은 박스 값만 보고, 박스 개체를 바꾸지 않는다.
+
 전투 추천 입력은 모드·보스(폼/등급 포함)·날씨·모드별 옵션이다. 일반/그림자에는 메가 포함 토글을 둔다. 보스 기술·재입장·격앙/진정·맥스 시나리오는 고급 설정으로 숨길 수 있지만 적용된 기본 가정은 결과 상단에서 볼 수 있어야 한다.
 
 ```text
@@ -394,7 +396,7 @@ POST /api/backups/restore           검증·미리보기 후 복원
 위 목록은 v1.2 설계안입니다. `(구현)` 표시가 붙은 것 말고는 실제 경로가 다릅니다(점검표 1-3, 2026-12-10 확인). 실제 경로는 아래와 같고, 프로필이 있으면 앞에 `/p/<프로필 id>`가 붙습니다. 코드 위치는 `boxscan/server/routes/`의 같은 이름 파일입니다.
 
 ```text
-pages     GET  /, /box, /raid, /max, /events, /rankings, /raids     화면 (/raids는 /raid로 안내)
+pages     GET  /, /box, /raid, /max, /events, /rankings, /growth, /raids   화면 (/raids는 /raid로 안내)
           GET  /api/health
 scans     POST /api/scans                                       녹화 영상 올리기
           GET  /api/scans, /api/scans/{id}                      스캔 목록, 상태와 판독 후보
@@ -419,6 +421,7 @@ bosses    GET  /api/raids/current, /api/events                  지금 보스 �
           POST /api/raids/current/refresh                       보스 목록·이벤트 달력·출시 목록 내려받기(누를 때만)
           POST /api/raids/current/recommend, …/cached           보스 하나의 추천, 저장된 추천 한꺼번에
           POST /api/raids/current/max-tier                      이벤트 달력에서 온 맥스배틀 보스에 게임에서 본 등급 적기
+growth    GET/PUT/DELETE /api/growth, DELETE /api/growth/goals/{id}   육성 목표와 달성 여부, 바꾸기, 목표 빼기
 sprites   GET  /api/sprite, /api/sprites, POST /api/sprites/download   포켓몬 그림, 받은 상태, 받기(누를 때만)
 profiles  GET/POST /api/profiles, PATCH/DELETE /api/profiles/{id}       프로필
           GET/PUT /api/settings                                 프로필 설정(자동 저장 등)

@@ -20,7 +20,7 @@ from ..box import autosave, backup, export, profiles
 from ..scan import live
 from ..battle import boss_recommend
 from ..battle.prewarm import Prewarmer
-from .routes import backups, battle, bosses, box, pages, scans, sprites
+from .routes import backups, battle, bosses, box, growth, pages, scans, sprites
 from .routes import profiles as profile_routes
 from .routes.context import CURRENT_PROFILE, Context
 from ..store import JobStore
@@ -32,7 +32,7 @@ WEB = Path(__file__).with_name("web")
 # go to the first profile, so the screens always show one the user added (there is no 기본 profile).
 # Pages use relative links, so a tab opened on one profile stays on it.
 PROFILE_PATH = re.compile(r"^/p/([^/]+)(/.*)?$")
-PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids", "/rankings"}
+PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids", "/rankings", "/growth"}
 
 
 class ProfilePath:
@@ -168,6 +168,6 @@ def create_app(
     app.add_middleware(GZipMiddleware, minimum_size=2048)
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
 
-    for routes in (pages, battle, bosses, sprites, profile_routes, scans, box, backups):
+    for routes in (pages, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
         app.include_router(routes.router(ctx))
     return app

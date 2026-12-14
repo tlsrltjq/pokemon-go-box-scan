@@ -814,3 +814,23 @@ main.wide:has(.fab-wrap) { padding-bottom: 6rem; }  /* the last rows stay clear 
 
 /* The marker after the drawn rows of the box list (more are drawn as it nears the screen). */
 .box-table tr.rows-end, .box-table tr.rows-end td { display: block; height: 1px; padding: 0; border: 0; background: none; }
+
+/* 육성 목표 */
+.growth-list { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: .8rem; }
+.growth-goal { background: var(--surface); border: 1px solid var(--line); border-radius: .8rem; padding: .9rem 1rem; }
+.growth-goal header { display: flex; align-items: center; gap: .6rem; }
+.growth-goal h3 { margin: 0; font-size: 1.05rem; flex: 1; }
+.growth-rank { flex: none; min-width: 1.8rem; height: 1.8rem; border-radius: 99rem; display: grid; place-items: center;
+  font-weight: 700; font-size: .9rem; background: var(--accent-soft); color: var(--accent-text); }
+.growth-goal.done .growth-rank, .badge.done { background: var(--done-soft); color: var(--done-text); }
+.growth-facts { grid-template-columns: auto 1fr; gap: .15rem .7rem; margin: .6rem 0 0; font-size: .9rem; }
+.growth-facts dt { font-size: .85rem; }
+.growth-steps { list-style: none; padding: 0; margin: .6rem 0 0; display: grid; gap: .45rem; }
+.growth-step { border-top: 1px solid var(--line); padding-top: .45rem; font-size: .92rem; }
+.growth-conds { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
+.growth-cond { font-size: .8rem; border-radius: 99rem; padding: .12rem .55rem; background: var(--warn-soft); color: var(--warn-text); }
+.growth-cond.ok { background: var(--done-soft); color: var(--done-text); }
+.growth-missing { color: var(--warn-text); }
+.growth-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
+#growth-json { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; margin-top: .5rem; }

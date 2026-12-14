@@ -71,6 +71,11 @@ CREATE TABLE IF NOT EXISTS account (
     value INTEGER,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS growth_plan (  -- 육성 목표 (growth.py): one plan, kept with the box
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS approvals (
     scan_id TEXT NOT NULL,
     individual INTEGER NOT NULL,
@@ -370,6 +375,22 @@ class BoxStore:
                 "stardust": items.get("stardust"),
                 "items": items,
                 "item_names": ITEMS}
+
+    def growth_plan(self) -> dict | None:
+        """The stored 육성 목표 (growth.normalize's shape) with when it was saved, or None."""
+        with self._read() as db:
+            row = db.execute("SELECT data, updated_at FROM growth_plan WHERE id = 1").fetchone()
+        return {**json.loads(row["data"]), "updated_at": row["updated_at"]} if row else None
+
+    def set_growth_plan(self, plan: dict | None) -> None:
+        """Replace the 육성 목표 (None removes it). The plan is checked by growth.normalize first."""
+        with self._write(assign=False) as db:
+            if plan is None:
+                db.execute("DELETE FROM growth_plan")
+            else:
+                data = {key: value for key, value in plan.items() if key != "updated_at"}
+                db.execute("INSERT OR REPLACE INTO growth_plan VALUES (1, ?, ?)",
+                           (json.dumps(data, ensure_ascii=False), now()))
 
     def saved_counts(self) -> dict[str, int]:
         """How many candidates of each scan were saved to the box (removed entries included)."""

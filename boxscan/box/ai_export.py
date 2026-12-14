@@ -52,6 +52,22 @@ GROWTH_RULES = """## 육성 판단 규칙 (사용자가 정한 기준)
 - 추천은 결론 → 할 일(개체 `종 + 관리 번호`, 레벨, 기술 변경) → 비용(별의모래·사탕·기술머신) → 효과(피해·처치 시간 변화) → 가정과 모르는 값 순서로 답합니다.
 - 메가레벨, 처음 메가진화 에너지 비용, 기술이 비어 있는 개체의 기술, 아이템 보유량처럼 판단에 필요한데 파일에 없는 값은 추측하지 말고 사용자에게 물어보세요."""
 
+GOAL_FORMAT = """## 육성 목표 형식 (앱의 `육성` 화면에 붙여넣기)
+
+사용자가 추천을 육성 목표로 달라고 하면 아래 JSON 하나로 답하세요. 목록 순서가 순위이고, 앱은 박스가 목표에 닿으면 저절로 달성으로 뺍니다.
+
+```json
+{"basis": "근거 한 줄", "made_at": "YYYY-MM-DD", "goals": [
+  {"title": "달막화 → 불비달마 Lv30", "effect": "알로라 모래두지 처치 15% 빨라짐", "cost": "별의모래 75,000, 달막화 사탕 116",
+   "steps": [{"from_species": "달막화", "iv": "15/11/14", "species": "불비달마", "level": 30,
+              "fast": "불꽃엄니", "charged": ["오버히트"]}]}
+]}
+```
+
+- 개체는 `from_species`(지금 종)와 `code`(관리 번호)로 적습니다. 번호가 없는 진화 전 개체는 `"iv": "15/11/14"`(공격/방어/HP)로 고릅니다.
+- 목표는 `species`(진화 후 종), `level`(이 레벨 이상), `fast`, `charged`(스페셜 기술 1~2개) 중 필요한 것만 적습니다. 기술은 한국어 기술 이름입니다.
+- 한 목표에 개체를 6마리까지 넣을 수 있습니다. 목표는 50개까지입니다."""
+
 RAID_OPTIONS = {"mega": "evolved", "rejoin_delay_s": 10}  # the battle results follow GROWTH_RULES
 
 QUESTIONS = """## 질문 예시
@@ -242,5 +258,5 @@ def markdown(entries: list[dict], reference: Reference | None, candies: dict | N
         lines += [*_battles(raids), ""]
     elif raids is not None:
         lines += ["## 현재 레이드·맥스배틀 추천", "", "저장된 현재 보스 목록이 없습니다. 앱의 `레이드 추천`에서 보스 목록을 갱신하면 함께 들어갑니다.", ""]
-    lines += ["## 계산 기준", "", *(f"- {text}" for text in ASSUMPTIONS), "", QUESTIONS, ""]
+    lines += ["## 계산 기준", "", *(f"- {text}" for text in ASSUMPTIONS), "", GOAL_FORMAT, "", QUESTIONS, ""]
     return "\n".join(lines)

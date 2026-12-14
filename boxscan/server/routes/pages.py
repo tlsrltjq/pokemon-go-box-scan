@@ -37,6 +37,10 @@ def router(ctx: Context) -> APIRouter:
     def rankings_page():
         return FileResponse(WEB / "rankings.html")
 
+    @routes.get("/growth")
+    def growth_page():
+        return FileResponse(WEB / "growth.html")
+
     @routes.get("/raids")
     def raids_page():
         # The former 레이드·이벤트 page: its raid part is now on 레이드 추천, its calendar on 이벤트.
