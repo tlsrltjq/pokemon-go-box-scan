@@ -574,3 +574,47 @@ document.addEventListener("DOMContentLoaded", async () => {
       status));
   bar.append(menu);
 });
+
+// ---------------------------------------------------------------- main menu: five sections, the pages of a section as tabs
+// 2026-12-15 사용자 요청: eight menu links did not fit (phones showed four), so related pages share a section and
+// the section shows its pages as tabs under the app bar. Phones get the five sections as a bar at the bottom.
+// Every page keeps its own address.
+const NAV_ICONS = {
+  scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="12" r="3.2"/>',
+  box: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/>'
+    + '<rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
+  battle: '<path d="M13.2 3 5.5 13.4h5.8L10.6 21l7.9-10.6h-5.9L13.2 3z"/>',
+  schedule: '<rect x="3.8" y="5.2" width="16.4" height="15" rx="2.2"/><path d="M3.8 10h16.4M8.2 3.2v3.6M15.8 3.2v3.6"/>',
+  growth: '<path d="M4 17.5 9.2 12l3.6 3.6L20 8.4"/><path d="M14.8 8.4H20v5.2"/>',
+};
+const NAV_SECTIONS = [
+  { id: "scan", label: "스캔", pages: [["", "스캔"]] },
+  { id: "box", label: "박스", pages: [["box", "내 박스"]] },
+  { id: "battle", label: "배틀", pages: [["raid", "레이드"], ["max", "맥스배틀"]] },
+  { id: "schedule", label: "일정", pages: [["events", "이벤트"], ["research", "리서치"]] },
+  { id: "growth", label: "육성", pages: [["growth", "목표"], ["rankings", "순위"]] },
+];
+
+function navIcon(id) {
+  const holder = document.createElement("span");
+  holder.className = "nav-icon";
+  holder.setAttribute("aria-hidden", "true");
+  holder.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" `
+    + `stroke-linejoin="round">${NAV_ICONS[id]}</svg>`;
+  return holder;
+}
+
+(function buildMenu() {
+  const nav = document.querySelector(".appbar nav");
+  if (!nav) return;
+  const here = pageInProfile().replace(/\/$/, "");
+  const page = here === "raids" ? "raid" : here;
+  const section = NAV_SECTIONS.find(s => s.pages.some(([href]) => href === page));
+  nav.classList.add("main-nav");
+  nav.replaceChildren(...NAV_SECTIONS.map(s => element("a", { href: s.pages[0][0] || "./",
+    "aria-current": s === section ? "page" : null }, navIcon(s.id), element("span", {}, s.label))));
+  if (!section || section.pages.length < 2) return;
+  nav.closest(".appbar").append(element("div", { class: "subnav-wrap" },
+    element("nav", { class: "subnav", "aria-label": `${section.label} 화면` }, ...section.pages.map(([href, label]) =>
+      element("a", { href, "aria-current": href === page ? "page" : null }, label)))));
+})();

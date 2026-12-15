@@ -126,6 +126,15 @@ dd span { color: var(--muted); font-size: .75rem; }
 .marker { color: var(--warn-text); margin-left: .1rem; }
 .move-reason { grid-column: 2 / 4; font-size: .78rem; color: var(--warn-text); }
 nav { display: flex; gap: .2rem; overflow-x: auto; scrollbar-width: none; }
+.main-nav a { display: inline-flex; align-items: center; gap: .35rem; }
+.nav-icon { display: inline-flex; }
+.nav-icon svg { width: 1.15rem; height: 1.15rem; }
+/* A section's pages (배틀: 레이드·맥스배틀 …) as tabs at the bottom of the app bar */
+.subnav-wrap { border-top: 1px solid var(--line); }
+.subnav { max-width: 68rem; margin: auto; padding: 0 clamp(1rem, 4vw, 2.5rem); gap: .3rem; }
+.subnav a { padding: .55rem .8rem .45rem; border-radius: 0; border-bottom: 3px solid transparent; color: var(--muted); }
+.subnav a:hover { background: none; color: var(--text); }
+.subnav a[aria-current="page"] { background: none; color: var(--text); border-bottom-color: var(--accent); }
 nav::-webkit-scrollbar { display: none; }
 nav a { color: var(--muted); font-weight: 700; text-decoration: none; padding: .4rem .8rem; border-radius: .55rem; white-space: nowrap; }
 nav a:hover { color: var(--text); background: var(--surface-2); }
@@ -225,10 +234,14 @@ a.button.secondary:hover { color: var(--text); }
 
 /* Scan page: the two ways to start a scan as a segmented switch, the content open below it. */
 .new-scan { padding: 0; }
-.tabs { display: inline-flex; gap: .2rem; padding: .25rem; background: var(--surface-2); border: 0; border-radius: 12px; margin-bottom: 1rem; }
-.tabs button { background: none; color: var(--muted); flex: none; min-height: 2.4rem; padding: .35rem 1rem; border: 0; border-radius: 9px; }
-.tabs button:hover:not([aria-selected="true"]) { background: var(--surface); color: var(--text); }
-.tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(31 29 26 / .08); }
+/* Tabs: every row that picks one view (scan mode, ranking kind, raid tier, research kind, a section's pages) looks
+   the same, an underline on the chosen one; filters are round chips (.filter-chip). */
+.tabs { display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; margin: 0 0 1rem; border-bottom: 1px solid var(--line); }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { flex: none; background: none; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  min-height: 2.6rem; padding: .3rem .8rem; font-weight: 700; }
+.tabs button:hover:not([aria-selected="true"]) { color: var(--text); background: none; }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); background: none; box-shadow: none; }
 .new-scan form { border: 0; border-radius: 0; background: none; margin: 0; padding: 0; }
 .new-scan form > p:first-child { margin-top: 0; }
 #upload input[type=file] { margin: .4rem 0 1rem; background: var(--surface-2); border: 1px solid transparent; border-radius: 10px; }
@@ -263,7 +276,6 @@ a.button.secondary:hover { color: var(--text); }
 
 @media (max-width: 40rem) {
   .appbar-inner { gap: .5rem; }
-  .brand { display: none; }
   .toolbar { align-items: stretch; }
   .toolbar .field.search, .toolbar .field.sort { max-width: none; }
 }
@@ -429,7 +441,8 @@ main.wide { max-width: 96rem; }
 
 /* ---------------------------------------------------------------- quick search */
 .search-trigger { margin-left: auto; display: inline-flex; align-items: center; gap: .45rem; min-height: 2.3rem; padding: .3rem .55rem .3rem .75rem;
-  background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); border-radius: 99rem; font-weight: 600; }
+  background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); border-radius: 99rem; font-weight: 600;
+  white-space: nowrap; }
 .search-trigger:hover:not(:disabled) { background: var(--surface); color: var(--text); }
 kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: .2rem .35rem; border-radius: .35rem;
   background: var(--surface); border: 1px solid var(--border); border-bottom-width: 2px; color: var(--muted); }
@@ -560,9 +573,20 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 
 @media (max-width: 44rem) {
   .appbar-inner { gap: .4rem; padding: .4rem .7rem; }
-  .brand { font-size: 0; gap: 0; }  /* the dot stays; the menu gets the room */
-  nav { gap: 0; }
-  nav a { padding: .35rem .42rem; font-size: .84rem; letter-spacing: -.02em; }
+  .brand { font-size: .95rem; }  /* the menu went to the bottom bar, so the name has room again */
+  /* the five sections as a bar at the bottom, in reach of the thumb */
+  nav.main-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
+    gap: 0; padding: .3rem .4rem calc(.3rem + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 18px rgb(20 28 45 / .06); }
+  nav.main-nav a { flex-direction: column; justify-content: center; gap: .12rem; padding: .3rem 0 .2rem; border-radius: .7rem;
+    font-size: .72rem; letter-spacing: 0; }
+  nav.main-nav .nav-icon svg { width: 1.45rem; height: 1.45rem; }
+  nav.main-nav a[aria-current="page"] { background: none; color: var(--accent); }
+  nav.main-nav a[aria-current="page"] .nav-icon { background: var(--accent-soft); border-radius: 99rem; padding: .05rem .9rem; }
+  body { padding-bottom: calc(4.2rem + env(safe-area-inset-bottom)); }
+  body .fab-wrap { bottom: calc(4.8rem + env(safe-area-inset-bottom)); }  /* above the bottom bar */
+  .subnav { padding: 0 .7rem; }
+  .subnav a { flex: 1; text-align: center; }
   .box-toolbar { grid-template-columns: minmax(0, 1fr) 8.5rem; }
   .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: .2rem; }
   .filters::-webkit-scrollbar { display: none; }
