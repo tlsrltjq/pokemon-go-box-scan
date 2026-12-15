@@ -37,6 +37,10 @@ def router(ctx: Context) -> APIRouter:
     def rankings_page():
         return FileResponse(WEB / "rankings.html")
 
+    @routes.get("/research")
+    def research_page():
+        return FileResponse(WEB / "research.html")
+
     @routes.get("/growth")
     def growth_page():
         return FileResponse(WEB / "growth.html")

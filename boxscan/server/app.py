@@ -32,7 +32,7 @@ WEB = Path(__file__).with_name("web")
 # go to the first profile, so the screens always show one the user added (there is no 기본 profile).
 # Pages use relative links, so a tab opened on one profile stays on it.
 PROFILE_PATH = re.compile(r"^/p/([^/]+)(/.*)?$")
-PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids", "/rankings", "/growth"}
+PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids", "/rankings", "/growth", "/research"}
 
 
 class ProfilePath:

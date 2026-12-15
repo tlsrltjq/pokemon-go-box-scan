@@ -835,17 +835,36 @@ main.wide:has(.fab-wrap) { padding-bottom: 6rem; }  /* the last rows stay clear 
 button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
 #growth-json { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; margin-top: .5rem; }
 
-/* 필드 리서치 on the 이벤트 page */
-.research-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin: .3rem 0 .4rem; }
-.research-tools input[type=search] { flex: 1 1 12rem; max-width: 20rem; }
-.research-toggle { display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; }
-.research-group > summary { cursor: pointer; font-weight: 700; padding: .35rem 0; }
-.research-list { list-style: none; padding: 0; margin: .2rem 0 .6rem; display: grid; gap: .5rem; }
-.research-task { background: var(--surface); border: 1px solid var(--line); border-radius: .7rem; padding: .55rem .7rem; }
-.research-task strong { display: block; font-size: .95rem; margin-bottom: .35rem; }
-.research-rewards { display: flex; flex-wrap: wrap; gap: .35rem .7rem; }
-.research-reward { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; border-radius: .5rem; padding: .1rem .3rem .1rem .1rem; }
-.research-reward.hit { background: var(--accent-soft); }
-.research-name { font-weight: 700; }
-.research-shiny { margin-left: .15rem; color: #d4a017; font-size: .8rem; }
-.research-cp { color: var(--muted); font-size: .75rem; }
+/* 리서치 page: kinds as tabs (like the raid tiers), task cards in a grid, each reward a tile with its 100% CP */
+.k-event { --k: var(--accent); } .k-catch { --k: #2f9e44; } .k-throw { --k: #1c7ed6; } .k-battle { --k: #e8590c; }
+.k-explore { --k: #0ca678; } .k-training { --k: #7048e8; } .k-buddy { --k: #d6336c; } .k-rocket { --k: #495057; }
+.k-all { --k: var(--accent); } .k-sponsored { --k: #868e96; }
+.quest-bar { display: flex; flex-wrap: wrap; align-items: end; gap: .4rem 1rem; margin: .4rem 0 .9rem; border-bottom: 1px solid var(--line); }
+.quest-bar .tier-tabs { margin: 0; border-bottom: 0; flex: 1 1 24rem; flex-wrap: wrap; overflow: visible; }
+.quest-bar .tier-tab[aria-selected="true"] { border-bottom-color: var(--k); }
+.quest-bar input[type=search] { flex: 0 1 15rem; margin-bottom: .45rem; }
+.quest-list { display: grid; gap: 1.6rem; }
+.quest-list > .quest-group { margin: 0; }
+.quest-group h2 { display: flex; align-items: center; gap: .45rem; margin: 0 0 .6rem; font-size: 1.1rem; }
+.quest-group h2::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: var(--k); }
+.quest-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: .7rem; }
+.quest-card { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--k); border-radius: .9rem;
+  padding: .75rem .85rem .8rem; box-shadow: 0 1px 2px rgb(20 28 45 / .04); }
+.quest-card header { margin-bottom: .6rem; }
+.quest-card header strong { display: block; font-size: 1rem; line-height: 1.35; }
+.quest-english { display: block; margin-top: .1rem; font-size: .76rem; color: var(--muted); }
+.quest-rewards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: .45rem; }
+.quest-reward { display: flex; flex-direction: column; align-items: center; gap: .15rem; text-align: center; padding: .45rem .25rem .4rem;
+  border-radius: .7rem; background: color-mix(in srgb, var(--t) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--t) 22%, transparent); }
+.quest-reward.hit { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); }
+.quest-reward-name { font-weight: 700; font-size: .84rem; line-height: 1.25; word-break: keep-all; }
+.quest-shiny { color: #d4a017; }
+.quest-cp { font-size: .78rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.quest-cp small { font-size: .68rem; font-weight: 800; color: #fff; background: var(--t); border-radius: 99rem; padding: .02rem .32rem; }
+.quest-cp.none { color: var(--muted); font-weight: 500; }
+.quest-foot { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.quest-foot h2 { margin: 0; font-size: 1rem; }
+@media (max-width: 40rem) {
+  .quest-bar input[type=search] { flex: 1 1 100%; order: -1; margin: 0; }
+  .quest-rewards { grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); }
+}

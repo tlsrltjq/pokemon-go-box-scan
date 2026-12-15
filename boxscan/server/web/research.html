@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>리서치 · 포켓몬 GO 박스 스캔</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/common.js" defer></script>
+  <script src="/assets/research.js" defer></script>
+</head>
+<body>
+  <div class="appbar"><div class="appbar-inner"><a class="brand" href="./">포켓몬 GO 박스 스캔</a>
+    <nav aria-label="주요 화면"><a href="./">스캔</a><a href="box">내 박스</a><a href="raid">레이드 추천</a><a href="max">맥스배틀 추천</a><a href="events">이벤트</a><a href="research" aria-current="page">리서치</a><a href="rankings">순위</a><a href="growth">육성</a></nav>
+  </div></div>
+  <main>
+    <header class="page-head">
+      <div>
+        <h1>필드 리서치</h1>
+        <p>포켓스톱을 돌려 받는 과제와 그 과제가 주는 포켓몬입니다. 보상으로 잡은 포켓몬이 <strong>100% CP</strong>로 나오면 개체값이 15/15/15입니다.</p>
+      </div>
+    </header>
+    <div class="source-line">
+      <span id="research-source">리서치 목록을 불러오는 중입니다.</span>
+      <button type="button" id="refresh" class="secondary">갱신</button>
+    </div>
+    <p id="status" role="status"></p>
+    <!-- Kinds as tabs like the 레이드 추천 tiers (전체 first), the name search beside them; every task shown, nothing folded. -->
+    <div class="quest-bar">
+      <div id="quest-tabs" class="tier-tabs" role="tablist" aria-label="과제 종류"></div>
+      <input id="quest-search" type="search" placeholder="포켓몬 이름으로 찾기" autocomplete="off" aria-label="포켓몬 이름으로 찾기">
+    </div>
+    <div id="quest-list" class="quest-list"></div>
+    <section class="quest-foot" aria-label="출처와 이미지">
+      <h2>출처와 이미지</h2>
+      <p id="research-credit" class="muted"></p>
+      <p class="muted">갱신은 레이드 보스 목록·이벤트 달력과 함께 공개 JSON 파일을 내려받기만 하며, 박스나 개인 정보는 보내지 않습니다. 받은 목록은 이 컴퓨터의 data/research/에 날짜·출처와 함께 저장됩니다.</p>
+      <div class="sprite-tools" id="sprite-tools"></div>
+    </section>
+  </main>
+</body>
+</html>

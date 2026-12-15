@@ -77,12 +77,24 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual((first["text"], first["english"]), ("포켓몬 3마리 잡기", "Catch 3 Pokémon"))
         self.assertEqual([(r["name"], r["form"], r["best_cp"], r["shiny"]) for r in first["rewards"]],
                          [("물몬", None, 378, True), ("불꽃몬 (알로라)", "Alola", 330, False)])
+        self.assertEqual([r["types"] for r in first["rewards"]], [["WATER"], ["FIRE"]])  # the tile colour
         throws = shown["groups"][2]["tasks"][0]["rewards"]
         # numbered patterns stay apart (얼루기: each pattern is collected), a repeated name shows once
         self.assertEqual([(r["name"], r["mapped"]) for r in throws],
                          [("풀몬 6", True), ("풀몬 7", True), ("Unknownmon", False)])
         self.assertEqual(shown["groups"][3]["tasks"][0]["text"], "Do something new")  # unknown: English
         self.assertEqual(research.view(None, None), {"version": None, "groups": [], "count": 0})
+
+    def test_research_page_is_its_own_screen(self):
+        from fastapi.testclient import TestClient
+        from boxscan.server.app import create_app
+        with TemporaryDirectory() as folder, TestClient(create_app(Path(folder)), base_url="http://localhost") as client:
+            page = client.get("/research")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn('id="quest-tabs"', page.text)
+            self.assertNotIn("<details", page.text)  # 2026-12-15 사용자 요청: nothing folded on this page
+            self.assertNotIn('id="research"', client.get("/events").text)  # moved off the 이벤트 page
+            self.assertEqual(client.get("/api/research").json()["groups"], [])
 
     def test_update_keeps_the_previous_list_when_a_download_fails(self):
         with TemporaryDirectory() as temporary:

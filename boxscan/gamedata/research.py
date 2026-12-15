@@ -168,6 +168,12 @@ def current(data_dir: Path) -> dict | None:
     return {"manifest": manifest, "tasks": parse((folder / FILE).read_bytes())}
 
 
+def _types(reference: Reference | None, dex: int | None, form: str | None) -> list[str]:
+    """The reward's types for the page's colours (like battle.common.types_of)."""
+    types = (reference.types or {}) if reference is not None and dex else {}
+    return types.get(f"{dex}|{form or 'Normal'}") or types.get(f"{dex}|Normal") or []
+
+
 def _numbered(mapped: dict, published: str) -> str:
     """The Korean name with the number a published name ends in: 얼루기 patterns are told apart by
     number ("Spinda 6" -> "얼루기 (무늬 6)"), and each pattern is one the player collects (사용자, 2026-12-15)."""
@@ -193,7 +199,7 @@ def view(listing: dict | None, reference: Reference | None) -> dict:
             mapped = events.pokemon(reward["name"], reference, english)
             rewards.append({"name": _numbered(mapped, reward["name"]), "english": reward["name"],
                             "species": mapped["species"], "dex": mapped["dex"], "form": mapped["form"],
-                            "mapped": mapped["mapped"],
+                            "mapped": mapped["mapped"], "types": _types(reference, mapped["dex"], mapped["form"]),
                             "shiny": reward["shiny"], "cp_min": reward["cp_min"], "best_cp": reward["cp_max"]})
         groups.setdefault(task["type"], []).append(
             {"text": korean_task(task["text"]) or task["text"], "english": task["text"], "rewards": rewards})
