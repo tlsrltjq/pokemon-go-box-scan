@@ -176,10 +176,11 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
       names, while the calendar has a rotation of that kind on now, or that an ended rotation named
       (the list keeps them until its source updates: 2026-12-01 테오키스 and 메가메타그로스 ended at
       22:00 and nothing of their kind started before 06:00); with that ended rotation when there is one.
-    - replaced: 1- and 3-star bosses of the list that an event on now replaced: its page (page_raids)
-      lists bosses of that tier and the list has none of them, so the list is from before the event.
+    - replaced: 1- and 3-star bosses of the list that a raid lineup or an event on now replaced: the
+      lineup (events.lineups) or the event's page (page_raids) lists bosses of that tier and the list has
+      none of them, so the list is from before it. A lineup counts before an event page for a tier.
     - unmapped: calendar bosses whose name could not be mapped, so they were not compared.
-    1- and 3-star bosses come from the pages of events on now (events.page_raids); missing ones carry
+    1- and 3-star bosses come from the raid lineups and the pages of events on now; missing ones carry
     their tier. Bosses are matched by Korean species, mega state and shadow; forms are not compared."""
     if not listing.get("version") or calendar is None:
         return None
@@ -216,16 +217,23 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
             started.append({"name": event["name"], "bosses": names or [b["name"] for b in bosses],
                             "start": _minutes(event["start"]), "end": _minutes(event["end"])})
 
-    # 1- and 3-star bosses from the pages of events on now (2026-12-08: 한카리아스·고릴타 from 10:00 in Seoul
-    # while the source still listed 해무기 alone).
-    pages = calendar.get("page_raids") or {}
-    replaced = []
+    # 1- and 3-star bosses from LeekDuck's raid lineups on now (2026-12-15: 마자용·치렁·히스이 워글 from 06:00
+    # with no event of their own), then from the pages of events on now for the tiers no lineup lists
+    # (2026-12-08: 한카리아스·고릴타 from 10:00 in Seoul while the source still listed 해무기 alone).
+    lineups = [e for e in calendar.get("lineups") or [] if live(e)]
+    pages = (calendar.get("page_raids") or {}) | {e["id"]: e["raids"] for e in lineups}
+    replaced, covered = [], set()
     paged = [e for e in calendar["events"] if e["id"] in pages and e["type"] != "raid-battles" and live(e)]
-    for event in sorted(paged, key=lambda e: (e["start"] or now, e["name"])):
+    by_start = lambda e: (e["start"] or now, e["name"])  # noqa: E731
+    for event in sorted(lineups, key=by_start) + sorted(paged, key=by_start):
         bosses = events.page_raid_bosses(event, pages, reference, english)
         names = []
         for tier in ("1", "3"):
             on_page = [b for b in bosses if b["tier"] == tier]
+            if on_page and tier in covered:
+                continue  # an earlier lineup already set this tier
+            if on_page:
+                covered.add(tier)
             for boss in on_page:
                 if not boss["mapped"] and boss["name"] not in unmapped:
                     unmapped.append(boss["name"])
@@ -302,7 +310,9 @@ def _calendar_raid(reference: Reference, missing: dict, index: int) -> dict | No
     return {
         "kind": "raid", "status": "ok", "reason": None, "index": index,
         "source": {"level": "calendar", "id": species, "form": form, "cp_range": None, "name_en": missing["event"]},
-        "notes": [f"이벤트 '{missing['event']}'의 페이지(LeekDuck)에 실린 {raid.RULESET['tiers'][tier]['name']} 보스입니다. "
+        "notes": [f"LeekDuck 레이드 라인업 '{missing['event']}'에 실린 {raid.RULESET['tiers'][tier]['name']} 보스입니다. "
+                  "출처 목록은 아직 바뀌지 않았습니다." if kind == events.LINEUP_TYPE else
+                  f"이벤트 '{missing['event']}'의 페이지(LeekDuck)에 실린 {raid.RULESET['tiers'][tier]['name']} 보스입니다. "
                   "출처 목록은 아직 바뀌지 않았습니다." if missing.get("tier") else
                   f"이벤트 달력의 '{missing['event']}' 일정에서 가져온 보스입니다. 출처 목록은 아직 바뀌지 않았습니다."],
         "label": ("그림자 " if shadow else "") + name,

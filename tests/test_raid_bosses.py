@@ -270,6 +270,37 @@ class CalendarCheckTests(unittest.TestCase):
         self.assertIn("페이지", added["notes"][0])
         self.assertIn(("그림자 불꽃몬", "3"), [(b["label"], b["tier"]) for b in listing["raids"] if b.get("shadow")])
 
+    def test_raid_lineup_bosses_replace_the_list_and_come_before_event_pages(self):
+        """2026-12-15 06:00 in Seoul: LeekDuck's lineup had 마자용·치렁·히스이 워글 in 3-star raids with no event
+        of their own, and the source list still had the ended event's 3-star bosses. A lineup on now sets
+        a tier before an event page does; one that ended or has not started changes nothing."""
+        cal = calendar([{"eventID": "fest", "name": "Celebration Event", "eventType": "event",
+                         "start": "2026-11-20T10:00:00.000", "end": "2026-12-05T20:00:00.000"}])
+        cal["page_raids"] = {"fest": {"3": ["Alolan Flame"], "1": ["Mr. Leaf"]}}
+        manifest = {"regular_raids": [
+            {"slug": "old", "title": "Old Lineup", "description": "Flame in 3-star raids",
+             "start_date": "2026-11-20 06:00:00 -0800", "end_date": "2026-11-28 20:00:00 -0800", "local_time": True},
+            {"slug": "today", "title": "November 29 Raid Lineup", "local_time": True,
+             "description": "Wave and Unknownmon in 3-star raids; Flame in 5-star raids; Mega Wave in Mega raids",
+             "start_date": "2026-11-29 06:00:00 -0800", "end_date": "2026-11-29 20:00:00 -0800"},
+            {"slug": "next", "title": "Next Lineup", "description": "Mr. Leaf in 3-star raids",
+             "start_date": "2026-11-30 06:00:00 -0800", "end_date": "2026-12-01 20:00:00 -0800", "local_time": True},
+        ], "shadow_raids": [{"slug": "s", "description": "Shadow Wave in 3-star Shadow Raids",
+                             "start_date": "2026-11-20 06:00:00 -0800", "end_date": "2026-12-20 06:00:00 -0800"}]}
+        cal["lineups"] = events.lineups(json.dumps(manifest).encode())
+        self.assertEqual([e["id"] for e in cal["lineups"]], ["lineup:old", "lineup:today", "lineup:next"])
+        check = boss_calendar.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
+        self.assertEqual([(r["label"], r["event"]) for r in check["replaced"]],
+                         [("불꽃몬 (알로라의 모습)", "November 29 Raid Lineup")])
+        # 3-star from the lineup only; the event page still sets the 1-star tier the lineup does not name
+        self.assertEqual([(m["name"], m["tier"]) for m in check["missing"]], [("물몬", "3")])
+        self.assertEqual(check["unmapped"], ["Unknownmon"])
+        listing = boss_calendar.with_calendar(self.listing, cal, self.data, now=self.now, tz=KST)
+        added = next(b for b in listing["raids"] if b["source"]["level"] == "calendar")
+        self.assertEqual((added["label"], added["tier"]), ("물몬", "3"))
+        self.assertEqual(added["calendar_event"]["type_name"], "레이드 라인업")
+        self.assertIn("레이드 라인업", added["notes"][0])
+
     def test_event_page_bosses_the_list_already_has_change_nothing(self):
         cal = calendar([{"eventID": "fest", "name": "Celebration Event", "eventType": "event",
                          "start": "2026-11-20T10:00:00.000", "end": "2026-12-05T20:00:00.000"}])
@@ -555,7 +586,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn("· 맥스배틀", text)
         self.assertIn("- 추천: 물몬(Lv40.0)", text)  # the only 물몬: no number
         self.assertNotIn("현재 레이드·맥스배틀 추천", self.client.get("/api/exports/box-ai.md?raids=false").text)
-        self.assertEqual(self.calls[5:], [])  # the export never downloads
+        self.assertEqual(self.calls[6:], [])  # the export never downloads
 
     def test_rankings_page_and_api_with_the_box(self):
         # Added 2026-12-10 (checklist 7-1): the rankings module had tests, its route none.
@@ -636,9 +667,9 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIsNone(empty["calendar_check"])
         self.assertEqual(self.calls, [])  # opening the page never downloads
         listing = self.client.post("/api/raids/current/refresh").json()
-        # raid list, max battle list, event calendar, the release list (its first page fails here), then
-        # PvPoke's released forms (not a game master here: fails too)
-        self.assertEqual(len(self.calls), 5)
+        # raid list, max battle list, event calendar, LeekDuck's raid lineups, the release list (its first
+        # page fails here), then PvPoke's released forms (not a game master here: fails too)
+        self.assertEqual(len(self.calls), 6)
         self.assertIn("포켓몬·폼 출시 목록을 갱신하지 못했습니다", listing["releases_error"])
         self.assertIsNone(listing["events_error"])
         self.assertIn("출시 목록을 갱신하지 못했습니다", listing["releases_error"])
@@ -657,7 +688,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         saved = self.client.get("/api/raids/current").json()["calendar_check"]
         self.assertEqual(saved["list_fetched_at"], listing["calendar_check"]["list_fetched_at"])
         self.client.get("/api/events")
-        self.assertEqual(len(self.calls), 5)  # reading, checking the list against the calendar never downloads
+        self.assertEqual(len(self.calls), 6)  # reading, checking the list against the calendar never downloads
 
         boss = next(b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == "5")
         body = {"version": listing["version"], "kind": "raid", "index": boss["index"]}

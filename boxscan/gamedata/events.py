@@ -2,7 +2,8 @@
 
 Downloaded only when the user asks (the refresh button on the 이벤트 or 레이드 추천 page or
 `python -m boxscan raids update`), like the boss list: a plain GET of a public JSON file (and of the
-public pages of near events, for Max Battle tiers and 1-/3-star raid bosses), kept under
+public pages of near events, for Max Battle tiers and 1-/3-star raid bosses, and LeekDuck's raid
+lineup file, for 1-/3-star bosses of lineups without an event), kept under
 `data/events/` in a folder named after its UTC time with the URL, SHA-256 and fetch time. A failed
 download or validation keeps the previous calendar.
 
@@ -43,6 +44,7 @@ TYPE_NAMES = {
     "research": "리서치", "special-research": "스페셜 리서치", "choose-your-path": "선택 이벤트",
     "research-day": "리서치 데이", "elite-raids": "엘리트 레이드", "safari-zone": "사파리존",
     "live-event": "현장 이벤트", "city-safari": "시티 사파리", "wild-area": "와일드 에어리어",
+    "raid-lineup": "레이드 라인업",
 }
 # Types that are about raids or Max Battles: shown first and matched to the boss cards.
 RAID_TYPES = {"raid-hour", "raid-day", "raid-battles", "raid-weekend", "max-battles", "max-mondays", "elite-raids"}
@@ -70,6 +72,17 @@ PAGE_TIER = re.compile(r"\b(one|two|three|four|five|six|[1-6])[\s-]*(?:star|★)
 # rotations: an event page also lists 5-star bosses that appear only on scheduled days.
 PAGE_RAID_TIERS = {"one": "1", "1": "1", "three": "3", "3": "3"}
 PAGE_RAID_HEADING = re.compile(r"^(one|three|1|3)[\s-]*star\s+raids?$", re.IGNORECASE)
+
+# LeekDuck's raid lineups: the file its 현재 레이드 보스 page reads, with each lineup's local start and end
+# and its bosses by tier in words ("Sableye, Meditite, Timburr, and Yamask in 1-star raids; Wobbuffet, …").
+# A lineup without an event of its own (2026-12-15 06:00: 마자용·치렁·히스이 워글 in 3-star raids after the
+# Champions event) is in neither the calendar nor an event page, and the boss list source kept the
+# event's 3-star bosses. Only the 1- and 3-star bosses of regular (not shadow) lineups are used.
+LINEUP_URL = PAGE_HOST + "raids/manifest.json"
+LINEUP_FILE = "raid-lineups.json"
+LINEUP_LINK = PAGE_HOST + "raid-bosses/"
+LINEUP_TYPE = "raid-lineup"
+LINEUP_TIER = re.compile(r"^(.+?)\s+in\s+([13])-star\s+raids?$", re.IGNORECASE)
 
 
 def _text(fragment: str) -> str:
@@ -103,6 +116,56 @@ def page_raids(page: bytes) -> dict[str, list[str]]:
             if (name := _text(name)) and name not in names:
                 names.append(name)
     return {tier: names for tier, names in found.items() if names}
+
+
+def lineup_raids(description: str) -> dict[str, list[str]]:
+    """The 1- and 3-star bosses a lineup's description names, by tier ({"3": ["Wobbuffet", …]})."""
+    found: dict[str, list[str]] = {}
+    for part in re.split(r"[;.]\s*", description or ""):
+        match = LINEUP_TIER.match(part.strip())
+        if not match:
+            continue
+        names = re.split(r",\s*(?:and\s+)?|\s+and\s+", match[1])
+        found.setdefault(match[2], []).extend(n.strip() for n in names if n.strip())
+    return found
+
+
+def _lineup_time(value) -> datetime | None:
+    """"2026-12-15 06:00:00 -0800" as a naive local time: the wall-clock part when the lineup is in
+    local time everywhere, otherwise converted to this computer's time."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.strptime(value.strip(), "%Y-%m-%d %H:%M:%S %z")
+    except ValueError:
+        return None
+
+
+def lineups(data: bytes) -> list[dict]:
+    """The regular raid lineups of LeekDuck's lineup file that name 1- or 3-star bosses, shaped like
+    calendar events ("raids" holds the bosses by tier). Empty when the file cannot be read."""
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return []
+    found = []
+    for item in (value.get("regular_raids") if isinstance(value, dict) else None) or []:
+        if not isinstance(item, dict) or not item.get("slug"):
+            continue
+        times = []
+        for key in ("start_date", "end_date"):
+            moment = _lineup_time(item.get(key))
+            if moment is not None:
+                moment = (moment.replace(tzinfo=None) if item.get("local_time") is not False
+                          else moment.astimezone().replace(tzinfo=None))
+            times.append(moment)
+        raids = lineup_raids(str(item.get("description") or ""))
+        if not raids or times[0] is None:
+            continue
+        found.append({"id": f"lineup:{item['slug']}", "name": str(item.get("title") or item["slug"]),
+                      "type": LINEUP_TYPE, "link": LINEUP_LINK, "start": times[0], "end": times[1],
+                      "raids": raids})
+    return found
 
 
 def _pages(events: list[dict], fetch, now: datetime, previous: dict) -> tuple[dict[str, str], dict[str, dict]]:
@@ -155,10 +218,18 @@ def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
     tiers, raids = _pages(events, fetch, now.astimezone().replace(tzinfo=None), previous)
     (folder / PAGE_TIER_FILE).write_text(json.dumps(tiers, ensure_ascii=False, indent=1), encoding="utf-8")
     (folder / PAGE_RAID_FILE).write_text(json.dumps(raids, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        lineup_data = fetch(LINEUP_URL)
+        json.loads(lineup_data.decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        lineup_data = previous.get("lineup_data")  # a failed download keeps the previous lineups
+    if lineup_data is not None:
+        (folder / LINEUP_FILE).write_bytes(lineup_data)
     manifest = {"version": version, "source": SOURCE_NAME, "source_home": SOURCE_HOME, "credit": CREDIT,
                 "fetched_at": now.isoformat(timespec="seconds"),
                 "file": {"url": SOURCE_URL, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)},
-                "count": len(events), "page_tiers": len(tiers), "page_raids": len(raids)}
+                "count": len(events), "page_tiers": len(tiers), "page_raids": len(raids),
+                "raid_lineups": len(lineups(lineup_data)) if lineup_data is not None else 0}
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     partial = root(data_dir) / "current.partial"
     partial.write_text(version, encoding="utf-8")
@@ -225,7 +296,12 @@ def current(data_dir: Path) -> dict | None:
         except (OSError, ValueError):
             value = {}  # downloaded before the event pages were read
         pages[key] = value if isinstance(value, dict) else {}
-    return {"manifest": manifest, "events": parse((folder / FILE).read_bytes()), **pages}
+    try:
+        lineup_data = (folder / LINEUP_FILE).read_bytes()
+    except OSError:
+        lineup_data = None  # downloaded before the lineups were read
+    return {"manifest": manifest, "events": parse((folder / FILE).read_bytes()), **pages,
+            "lineup_data": lineup_data, "lineups": lineups(lineup_data) if lineup_data is not None else []}
 
 
 def english_names(reference: Reference | None) -> dict[str, int]:

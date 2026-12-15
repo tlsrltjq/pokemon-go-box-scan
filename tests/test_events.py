@@ -96,7 +96,7 @@ class EventTests(unittest.TestCase):
             self.assertIsNone(events.current(data_dir))
             calls = []
             manifest = events.update(data_dir, fetch=fetch_events(calls), now=datetime(2026, 11, 26, tzinfo=timezone.utc))
-            self.assertEqual(calls, [events.SOURCE_URL])
+            self.assertEqual(calls, [events.SOURCE_URL, events.LINEUP_URL])
             self.assertEqual((manifest["count"], manifest["credit"]), (6, events.CREDIT))
             stored = events.current(data_dir)
             self.assertEqual(stored["manifest"]["version"], manifest["version"])
@@ -165,7 +165,8 @@ class PageTierTests(unittest.TestCase):
 
         with TemporaryDirectory() as folder:
             manifest = events.update(Path(folder), fetch, now=datetime(2026, 11, 29, 11, 0, tzinfo=timezone.utc))
-            self.assertEqual(asked, [events.SOURCE_URL, "https://leekduck.com/events/a/"])  # not b (5 weeks), not c
+            self.assertEqual(asked, [events.SOURCE_URL, "https://leekduck.com/events/a/",  # not b (5 weeks), not c
+                                     events.LINEUP_URL])
             self.assertEqual(manifest["page_tiers"], 1)
             listing = events.current(Path(folder))
             self.assertEqual(listing["page_tiers"], {"a": "gmax"})
@@ -186,6 +187,60 @@ Raids <img src="raids.png" /></h2><p>The following Pok&eacute;mon will appear in
 <h3>Shadow Three-Star Raids</h3><ul><li><div class="pkmn-name">Flame</div></li></ul>
 <h2 id="research">Research</h2><h3>Three-Star Raids</h3><ul><li><div class="pkmn-name">Unknownmon</div></li></ul>
 """.encode()
+
+
+class LineupTests(unittest.TestCase):
+    """LeekDuck's raid lineup file (raids/manifest.json), in its 2026-12-15 shape."""
+
+    def test_descriptions_give_one_and_three_star_bosses(self):
+        self.assertEqual(events.lineup_raids(
+            "Sableye, Meditite, Timburr, and Yamask in 1-star raids; Wobbuffet, Chimecho, and Hisuian Braviary in "
+            "3-star raids; Latias and Latios in 5-star raids; Mega Gengar in Mega raids"),
+            {"1": ["Sableye", "Meditite", "Timburr", "Yamask"], "3": ["Wobbuffet", "Chimecho", "Hisuian Braviary"]})
+        self.assertEqual(events.lineup_raids("Mega Latios in Mega Raids."), {})
+        self.assertEqual(events.lineup_raids("Raichu and Garchomp in 3-star raids."), {"3": ["Raichu", "Garchomp"]})
+
+    def test_lineups_use_the_local_wall_clock_and_skip_shadow_and_bossless_ones(self):
+        data = json.dumps({"regular_raids": [
+            {"slug": "a", "title": "A", "description": "Wave in 3-star raids", "local_time": True,
+             "start_date": "2026-12-15 06:00:00 -0800", "end_date": "2026-12-15 20:00:00 -0800"},
+            {"slug": "b", "title": "B", "description": "Flame in 5-star raids", "local_time": True,
+             "start_date": "2026-12-16 06:00:00 -0800", "end_date": "2026-12-22 22:00:00 -0800"},
+            {"slug": "c", "description": "Wave in 1-star raids", "local_time": False,
+             "start_date": "2026-12-15 06:00:00 -0800", "end_date": None},
+            {"slug": "d", "description": "Wave in 1-star raids", "start_date": "soon"}, "junk"],
+            "shadow_raids": [{"slug": "s", "description": "Shadow Wave in 3-star Shadow Raids",
+                              "start_date": "2026-12-01 06:00:00 -0800", "end_date": "2027-01-05 20:00:00 -0800"}]}).encode()
+        found = {e["id"]: e for e in events.lineups(data)}
+        self.assertEqual(sorted(found), ["lineup:a", "lineup:c"])
+        self.assertEqual((found["lineup:a"]["start"], found["lineup:a"]["end"]),
+                         (datetime(2026, 12, 15, 6, 0), datetime(2026, 12, 15, 20, 0)))
+        utc = datetime(2026, 12, 15, 14, 0, tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+        self.assertEqual((found["lineup:c"]["start"], found["lineup:c"]["end"]), (utc, None))
+        self.assertEqual(found["lineup:a"]["raids"], {"3": ["Wave"]})
+        self.assertEqual(events.lineups(b"not json"), [])
+
+    def test_update_keeps_the_previous_lineups_when_their_download_fails(self):
+        lineup = json.dumps({"regular_raids": [{"slug": "a", "title": "A", "description": "Wave in 3-star raids",
+                                                "start_date": "2026-12-15 06:00:00 -0800",
+                                                "end_date": "2026-12-15 20:00:00 -0800", "local_time": True}]}).encode()
+        offline = []
+
+        def fetch(url):
+            if url == events.LINEUP_URL:
+                if offline:
+                    raise OSError("offline")
+                return lineup
+            return json.dumps(event_list()).encode()
+
+        with TemporaryDirectory() as folder:
+            manifest = events.update(Path(folder), fetch, now=datetime(2026, 12, 14, 22, 0, tzinfo=timezone.utc))
+            self.assertEqual(manifest["raid_lineups"], 1)
+            self.assertEqual([e["id"] for e in events.current(Path(folder))["lineups"]], ["lineup:a"])
+            offline.append(True)
+            manifest = events.update(Path(folder), fetch, now=datetime(2026, 12, 14, 23, 0, tzinfo=timezone.utc))
+            self.assertEqual(manifest["raid_lineups"], 1)
+            self.assertEqual([e["id"] for e in events.current(Path(folder))["lineups"]], ["lineup:a"])
 
 
 class PageRaidTests(unittest.TestCase):
@@ -216,7 +271,7 @@ class PageRaidTests(unittest.TestCase):
         now = datetime(2026, 12, 8, 3, 0, tzinfo=timezone.utc)
         with TemporaryDirectory() as folder:
             manifest = events.update(Path(folder), fetch, now=now)
-            self.assertEqual(asked, [events.SOURCE_URL, "https://leekduck.com/events/fest/"])
+            self.assertEqual(asked, [events.SOURCE_URL, "https://leekduck.com/events/fest/", events.LINEUP_URL])
             self.assertEqual(manifest["page_raids"], 1)
             listing = events.current(Path(folder))
             self.assertEqual(listing["page_raids"], {"fest": {"1": ["Mr. Leaf"], "3": ["Wave", "Alolan Flame"]}})
