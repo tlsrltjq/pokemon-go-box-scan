@@ -78,6 +78,9 @@ def fake_fetch(raids=None, maxes=None, fail_max=False, calls=None):
         if url.endswith("events.json"):
             from test_events import event_list
             return json.dumps(event_list()).encode()
+        if url.endswith("research.json"):
+            from test_research import research_list
+            return json.dumps(research_list()).encode()
         if fail_max:
             raise OSError("max list offline")
         return json.dumps(maxes or max_list()).encode()
@@ -586,7 +589,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn("· 맥스배틀", text)
         self.assertIn("- 추천: 물몬(Lv40.0)", text)  # the only 물몬: no number
         self.assertNotIn("현재 레이드·맥스배틀 추천", self.client.get("/api/exports/box-ai.md?raids=false").text)
-        self.assertEqual(self.calls[6:], [])  # the export never downloads
+        self.assertEqual(self.calls[7:], [])  # the export never downloads
 
     def test_rankings_page_and_api_with_the_box(self):
         # Added 2026-12-10 (checklist 7-1): the rankings module had tests, its route none.
@@ -668,8 +671,8 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertEqual(self.calls, [])  # opening the page never downloads
         listing = self.client.post("/api/raids/current/refresh").json()
         # raid list, max battle list, event calendar, LeekDuck's raid lineups, the release list (its first
-        # page fails here), then PvPoke's released forms (not a game master here: fails too)
-        self.assertEqual(len(self.calls), 6)
+        # page fails here), PvPoke's released forms (not a game master here: fails too), then the field research
+        self.assertEqual(len(self.calls), 7)
         self.assertIn("포켓몬·폼 출시 목록을 갱신하지 못했습니다", listing["releases_error"])
         self.assertIsNone(listing["events_error"])
         self.assertIn("출시 목록을 갱신하지 못했습니다", listing["releases_error"])
@@ -688,7 +691,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         saved = self.client.get("/api/raids/current").json()["calendar_check"]
         self.assertEqual(saved["list_fetched_at"], listing["calendar_check"]["list_fetched_at"])
         self.client.get("/api/events")
-        self.assertEqual(len(self.calls), 6)  # reading, checking the list against the calendar never downloads
+        self.assertEqual(len(self.calls), 7)  # reading, checking the list against the calendar never downloads
 
         boss = next(b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == "5")
         body = {"version": listing["version"], "kind": "raid", "index": boss["index"]}

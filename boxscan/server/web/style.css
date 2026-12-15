@@ -834,3 +834,18 @@ main.wide:has(.fab-wrap) { padding-bottom: 6rem; }  /* the last rows stay clear 
 .growth-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
 button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
 #growth-json { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: .82rem; margin-top: .5rem; }
+
+/* 필드 리서치 on the 이벤트 page */
+.research-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin: .3rem 0 .4rem; }
+.research-tools input[type=search] { flex: 1 1 12rem; max-width: 20rem; }
+.research-toggle { display: inline-flex; align-items: center; gap: .35rem; font-size: .9rem; }
+.research-group > summary { cursor: pointer; font-weight: 700; padding: .35rem 0; }
+.research-list { list-style: none; padding: 0; margin: .2rem 0 .6rem; display: grid; gap: .5rem; }
+.research-task { background: var(--surface); border: 1px solid var(--line); border-radius: .7rem; padding: .55rem .7rem; }
+.research-task strong { display: block; font-size: .95rem; margin-bottom: .35rem; }
+.research-rewards { display: flex; flex-wrap: wrap; gap: .35rem .7rem; }
+.research-reward { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; border-radius: .5rem; padding: .1rem .3rem .1rem .1rem; }
+.research-reward.hit { background: var(--accent-soft); }
+.research-name { font-weight: 700; }
+.research-shiny { margin-left: .15rem; color: #d4a017; font-size: .8rem; }
+.research-cp { color: var(--muted); font-size: .75rem; }

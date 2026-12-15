@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from ...gamedata import events, reference, sprites
+from ...gamedata import events, reference, research, sprites
 from ...battle import rankings
 from .context import Context
 
@@ -32,6 +32,11 @@ def router(ctx: Context) -> APIRouter:
             calendar = {"events": []}
         bosses += [b for e in calendar["events"] for b in e["bosses"] + ([e["spotlight"]] if e["spotlight"] else [])
                    if b.get("dex")]
+        try:
+            tasks = research.view(research.current(store.root), data)
+        except (OSError, ValueError, KeyError):
+            tasks = {"groups": []}
+        bosses += [r for g in tasks["groups"] for t in g["tasks"] for r in t["rewards"] if r.get("dex")]
         return sprites.wanted(box_of().list(), data, bosses), data
 
     @routes.get("/api/sprite")

@@ -215,6 +215,9 @@ def main() -> None:
                   f"이벤트 달력: 이벤트 {calendar['count']}개 · 이벤트 페이지에서 읽은 1·3성 보스 {calendar['page_raids']}개 이벤트 · "
                   f"레이드 라인업 {calendar.get('raid_lineups', 0)}개"
                   f" · 맥스배틀 등급 {calendar['page_tiers']}개")
+            tasks = found["research"]
+            print(f"필드 리서치: 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['research']}" if tasks is None else
+                  f"필드 리서치: 과제 {tasks['count']}개 · 보상 포켓몬 {tasks['rewards']}개")
             released = found["releases"]
             print(f"출시 목록: 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['releases']}" if released is None else
                   "출시 목록: " + " · ".join(f"{kind} {count}줄" for kind, count in released["counts"].items()))

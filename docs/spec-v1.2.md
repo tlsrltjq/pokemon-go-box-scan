@@ -328,6 +328,8 @@ PoGo API를 첫 수치 공급원 후보로 사용하고 로컬 정규화 스냅�
 
 이벤트 달력(구현 2026-11-27, 사용자 요청): 레이드 보스가 계속 바뀌므로 이벤트 일정(레이드 보스 교체·레이드 아워·레이드 데이·맥스 먼데이·스포트라이트 아워·커뮤니티 데이·시즌 등)을 같은 화면에 보여 준다. 공급원은 ScrapedDuck `events.json`(LeekDuck 정리)이며 보스 목록과 같이 사용자가 갱신할 때만 받아 `data/events/`에 날짜·출처·해시와 함께 두고, 실패하면 이전 달력을 유지한다. 포켓몬 이름은 기준 데이터의 영어 이름과 맞을 때만 한국어로 바꾸고 나머지는 출처 표기를 둔다. 출처 이용 조건(출처 표시, 유료화·광고 금지)은 공개 출시 때 다시 검토한다.
 
+필드 리서치(구현 2026-12-15, 사용자 요청): 포켓스톱 과제별 보상 포켓몬을 `이벤트` 화면에 보여 준다. 공급원은 ScrapedDuck `research.json`(LeekDuck 정리)이며 달력과 같이 갱신할 때만 받아 `data/research/`에 두고, 실패하면 이전 목록을 유지한다. 포켓몬 보상만 다루고, 보상 CP 범위의 최댓값을 100% CP로 보여 준다. 출처의 이로치 표시는 믿지 않는다(2026-12-15 전부 false).
+
 포켓몬 이미지(구현 2026-11-27, 사용자 요청): 화면을 알아보기 쉽게 Pokémon Showdown의 픽셀 스프라이트(배경 투명, 모습·메가·이로치별)를 사용자가 버튼을 누를 때만 받아 `data/sprites/`에 두고 로컬 서버가 제공한다. 페이지가 외부 이미지를 직접 불러오지 않는다. 저작권이 있는 게임 그림이므로 개인 로컬 사용에 한하고 저장소·배포에 넣지 않으며, 공개 출시 범위에서는 제외한다.
 
 출시 목록(구현 2026-12-08, 사용자 요청): 게임 데이터에는 아직 나오지 않은 포켓몬·폼·메가·거다이맥스가 섞여 있어, `순위` 화면은 출시된 것만 보여 준다. 메가·다이맥스·거다이맥스 출시일은 Bulbapedia 위키 표(`boxscan/gamedata/releases.py`), 종·지역 모습·폼·그림자의 출시 여부는 PvPoke 게임 데이터의 `released` 표시(`boxscan/gamedata/availability.py`)에서 보스 목록을 갱신할 때 함께 받는다. 둘 다 2차 자료라 틀릴 수 있고, 실패하면 이전 목록을 쓴다.
@@ -418,6 +420,7 @@ battle    POST /api/raid/recommend, /api/max/recommend          다른 보스 �
           GET  /api/raid/options, /api/max/options              계산 화면의 보스·기술 선택지
           GET  /api/rankings                                    타입별 순위
 bosses    GET  /api/raids/current, /api/events                  지금 보스 목록, 이벤트 달력
+bosses    GET  /api/research                                     필드 리서치 과제와 보상 포켓몬
           POST /api/raids/current/refresh                       보스 목록·이벤트 달력·출시 목록 내려받기(누를 때만)
           POST /api/raids/current/recommend, …/cached           보스 하나의 추천, 저장된 추천 한꺼번에
           POST /api/raids/current/max-tier                      이벤트 달력에서 온 맥스배틀 보스에 게임에서 본 등급 적기

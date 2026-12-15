@@ -5,7 +5,7 @@ import functools
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from ...gamedata import events, reference
+from ...gamedata import events, reference, research
 from ...box import profiles
 from ...battle import boss_calendar, boss_recommend, raid, sources
 from .context import Context, json_body
@@ -42,8 +42,11 @@ def router(ctx: Context) -> APIRouter:
         except (OSError, ValueError) as error:
             raise HTTPException(502, f"보스 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {error}") from None
         errors = refreshed["errors"]
-        events_error = (f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {errors['events']}"
-                        if "events" in errors else None)
+        events_error = " ".join(text for text in (
+            f"이벤트 달력을 갱신하지 못했습니다. 기존 달력을 유지합니다: {errors['events']}"
+            if "events" in errors else None,
+            f"필드 리서치 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['research']}"
+            if "research" in errors else None) if text) or None
         releases_error = " ".join(text for text in (
             f"다이맥스·메가 출시 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['releases']}"
             if "releases" in errors else None,
@@ -62,6 +65,16 @@ def router(ctx: Context) -> APIRouter:
         except (OSError, ValueError, KeyError) as error:
             raise HTTPException(500, f"저장된 이벤트 달력을 읽지 못했습니다: {error}") from None
         return events.view(listing, data)
+
+    @routes.get("/api/research")
+    def research_current():
+        """The saved field research tasks and their Pokémon (never downloads)."""
+        data = reference.load_or_none(store.root)
+        try:
+            listing = research.current(store.root)
+        except (OSError, ValueError, KeyError) as error:
+            raise HTTPException(500, f"저장된 필드 리서치 목록을 읽지 못했습니다: {error}") from None
+        return research.view(listing, data)
 
     @routes.post("/api/raids/current/max-tier")
     async def raids_max_tier(request: Request):

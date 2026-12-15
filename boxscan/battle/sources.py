@@ -1,14 +1,16 @@
 """Refreshing the saved outside lists in one go: the raid and Max Battle bosses, the event calendar, the
 released Dynamax, Gigantamax and Mega forms, and the released species, forms and Shadow forms. Only when
-the user asks (the 갱신 button, `raids update`); nothing of the box is sent. Before 2026-12-09 the order
+the user asks (the 갱신 button, `raids update`); nothing of the box is sent. The field research list joined
+on 2026-12-15. Before 2026-12-09 the order
 and the keep-the-previous-copy rule were written twice, in the web server and the command line."""
 from pathlib import Path
 
-from ..gamedata import availability, events, releases
+from ..gamedata import availability, events, releases, research
 from . import bosses
 
 # After the boss list, in this order; each failure keeps that source's previous copy.
-LATER = (("events", events.update), ("releases", releases.update), ("availability", availability.update))
+LATER = (("events", events.update), ("releases", releases.update), ("availability", availability.update),
+         ("research", research.update))
 
 
 def refresh(data_dir: Path, fetch=None) -> dict:
