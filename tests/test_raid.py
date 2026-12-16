@@ -209,6 +209,26 @@ class RecommendTests(unittest.TestCase):
         flame = next(p for p in result["party"] if p["name"] == "불꽃몬")
         self.assertIsNotNone(flame["charged_note"])  # two charged attacks were compared
 
+    def test_a_stronger_twin_takes_the_weaker_ones_seat(self):
+        # The search can leave a weaker copy of a species in a seat that barely fights (괴력몬 02 over 04);
+        # here the shortlist misses the strong one so the search can only pick the weak one.
+        shortlist = raid._shortlist
+
+        def without(key):
+            return lambda candidates, *args, **kwargs: [c for c in shortlist(candidates, *args, **kwargs)
+                                                        if c["fighter"].key != key]
+        weak = entry(2, "물몬", iv=(0, 15, 15), level=30.0)
+        cases = [("stronger in every stat", entry(1, "물몬", iv=(15, 15, 15), level=35.0), "PK0001"),
+                 ("more attack, less HP", entry(1, "물몬", iv=(15, 0, 0), level=30.0), "PK0002"),
+                 ("other moves", entry(1, "물몬", level=40.0, fast="LEAF_FAST", charged=("BLADE",)), "PK0002")]
+        for label, twin, seated in cases:
+            with self.subTest(label), unittest.mock.patch.object(raid, "_shortlist", without("id1")):
+                result = raid.recommend(self.data, [twin, weak, entry(3, "풀몬", fast="LEAF_FAST", charged=("BLADE",))],
+                                        "불꽃몬", "3", compare_mega=False, compare_loop=False)
+                codes = [m["code"] for m in result["party"]]
+                self.assertIn(seated, codes)
+                self.assertEqual(len(codes), 2)
+
     def test_fixed_boss_moves_weather_and_mega_rule(self):
         entries = [entry(1, "물몬")]
         fixed = raid.recommend(self.data, entries, "불꽃몬", "5", boss_fast="EMBER_FAST", boss_charged="PUNCH")

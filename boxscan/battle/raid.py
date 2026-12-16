@@ -600,20 +600,26 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     shortlist = "|".join(f"{_fighter_key(c['fighter'])}#{c['choice']}" for c in considered)
     combinations, picked = _remembered(f"pick|{battle}|{rejoin_ms}|{loop}|{sizes}|{owners}|{shortlist}", pick)
 
+    def play(team):
+        party = [(c["fighter"], c["choice"]) for c in team]
+        key = (f"party|{battle}|{rejoin_delay_s}|{loop}|"
+               + "|".join(f"{_fighter_key(f)}#{choice}" for f, choice in party))
+        return _remembered(key, lambda: [simulate(reference, party, foe, f, ch, limit_s, weather, rejoin_delay_s,
+                                                  trainers, dodge, loop) for f, ch in scenarios])
+
     best = None
     teams = [[considered[i] for i in team] for team in picked]
     if loop:  # with two, the first one faints and the second flees: try both orders
         teams += [team[::-1] for team in teams if len(team) == 2]
     for team in teams:
-        party = [(c["fighter"], c["choice"]) for c in team]
-        key = (f"party|{battle}|{rejoin_delay_s}|{loop}|"
-               + "|".join(f"{_fighter_key(f)}#{choice}" for f, choice in party))
-        runs = _remembered(key, lambda: [simulate(reference, party, foe, f, ch, limit_s, weather, rejoin_delay_s,
-                                                  trainers, dodge, loop) for f, ch in scenarios])
+        runs = play(team)
         score = _run_rank(runs)
         if best is None or score > best[0]:
             best = (score, team, runs)
     _, team, runs = best
+    stronger = _stronger_twins(team, candidates)
+    if [c["fighter"].key for c in stronger] != [c["fighter"].key for c in team]:
+        team, runs = stronger, play(stronger)
     search = {"candidates": len(candidates), "considered": len(considered), "combinations": combinations,
               "fully_simulated": len(teams), "mega_candidates": len(megas),
               "approximate": len(candidates) > len(considered) - len([c for c in considered if c in megas])
@@ -813,6 +819,34 @@ def _shadow_settings(raw: dict, tier: str, temp: str | None) -> dict:
             "attack": number("attack", 1, 5, "격앙 공격 배율"),
             "defense": number("defense", 1, 6, "격앙 방어 배율"),
             "calm_after_ms": None if calm is None else int(calm * 1000)}
+
+
+def _stronger_twins(team: list[dict], pool: list[dict]) -> list[dict]:
+    """The party with each member swapped for a stronger twin from the box, if there is one: the same species,
+    form and shadow state, the same moves in use, and at least as much attack, defense and HP (more of one).
+    The search tells near-equal parties apart by an estimate, so a seat that barely fights could keep the
+    weaker twin (괴력몬 02 instead of the stronger 04 at 그림자 디아루가, 2026-12-16). Megas stay as they are."""
+    used = {c["fighter"].key for c in team}
+    swapped = []
+    for member in team:
+        fighter, best = member["fighter"], member
+        if not fighter.info.get("mega"):
+            kind = (fighter.info.get("dex"), fighter.info.get("form"), fighter.info.get("shadow"), fighter.fast.move_id)
+            move = fighter.charged[member["choice"]].move_id
+            for other in pool:
+                twin, top = other["fighter"], best["fighter"]
+                if twin.key in used or twin.info.get("mega") or kind != (
+                        twin.info.get("dex"), twin.info.get("form"), twin.info.get("shadow"), twin.fast.move_id):
+                    continue
+                index = next((i for i, m in enumerate(twin.charged) if m.move_id == move), None)
+                mine, theirs = (top.attack, top.defense, top.hp), (twin.attack, twin.defense, twin.hp)
+                if index is not None and theirs != mine and all(t >= m for t, m in zip(theirs, mine)):
+                    best = {**other, "choice": index}
+        if best is not member:
+            used.discard(fighter.key)
+            used.add(best["fighter"].key)
+        swapped.append(best)
+    return swapped
 
 
 def _shortlist(candidates: list[dict], per_measure: int | None = None, limit: int | None = None) -> list[dict]:
