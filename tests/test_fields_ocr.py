@@ -300,6 +300,57 @@ class FieldParserTests(unittest.TestCase):
                                                            "xl": 12, "energy": 0, "energy_kind": "원시"})
         self.assertNotIn("resources", parse_frame(boxed(("그란돈의 사탕", 320, 160, 110, 18))))  # no number above
 
+    def test_candy_icon_read_as_a_digit_is_left_out(self):
+        # Box sizes as Windows OCR gave them on a 720 px frame: digits are 24 px high, with the icon 33 px or more.
+        def candy(*number, label="하나몬의 사당"):
+            return parse_frame(boxed(*number, (label, 325, 1036, 110, 18)), 720).get("resources", {}).get("candy")
+
+        self.assertEqual(candy(("9316", 310, 988, 96, 34)), 316)
+        self.assertEqual(candy(("316", 354, 994, 52, 24)), 316)
+        self.assertEqual(candy(("914", 319, 988, 78, 34)), 14)
+        self.assertEqual(candy(("91", 328, 988, 60, 32)), 1)
+        self.assertEqual(candy(("00", 328, 988, 60, 34)), 0)
+        self.assertEqual(candy(("0 746", 310, 988, 96, 34)), 746)
+        self.assertEqual(candy(("9 1,331", 310, 988, 121, 34)), 1331)
+        self.assertEqual(candy(("0", 314, 988, 33, 33), ("414", 356, 994, 54, 24)), 414)  # the icon on its own
+        self.assertEqual(candy(("0", 366, 994, 15, 24)), 0)  # a real 0
+        self.assertEqual(candy(("918", 354, 994, 52, 24)), 918)  # 918 without the icon stays
+
+    def test_garbled_candy_xl_labels_and_unread_counts(self):
+        for label in ("하나몬의 사ÜXL", "하나몬의 사팅ⅨL", "하나몬의 사Eö\\XL", "하나몬의 사랑)(L", "0H나몬의 사렁ⅸL"):
+            found = parse_frame(boxed(("<25", 538, 988, 78, 36), (label, 533, 1036, 135, 18)), 720)["resources"]
+            self.assertEqual(found["xl"], 25, label)
+        row = [("41", 362, 994, 35, 24), ("하나몬의 사탕", 325, 1036, 110, 18), ("하나몬의 사ÜXL", 533, 1036, 135, 18)]
+        frames = [{"frame": n, "seconds": n - 1, "duration": 1, **parse_frame(boxed(*row), 720)} for n in (1, 2)]
+        (unread,) = group_frames(frames)  # the label is there, so the count is unknown, not 0
+        self.assertEqual(unread["resources"], {"family": "하나몬", "candy": 41})
+
+    def test_previous_pokemons_candy_row_is_not_mixed_in(self):
+        def frame(n, *row):
+            return {"frame": n, "seconds": n - 1, "duration": 1, **parse_frame(boxed(*row), 720)}
+        before = [("8", 370, 994, 16, 24), ("테라키온의 사탕", 316, 1036, 127, 18),
+                  ("7", 591, 994, 16, 24), ("테라키온의 사탕XL", 524, 1036, 152, 18)]
+        unread = [("13", 363, 994, 33, 24), ("토중몬의 사탕", 324, 1036, 109, 18), ("토중몬의 사탕XL", 532, 1036, 134, 18)]
+        (one,) = group_frames([frame(1, *before), frame(2, *unread), frame(3, *unread)])
+        self.assertEqual(one["resources"], {"family": "토중몬", "candy": 13})  # XL unknown, neither 7 nor 0
+        # A neighbour with a similar name still differs in its candy count.
+        similar = [(t.replace("테라키온", "토중문"), *box) for t, *box in before]
+        (one,) = group_frames([frame(1, *similar), frame(2, *unread), frame(3, *unread)])
+        self.assertEqual(one["resources"], {"family": "토중몬", "candy": 13})
+
+    def test_candy_family_comes_from_the_candy_label_not_the_mega_energy(self):
+        found = parse_frame(boxed(("200", 512, 1102, 52, 24), ("두나몬의 메가 에너지", 454, 1143, 166, 18),
+                                  ("189", 512, 981, 52, 24), ("하나몬의 사당", 492, 1023, 91, 18)), 720)["resources"]
+        self.assertEqual((found["family"], found["candy"], found["energy"]), ("하나몬", 189, 200))
+
+    def test_garbled_candy_family_names(self):
+        from types import SimpleNamespace
+        from boxscan.scan.analysis import _same_family_name
+        data = SimpleNamespace(korean_names={"울머기": 816, "메탕": 374, "아공이": 371, "애버라스": 246})
+        self.assertTrue(_same_family_name("물미기", "울머기", data))
+        self.assertTrue(_same_family_name("제당", "메탕", data))
+        self.assertFalse(_same_family_name("아공이", "애버라스", data))  # the next Pokémon's candy
+
     def test_power_up_cost_is_read_on_the_button_row_only(self):
         lines = boxed(("강화", 60, 300, 40, 18), ("₩ 4,000", 200, 300, 70, 18), ("• 3", 330, 300, 30, 18),
                       ("해방", 60, 400, 40, 18), ("100,000", 200, 400, 70, 18), ("• 50", 330, 400, 30, 18))

@@ -6,6 +6,7 @@ puts frames together. Every value stays a candidate with its source frames.
 import difflib
 from collections import Counter
 
+from . import hangul
 from .fields import MAX_FIXED
 
 
@@ -134,6 +135,8 @@ def _summarize(group: list[dict]) -> dict:
 
 
 XL_HIDDEN_MIN_FRAMES = 2
+# Two readings of one candy label are at least this alike in 자모 (테라기온/토중몬 is 0.47).
+SAME_LABEL = 0.5
 
 
 def _power_up(group: list[dict]) -> dict | None:
@@ -148,16 +151,31 @@ def _power_up(group: list[dict]) -> dict | None:
 
 
 def _resources(group: list[dict]) -> dict | None:
-    """The most often read candy, XL, energy and stardust across the group's frames."""
+    """The most often read candy, XL, energy and stardust across the group's frames.
+
+    While the game slides to the next Pokémon a frame can still show the previous one's row: 토중몬 took
+    테라키온's XL 7 because its own 5 was never read (2026-12-22). So counts come only from frames whose
+    candy label resembles the voted one, and XL and energy only from frames agreeing on the candy count."""
+    read = [f["resources"] for f in group if f.get("resources")]
     found = {}
-    for key in ("family", "candy", "xl", "energy", "energy_kind", "stardust"):
-        values = [f["resources"][key] for f in group if key in f.get("resources", {})]
-        if values:
-            found[key] = vote(values)["value"]
+
+    def pick(rows: list[dict], *keys: str) -> None:
+        for key in keys:
+            values = [row[key] for row in rows if key in row]
+            if values:
+                found[key] = vote(values)["value"]
+
+    pick(read, "family", "stardust")
+    own = [row for row in read if not row.get("family")
+           or hangul.similarity(row["family"], found["family"]) >= SAME_LABEL]
+    pick(own, "candy")
+    pick([row for row in own if row.get("candy") in (None, found.get("candy"))], "xl", "energy", "energy_kind")
     # The game hides the 사탕XL count when it is 0. When the candy row was read on several frames and
     # XL never was, record 0 so a saved count from before is not kept; one frame is too little to say.
+    # A 사탕XL label without a readable number means the count is there, only unread (2026-12-22).
     candy_frames = sum(1 for f in group if "candy" in f.get("resources", {}))
-    if "xl" not in found and candy_frames >= XL_HIDDEN_MIN_FRAMES:
+    unread = any(f.get("resources", {}).get("xl_unread") for f in group)
+    if "xl" not in found and not unread and candy_frames >= XL_HIDDEN_MIN_FRAMES:
         found["xl"], found["xl_hidden"] = 0, True
     return found or None
 

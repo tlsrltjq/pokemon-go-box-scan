@@ -288,45 +288,83 @@ def nickname_code(nickname: str, species: str | None = None) -> int | None:
 
 # Resources on the detail screen: a number above its label ("20" over "그란돈의 사탕"). OCR often reads
 # 사탕 as 사팅/사당/사항 and puts an icon character in front of the number.
-CANDY_LABEL = re.compile(r"^([가-힣]{1,8}?)\s*의\s*사[탕팅당항]\s*(XL)?$")
-ENERGY_LABEL = re.compile(r"^([가-힣]{1,8}?)\s*(메가|원시)\s*에너지$")
+CANDY_LABEL = re.compile(r"^\W*(\S[^의]{0,9}?)\s*의\s*사[탕팅당항랑렁]$")
+# Windows OCR garbles 사탕XL in many ways (사ÜXL, 사팅ⅨL, 사Eö\\XL, 사랑)(L) but always keeps the last L
+# (2026-12-22, eight recordings).
+CANDY_XL_LABEL = re.compile(r"^\W*(\S[^의]{0,9}?)\s*의\s*사.{0,6}L$")
+ENERGY_LABEL = re.compile(r"^([가-힣]{1,8}?)(?:의)?\s*(메가|원시)\s*에너지$")
 STARDUST_LABEL = re.compile(r"^[별벌빌변]의\s*모[래레게계]$")
 AMOUNT = re.compile(r"^[^0-9]{0,2}\s*(\d{1,3}(?:,\d{3})*|\d+)$")
+# The same with the icon left of the number read as a digit or two ("0 746", "•0100", "9316").
+ICON_AMOUNT = re.compile(r"^([^0-9]{0,3})((?:\d\s+)?)(\d{1,3}(?:,\d{3})+|\d+)$")
+# Sizes on that row as shares of the screen width, measured on 884 px iPhone recordings read at 720 px:
+# a digit is 17.4 px wide and 24 px high; the icon with its gap takes 44 px and is 33 px high or more.
+DIGIT_WIDTH, ICON_WIDTH, ICON_HEIGHT = 17.4 / 720, 44 / 720, 30 / 720
 
 
-def _amount_above(label: dict, lines: list[dict]) -> int | None:
+def _amount(line: dict, width: int | None) -> int | None:
+    """The number in a candy, XL or energy line, without the icon in front of it. Windows OCR reads the
+    round candy icon as 9 or 0 ("9316" for 316, "00" for 0); the line is then higher than digits are and
+    wider than its digits need."""
+    match = ICON_AMOUNT.match(line["text"].strip())
+    if not match:
+        return None
+    prefix, icon, digits = match[1], match[2], match[3].replace(",", "")
+    _, _, w, h = line["box"]
+    if not prefix and not icon and width and h >= ICON_HEIGHT * width:
+        if len(digits) == 1 and w < ICON_WIDTH * width:
+            return None  # the icon alone; the number is a line of its own
+        if w >= (DIGIT_WIDTH * len(digits) + (ICON_WIDTH - DIGIT_WIDTH) / 2) * width:
+            digits = digits[1:]
+    return int(digits) if digits else None
+
+
+def _amount_above(label: dict, lines: list[dict], read) -> int | None:
     lx, ly, lw, lh = label["box"]
     centre = lx + lw / 2
     best = None
     for line in lines:
         x, y, w, h = line["box"]
         gap = ly - (y + h)
-        match = AMOUNT.match(line["text"].strip())
-        if match and -2 <= gap <= 3 * max(lh, 1) and abs(x + w / 2 - centre) <= max(lw, 60):
-            if best is None or gap < best[0]:
-                best = (gap, int(match[1].replace(",", "")))
+        if -2 <= gap <= 3 * max(lh, 1) and abs(x + w / 2 - centre) <= max(lw, 60):
+            amount = read(line)
+            if amount is not None and (best is None or gap < best[0]):
+                best = (gap, amount)
     return best[1] if best else None
 
 
-def parse_resources(lines: list[dict]) -> dict:
-    """Candy, candy XL and mega/primal energy of the family, and the account's stardust."""
+def _stardust(line: dict) -> int | None:
+    match = AMOUNT.match(line["text"].strip())
+    return int(match[1].replace(",", "")) if match else None
+
+
+def parse_resources(lines: list[dict], width: int | None = None) -> dict:
+    """Candy, candy XL and mega/primal energy of the family, and the account's stardust. `xl_unread`
+    marks a 사탕XL label whose number was not read: the count is unknown, not 0."""
     found: dict = {}
+    energy_family = None
     for line in lines:
         text = line["text"].strip()
-        if match := CANDY_LABEL.match(text):
-            amount = _amount_above(line, lines)
+        if match := CANDY_XL_LABEL.match(text) or CANDY_LABEL.match(text):
+            key = "xl" if text.endswith("L") else "candy"
+            amount = _amount_above(line, lines, lambda item: _amount(item, width))
             if amount is not None:
-                found.setdefault("family", match[1])
-                found["xl" if match[2] else "candy"] = amount
+                if key == "candy" or "family" not in found:
+                    found["family"] = match[1]  # the XL label is garbled more often
+                found[key] = amount
+            elif key == "xl":
+                found["xl_unread"] = True
         elif match := ENERGY_LABEL.match(text):
-            amount = _amount_above(line, lines)
+            amount = _amount_above(line, lines, lambda item: _amount(item, width))
             if amount is not None:
-                found.setdefault("family", match[1])
+                energy_family = match[1]
                 found["energy"], found["energy_kind"] = amount, match[2]
         elif STARDUST_LABEL.match(text):
-            amount = _amount_above(line, lines)
+            amount = _amount_above(line, lines, _stardust)
             if amount is not None:
                 found["stardust"] = amount
+    if energy_family:
+        found.setdefault("family", energy_family)  # names the evolved species (망나뇽), not the candy's
     return found
 
 
@@ -398,7 +436,7 @@ def parse_frame(lines: list[dict], width: int | None = None) -> dict:
         found["code"] = code
     if candidates := _cp_candidates(lines, width):
         found["cp_candidates"] = candidates
-    if resources := parse_resources(lines):
+    if resources := parse_resources(lines, width):
         found["resources"] = resources
     if power_up := parse_power_up(lines):
         found["power_up"] = power_up

@@ -235,6 +235,14 @@ def known_max_moves(moves: list[dict], data: reference.Reference | None) -> list
     return fixed
 
 
+def _same_family_name(read: str, expected: str, data: reference.Reference) -> bool:
+    """Whether a candy label's name is the expected one misread (물미기 for 울머기, 제당 for 메탕). A name
+    that is a species by itself is a neighbour's candy, not a misreading, unless nearly the same."""
+    if difflib.SequenceMatcher(None, read, expected).ratio() >= 0.5:
+        return True
+    return hangul.similarity(read, expected) >= (hangul.NAME_SIMILARITY if read in data.korean_names else 0.6)
+
+
 def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     """Resolve the on-screen species into base species and state, then level and move marks."""
     if not individual.get("species"):
@@ -267,7 +275,7 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
     if resources and resources.get("family") and data:
         expected = data.candy_name(resolved["species"])
         read = resources["family"]
-        if expected and (read == expected or difflib.SequenceMatcher(None, read, expected).ratio() >= 0.5):
+        if expected and (data.candy_name(read) == expected or _same_family_name(read, expected, data)):
             resources["family"] = expected
         elif read not in data.korean_names:
             resources["family"] = None
