@@ -20,6 +20,7 @@ SPECIAL = {
     (150, "A"): "아머드",  # 아머드 뮤츠
     (646, "Black"): "블랙큐레무",  # names from the Korean client's fusion text
     (646, "White"): "화이트큐레무",
+    (647, "Resolute"): "각오의 모습",  # 케르디오 with 신비의칼
     (888, "Crowned_Sword"): "검왕의 모습",  # 자시안
     (888, "Hero"): "역전의 용사",
     (889, "Crowned_Shield"): "방패왕의 모습",  # 자마젠타

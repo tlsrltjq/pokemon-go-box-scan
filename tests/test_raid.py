@@ -477,6 +477,7 @@ class ShortlistTests(unittest.TestCase):
         from boxscan.gamedata.forms import display_name
         self.assertEqual(display_name(888, "Crowned_Sword"), "검왕의 모습")
         self.assertEqual(display_name(646, "Black"), "블랙큐레무")
+        self.assertEqual(display_name(647, "Resolute"), "각오의 모습")
         # In a party, a form keeps its species: 테오키스 (어택폼), not 어택폼 alone; 블랙큐레무 already names it.
         data = mega_reference()
         regular = data.stats[2][0]
