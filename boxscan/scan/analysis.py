@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import hangul, ivbars, ocr
+from . import hangul, ivbars, megaicons, ocr
 from ..gamedata import level, reference, species
 from . import moves as move_dictionary
 from .fields import CODE as CODE_PK, nickname_code, parse_frame
@@ -39,6 +39,7 @@ def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None =
     images = store.frames(scan_id)
     recognized = ocr.recognize(images, tool)
     frames = [frame_entry(path, recognized.get(path, {})) for path in images]
+    megaicons.attach(ffmpeg, frames, {frame["frame"]: path for frame, path in zip(frames, images)})
     live = folder / LIVE_FILE
     recover = None
     if not (folder / "source").exists() and live.is_file():
@@ -262,6 +263,9 @@ def apply_reference(individual: dict, data: reference.Reference | None) -> None:
         not (individual.get("mega_button") or {}).get("value")
     if temp is None and timer:
         temp = species.single_mega(data, resolved["species"])  # timer seen, name not changed
+    if individual.get("mega_level") and data and data.temp_stats and resolved["species"] \
+            and not species.mega_kinds(data, resolved["species"]):
+        individual["mega_level"] = None  # a frame still showing the previous Pokémon
     # With the species known, read the nickname's number again so that only what follows the
     # species name counts (폴리곤2 is a name, 폴리곤201 is number 01).
     nickname = (individual.get("nickname") or {}).get("value")

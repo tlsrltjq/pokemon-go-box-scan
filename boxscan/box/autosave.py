@@ -13,7 +13,9 @@ rules are saved on their own, and only doubtful ones are listed for a check. The
 - two candidates of one scan with the same species, IV and HP are held (one Pokémon split in two);
 - a candidate with no move read at all (passed with only its CP and IV) needs none (auto-save/3).
 - a nickname number missing from the box is saved as new and keeps that number while the species never
-  used it, unless an entry of the same species and IV exists (auto-save/4: a box started over).
+  used it, unless an entry of the same species and IV exists (auto-save/4: a box started over);
+- the mega level is saved with the rest; an icon too close to full to tell, or a level lower than the
+  box's, holds the candidate (auto-save/5, 2026-12-22).
 
 Saving goes through the same `BoxStore.approve` as a manual save, with `kind: auto_save` and the
 rule version in the history, and can be undone while the entry is unchanged
@@ -28,7 +30,7 @@ from pathlib import Path
 from . import accuracy, evolution, review
 from ..scan.analysis import RESULT
 
-RULE_VERSION = "auto-save/4"
+RULE_VERSION = "auto-save/5"
 SETTINGS = "settings.json"
 
 
@@ -52,6 +54,16 @@ def set_enabled(root: Path, value: bool) -> None:
     partial.replace(path)
 
 
+def mega_level(individual: dict) -> int | None:
+    """From the icons on the detail screen, else from a "+" move's bonus while mega evolved. An unsure
+    reading gives none, so that a save keeps the box's level, and so does 0 (never mega evolved: the box
+    leaves the level empty then)."""
+    icons = individual.get("mega_level")
+    if icons:
+        return None if icons.get("unsure") else icons["value"] or None
+    return ((individual.get("moves") or {}).get("mega_plus") or {}).get("mega_level")
+
+
 def raw_values(individual: dict) -> dict:
     """The values the review form is prefilled with (scan.js candidateValues), as sent on save."""
     moves = individual.get("moves") or {}
@@ -70,7 +82,7 @@ def raw_values(individual: dict) -> dict:
         "temp_evolution": (individual.get("state") or {}).get("temp_evolution"),
         "max_moves": individual.get("max_moves") or [],
         "mega_move": (plus.get("name") or f"{plus['value']}+") if plus else None,
-        "mega_level": plus.get("mega_level") if plus else None,
+        "mega_level": mega_level(individual),
         "nickname": value("nickname"),
         "form": individual.get("form_from_types"),  # the form the type label picked (캐스퐁 태양의 모습)
         # Shiny only from a recording the user marked as all shiny; otherwise None keeps the saved value.

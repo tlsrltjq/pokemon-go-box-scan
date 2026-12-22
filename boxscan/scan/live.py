@@ -9,6 +9,7 @@ the game is never touched, and no video is kept.
 """
 import copy
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from . import analysis, ivbars, ocr
+from . import analysis, ivbars, megaicons, ocr
 from ..platforms import mac
 from ..store import JobStore
 
@@ -120,6 +121,7 @@ class Session:
         self.after = after  # run after a capture that finished (the server passes autosave.after_analysis)
         self.folder = store.root / scan_id
         self.recognize, self.fps, self.update_seconds = recognize, fps, update_seconds
+        self.ffmpeg = shutil.which(os.environ.get("BOXSCAN_FFMPEG", "ffmpeg"))  # for the mega level icons
         self.ticks = 0
         self.readings: list[tuple[int, list[dict]]] = []
         self.frames: list[dict] = []
@@ -196,7 +198,10 @@ class Session:
                if int(path.stem.split("-")[-1]) not in done][:MAX_FRAMES - len(self.frames)]
         if new:
             recognized = self.recognize(new)
-            self.frames += [analysis.frame_entry(path, recognized.get(path, {})) for path in new]
+            read = [analysis.frame_entry(path, recognized.get(path, {})) for path in new]
+            if self.ffmpeg:
+                megaicons.attach(self.ffmpeg, read, {frame["frame"]: path for frame, path in zip(read, new)})
+            self.frames += read
             self.frames.sort(key=lambda frame: frame["frame"])
         windows = self._windows(closed_only)
         if not new and closed_only and windows == self._last_windows:

@@ -126,6 +126,7 @@ def _summarize(group: list[dict]) -> dict:
         "background": _seen(group, "background"),
         "mega_timer": _seen(group, "mega_timer"),
         "mega_button": _seen(group, "mega_button"),
+        "mega_level": _mega_level(group),
         "code": vote([f["code"] for f in group if "code" in f]),
         "resources": _resources(group),
         "power_up": _power_up(group),
@@ -178,6 +179,20 @@ def _resources(group: list[dict]) -> dict | None:
     if "xl" not in found and not unread and candy_frames >= XL_HIDDEN_MIN_FRAMES:
         found["xl"], found["xl_hidden"] = 0, True
     return found or None
+
+
+def _mega_level(group: list[dict]) -> dict | None:
+    """The mega level the icons show. "unsure" when a frame's icon was too close to full to tell, or
+    frames disagree (one may still show the previous Pokémon)."""
+    read = [f["mega_icons"] for f in group if f.get("mega_icons")]
+    if not read:
+        return None
+    levels = {icons["level"] for icons in read if icons["level"] is not None}
+    found = vote([icons["level"] for icons in read if icons["level"] is not None]) or {
+        "value": None, "votes": 0, "observations": len(read)}
+    if len(levels) != 1:
+        found["unsure"] = True
+    return found
 
 
 def _seen(group: list[dict], key: str) -> dict:

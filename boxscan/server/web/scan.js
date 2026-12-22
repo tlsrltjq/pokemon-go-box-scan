@@ -131,6 +131,25 @@ function movesBlock(moves) {
   );
 }
 
+// The level the icons show, else a "+" move's (autosave.mega_level): none when unsure or 0.
+function megaLevel(individual) {
+  const icons = individual.mega_level;
+  if (icons) return icons.unsure ? null : icons.value || null;
+  return individual.moves?.mega_plus?.mega_level ?? null;
+}
+
+function megaLevelPicker(individual, value) {
+  const icons = individual.mega_level;
+  if (!icons && !value) return null;
+  const title = !icons ? "메가진화 추가 기술의 보너스로 계산한 레벨"
+    : icons.unsure ? "아이콘이 거의 찼거나 프레임마다 다르게 읽혀 확실하지 않습니다. 비워 두면 박스의 메가 레벨을 그대로 둡니다."
+      : icons.value === 0 ? "꽉 찬 메가 아이콘이 없습니다 (아직 메가진화 안 함)" : `꽉 찬 메가 아이콘 ${icons.value}개`;
+  return element("label", { class: "inline-field", title }, element("span", {}, "메가 레벨"),
+    element("select", { name: "mega_level", "aria-label": "메가 레벨", class: icons?.unsure ? "doubt" : "" },
+      element("option", { value: "" }, icons?.unsure ? "확인 필요" : "없음"),
+      ...[1, 2, 3, 4].map(level => element("option", { value: level, selected: level === value ? "" : null }, level))));
+}
+
 function candidateValues(individual) {
   const moves = individual.moves ?? {};
   const name = move => (move ? move.name ?? move.value : "");
@@ -149,7 +168,7 @@ function candidateValues(individual) {
     temp_evolution: individual.state?.temp_evolution ?? null,
     max_moves: individual.max_moves ?? [],
     mega_move: individual.moves?.mega_plus ? (individual.moves.mega_plus.name ?? `${individual.moves.mega_plus.value}+`) : null,
-    mega_level: individual.moves?.mega_plus?.mega_level ?? null,
+    mega_level: megaLevel(individual),
     nickname: individual.nickname?.value ?? "",
     form: individual.form_from_types ?? null,  // the form the type label picked (autosave.raw_values)
     shiny: individual.shiny?.value === true,  // a recording marked "이 영상은 모두 이로치"
@@ -210,7 +229,7 @@ function readForm(formNode) {
     temp_evolution: formNode.dataset.temp || null,
     max_moves: formNode.elements.max_name_0 ? readMaxMoves(formNode) : JSON.parse(formNode.dataset.maxMoves || "[]"),
     mega_move: formNode.dataset.megaMove || null,
-    mega_level: formNode.dataset.megaLevel || null,
+    mega_level: formNode.elements.mega_level?.value || null,
     form: formNode.elements.form?.value || formNode.dataset.form || null,
     nickname: get("nickname") || null,
   };
@@ -473,8 +492,8 @@ function candidateRow(individual, index) {
         ? element("span", { class: ["match", "sole"].includes(individual.code_match.status) ? "muted" : "warn-text" },
           CODE_NOTES[individual.code_match.status](individual.code_match)) : null,
       individual.evolution ? element("span", { class: "warn-text" }, evolutionNote(individual.evolution, values.species)) : null,
-      values.mega_move ? element("span", { class: "muted" }, `메가진화 추가 ${values.mega_move}` +
-        (values.mega_level ? `·메가 레벨 ${values.mega_level}` : "") + " 함께 저장") : null,
+      values.mega_move ? element("span", { class: "muted" }, `메가진화 추가 ${values.mega_move} 함께 저장`) : null,
+      megaLevelPicker(individual, values.mega_level),
       individual.resources?.candy != null || individual.resources?.xl != null
         ? element("span", { class: "muted", title: "저장할 때 이 계열의 사탕 기록도 갱신합니다" },
           formatCandy(individual.resources.family, individual.resources)) : null,
@@ -487,7 +506,6 @@ function candidateRow(individual, index) {
   if (values.form) formNode.dataset.form = values.form;
   formNode.dataset.maxMoves = JSON.stringify(values.max_moves);
   if (values.mega_move) formNode.dataset.megaMove = values.mega_move;
-  if (values.mega_level) formNode.dataset.megaLevel = values.mega_level;
   const existing = new Map();
   let acknowledge = false;
 

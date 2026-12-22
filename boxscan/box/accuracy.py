@@ -132,6 +132,12 @@ def gate(individual: dict) -> list[str]:
             reasons.append("스페셜어택 없음")
     if any(suspect_move(move) for move in [moves.get("fast"), *(moves.get("charged") or [])]):
         reasons.append("배울 수 없거나 사전에 없는 기술")
+    icons = individual.get("mega_level") or {}
+    boosted = (moves.get("mega_plus") or {}).get("mega_level")
+    if icons.get("unsure"):
+        reasons.append("메가 레벨 아이콘을 확실히 읽지 못함: 메가 레벨 확인")
+    elif icons and boosted is not None and boosted != icons["value"]:
+        reasons.append(f"메가 레벨이 아이콘({icons['value']})과 추가 기술({boosted})에서 다름")
     for key in ("species", "cp", "max_hp"):
         item = individual.get(key)
         if item and "corrected_from" not in item and _doubtful(item):

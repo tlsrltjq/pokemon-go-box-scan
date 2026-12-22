@@ -33,6 +33,9 @@ MEGA_TIMER = re.compile(r"남은\s*시간")
 # "남은 시간" timer is also shown then (2026-11-30 recording: 한카리아스 with the button and 남은 시간
 # 19:01), so the button rules the timer out. A user tag with the same text sits above the type row.
 MEGA_BUTTON = re.compile(r"^메가\s*진화$")
+# "메가진화로 포켓몬의 사탕, CP 증가", right of the mega level icons (megaicons reads those). OCR garbles
+# it ("에가진화로 포겟몬의", "CP 주가"); the icons themselves settle whether it is the row.
+MEGA_ROW = re.compile(r"진화로|CP\s*[증주출]\s*가")
 POWER_UP_BUTTON = re.compile(r"^강화$")
 # Management code the user typed into the in-game nickname (spec 6.3): the species name with a
 # two- or three-digit number at the end ("망나뇽01", "망나뇽 001"). The number counts within the
@@ -467,6 +470,8 @@ def parse_frame(lines: list[dict], width: int | None = None) -> dict:
     if power_up_row is not None and any(MEGA_BUTTON.match(line["text"].strip()) and line["box"][1] > power_up_row
                                         for line in lines):
         found["mega_button"] = True
+    if width and (row := next((line["box"] for line in lines if MEGA_ROW.search(line["text"])), None)):
+        found["mega_row"] = round((row[1] + row[3] / 2) / width, 4)  # height as a share of the screen width
     labels = APPRAISAL_LABELS.intersection(texts)
     if "공격" in labels and len(labels) >= 2 or "species" in found:
         found["screen"] = "APPRAISAL"

@@ -815,7 +815,7 @@ main.wide:has(.fab-wrap) { padding-bottom: 6rem; }  /* the last rows stay clear 
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
 /* A value the reading doubts stays marked over the input look above, also under the pointer; typing shows the ring.
    (From 2026-12-09 the input look came later at the same weight and hid it, until the CSS clean-up the same day.) */
-.cand input.doubt:not(:focus) { border-color: color-mix(in srgb, var(--iv) 70%, transparent); background: color-mix(in srgb, var(--iv) 12%, var(--surface)); }
+.cand input.doubt:not(:focus), .cand select.doubt:not(:focus) { border-color: color-mix(in srgb, var(--iv) 70%, transparent); background: color-mix(in srgb, var(--iv) 12%, var(--surface)); }
 .field input::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
 .field input[inputmode="numeric"] { font-variant-numeric: tabular-nums; }
 /* Selects get one chevron instead of each browser's own. */

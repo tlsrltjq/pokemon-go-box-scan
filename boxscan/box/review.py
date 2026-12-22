@@ -198,4 +198,6 @@ def warnings(existing: dict, new: dict) -> list[str]:
         found.append(f"IV가 다릅니다: 기존 {before}, 새 값 {after}. 강화로는 IV가 바뀌지 않습니다.")
     if new.get("cp") and existing.get("cp") and new["cp"] < existing["cp"]:
         found.append(f"CP가 낮아졌습니다: 기존 {existing['cp']}, 새 값 {new['cp']}")
+    if new.get("mega_level") is not None and new["mega_level"] < (existing.get("mega_level") or 0):
+        found.append(f"메가 레벨이 낮아졌습니다: 기존 {existing['mega_level']}, 새 값 {new['mega_level']}")
     return found
