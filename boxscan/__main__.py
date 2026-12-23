@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -33,6 +34,51 @@ def box_target(data_dir: Path, value: str | None, command: argparse.ArgumentPars
         return None, data_dir
     print(f"프로필: {profile['name']} ({profile['id']})")
     return profile, profiles.folder(data_dir, profile["id"])
+
+
+def run_compare(args: argparse.Namespace, command: argparse.ArgumentParser) -> None:
+    from . import compare
+    from .box import growth
+    from .box.box import BoxStore
+    if sum(map(bool, (args.who, args.plan, args.goals))) != 1:
+        command.error("고른 개체(예: 테오키스 06), --plan, --goals 중 하나를 적어 주세요.")
+    _, box_dir = box_target(args.data_dir, args.profile, command)
+    data = reference.load(args.data_dir)
+    if data is None:
+        raise SystemExit("기준 데이터가 없습니다. `reference update`를 실행하세요.")
+    box = BoxStore(box_dir, lambda: data)
+    entries = box.list()
+    try:
+        if args.goals:
+            checked = growth.check(box.growth_plan(), entries, data) or {"goals": []}
+            goals = [goal for goal in checked["goals"] if goal["state"] == "open"]
+        else:
+            if args.plan:
+                plan = json.loads(args.plan.read_text(encoding="utf-8"))
+            else:
+                code = args.who[1] if len(args.who) > 1 else None
+                plan = {"goals": [{"title": " ".join(args.who), "steps": [{
+                    "from_species": args.who[0], "code": code, "iv": args.iv, "species": args.species,
+                    "level": args.level, "fast": args.fast, "charged": args.charged}]}]}
+            goals = growth.normalize(plan, entries, data)["goals"]
+    except (OSError, ValueError) as error:
+        command.error(str(error))
+    if not goals:
+        print("비교할 육성 목표가 없습니다.")
+        return
+    steps = [(goal["title"], step) for goal in goals for step in goal["steps"]]
+    days = compare.AHEAD_DAYS if args.days is None else args.days
+    when, unknown = compare.calendar_bosses(args.data_dir, data, days)
+    bosses = list(dict.fromkeys([*compare.BOSSES, *compare.current_bosses(args.data_dir, data), *when]))
+    print(f"보스 {len(bosses)}종(대표 보스, 지금 열린 5성·메가, {days}일 안에 열릴 5성·메가)으로 비교합니다.", flush=True)
+    if when:
+        print("일정에 있는 보스: " + ", ".join(f"{compare.boss_name(boss)} {dates}" for boss, dates in when.items()))
+    if unknown:
+        print("보스를 몰라 계산하지 못한 레이드 일정: " + ", ".join(unknown))
+    found = compare.compare(
+        data, entries, box.candies()["candies"], steps, bosses, workers=max(1, min(8, (os.cpu_count() or 2) // 2)),
+        limit=args.limit, progress=lambda done, total: print(f"  {done}/{total}", file=sys.stderr, flush=True))
+    print("\n".join(["", *compare.format_report(data, found, when)]))
 
 
 def main() -> None:
@@ -74,7 +120,24 @@ def main() -> None:
     accuracy_cmd.add_argument("--details", action="store_true", help="틀린 값을 하나씩 보여 주기")
     accuracy_cmd.add_argument("--json", type=Path, help="결과를 JSON 파일로도 저장")
     accuracy_cmd.add_argument("--profile", help=PROFILE_HELP)
+    compare_cmd = commands.add_parser(
+        "compare", help="육성 추천 전 점검: 고른 개체를 같은 종의 다른 개체와 IV·비용·레이드 피해로 비교 (박스는 바꾸지 않음)")
+    compare_cmd.add_argument("who", nargs="*", help="고른 개체: 종과 관리 번호 (예: 테오키스 06)")
+    compare_cmd.add_argument("--iv", help="관리 번호가 없을 때 공격/방어/HP (예: 12/13/15)")
+    compare_cmd.add_argument("--species", help="진화시킬 종")
+    compare_cmd.add_argument("--level", type=float, help="목표 레벨")
+    compare_cmd.add_argument("--fast", help="목표 노말 기술 (기본: 지금 기술)")
+    compare_cmd.add_argument("--charged", action="append", help="목표 스페셜 기술, 두 번까지 (기본: 지금 기술)")
+    compare_cmd.add_argument("--plan", type=Path, help="저장하기 전 육성 목표 JSON의 목표를 모두 비교")
+    compare_cmd.add_argument("--goals", action="store_true", help="저장된 육성 목표 중 아직 달성하지 않은 것을 모두 비교")
+    compare_cmd.add_argument("--limit", type=int, default=5, help="목표마다 계산할 다른 개체 수 (기본 5)")
+    compare_cmd.add_argument("--days", type=int,
+                             help="이벤트 일정에서 며칠 안에 열릴 레이드 보스까지 넣을지 (기본 28, 0이면 넣지 않음)")
+    compare_cmd.add_argument("--profile", help=PROFILE_HELP)
     args = parser.parse_args()
+    if args.command == "compare":
+        run_compare(args, compare_cmd)
+        return
     if args.command == "accuracy":
         from .box import accuracy
         _, box_dir = box_target(args.data_dir, args.profile, accuracy_cmd)
