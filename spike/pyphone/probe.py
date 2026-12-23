@@ -145,42 +145,133 @@ def where(text: str) -> str:
     return found
 
 
+STAND_INS = {"fastapi": ["fastapi", "fastapi.responses", "fastapi.testclient"],
+             "starlette": ["starlette", "starlette.concurrency", "starlette.staticfiles", "starlette.middleware",
+                           "starlette.middleware.trustedhost", "starlette.middleware.gzip"],
+             "uvicorn": ["uvicorn"]}
+USED = None  # every call of a stand-in is noted here, so that a test that passed with one in use is told apart
+
+
+def stand_ins() -> list[str]:
+    """Empty stand-ins for the web packages this Python does not have, so that the program's web layer can at
+    least be imported. Nothing in them works: asking for a test client skips the test. What then runs are the
+    tests of the program itself that share a file with tests of its web pages."""
+    import types
+    from unittest import mock
+
+    class HTTPException(Exception):
+        def __init__(self, status_code=500, detail=None, **_):
+            super().__init__(detail)
+            self.status_code, self.detail = status_code, detail
+
+    def client(*_args, **_kwargs):
+        raise unittest.SkipTest("needs the web packages, which this Python does not have")
+
+    def empty(name: str):
+        module = types.ModuleType(name)
+        module.__path__ = []
+        module.__getattr__ = lambda attr: getattr(USED, f"{name}.{attr}".replace(".", "_")) \
+            if not attr.startswith("__") else (_ for _ in ()).throw(AttributeError(attr))
+        return module
+
+    global USED
+    USED = mock.MagicMock(name="stand-in")
+    stood_in = []
+    for top, names in STAND_INS.items():
+        try:
+            importlib.import_module(top)
+        except BaseException:
+            for name in names:
+                sys.modules[name] = empty(name)
+            stood_in.append(top)
+    if "fastapi" in stood_in:
+        sys.modules["fastapi"].HTTPException = HTTPException
+        sys.modules["fastapi.testclient"].TestClient = client
+    return stood_in
+
+
+class Watched(unittest.TestResult):
+    """Notes the tests that passed while a stand-in was called."""
+
+    def __init__(self):
+        super().__init__()
+        self.leaned = []
+
+    def startTest(self, test):
+        if USED is not None:
+            USED.reset_mock()
+        super().startTest(test)
+
+    def addSuccess(self, test):
+        if USED is not None and USED.mock_calls:
+            self.leaned.append(test.id())
+        super().addSuccess(test)
+
+
+def run_file(name: str, turn: int) -> dict:
+    """One test file. Its counts, or {"blocked": why} when the file cannot even be imported."""
+    say("start", module=name, turn=turn)
+    loader = unittest.TestLoader()
+    started = time.perf_counter()
+    try:
+        suite = loader.loadTestsFromName(name)
+        problem = loader.errors[-1].strip().splitlines()[-1][:150] if loader.errors else None
+    except BaseException as error:
+        suite, problem = None, short(error)
+    if problem:
+        say("module", module=name, turn=turn, blocked=problem)
+        return {"blocked": problem}
+    result = Watched()
+    result.buffer = True
+    try:
+        suite.run(result)
+    except BaseException as error:  # the run itself broke; what was counted so far is still reported
+        say("broken", module=name, turn=turn, error=short(error))
+    bad = len(result.failures) + len(result.errors) + len(result.unexpectedSuccesses)
+    counts = {"ran": result.testsRun, "failed": bad, "skipped": len(result.skipped)}
+    say("module", module=name, turn=turn, seconds=round(time.perf_counter() - started, 2), **counts)
+    for what, items in (("failure", result.failures), ("error", result.errors)):
+        for test, text in items:
+            last = text.strip().splitlines()[-1] if text.strip() else ""
+            say("failed", test=str(test.id() if hasattr(test, "id") else test)[-110:], what=what, turn=turn,
+                last=last[:150], where=where(text))
+    for test in result.leaned[:8]:  # passed, but a stand-in was called meanwhile: says nothing about a phone
+        say("leaned", test=test[-110:], turn=turn)
+    counts["leaned"] = len(result.leaned)
+    reasons = Counter(reason.replace("\n", " ")[:70] for _test, reason in result.skipped)
+    for reason, count in reasons.most_common(6):
+        say("skipped", module=name, turn=turn, count=count, reason=reason)
+    return counts
+
+
+def total(results: dict, turn: int, began: float) -> None:
+    sums = Counter()
+    for counts in results.values():
+        sums.update({key: value for key, value in counts.items() if key != "blocked"})
+    say("tests", turn=turn, files=len(results), blocked=sorted(n for n, c in results.items() if "blocked" in c),
+        ran=sums["ran"], failed=sums["failed"], skipped=sums["skipped"], leaned=sums["leaned"],
+        passed=sums["ran"] - sums["failed"] - sums["skipped"], seconds=round(time.perf_counter() - began, 1))
+
+
 def run_tests() -> None:
+    """Turn 1: every test file as it is. Turn 2, only where web packages are missing: the files that could not be
+    imported or had a failure, once more with empty stand-ins for those packages; its totals count every file."""
     sys.path.insert(0, str(ROOT / "tests"))
     faulthandler.dump_traceback_later(1500, repeat=True)  # a test that hangs shows where
-    totals, blocked, began = Counter(), [], time.perf_counter()
-    for path in sorted((ROOT / "tests").glob("test_*.py")):
-        name = path.stem
-        say("start", module=name)
-        loader = unittest.TestLoader()
-        started = time.perf_counter()
-        try:
-            suite = loader.loadTestsFromName(name)
-            problem = loader.errors[-1].strip().splitlines()[-1][:150] if loader.errors else None
-        except BaseException as error:
-            suite, problem = None, short(error)
-        if problem:
-            blocked.append(name)
-            say("module", module=name, blocked=problem)
-            continue
-        result = unittest.TestResult()
-        result.buffer = True
-        try:
-            suite.run(result)
-        except BaseException as error:  # the run itself broke; what was counted so far is still reported
-            say("broken", module=name, error=short(error))
-        bad = len(result.failures) + len(result.errors) + len(result.unexpectedSuccesses)
-        counts = {"ran": result.testsRun, "failed": bad, "skipped": len(result.skipped)}
-        totals.update(counts)
-        say("module", module=name, seconds=round(time.perf_counter() - started, 2), **counts)
-        for what, items in (("failure", result.failures), ("error", result.errors)):
-            for test, text in items:
-                last = text.strip().splitlines()[-1] if text.strip() else ""
-                say("failed", test=str(test.id() if hasattr(test, "id") else test)[-110:], what=what,
-                    last=last[:150], where=where(text))
+    began = time.perf_counter()
+    results = {path.stem: run_file(path.stem, 1) for path in sorted((ROOT / "tests").glob("test_*.py"))}
+    total(results, 1, began)
+    again = [name for name, counts in results.items() if "blocked" in counts or counts["failed"]]
+    stood_in = stand_ins() if again else []
+    if stood_in:
+        began = time.perf_counter()
+        say("stand-ins", packages=stood_in, files=len(again))
+        for name in list(sys.modules):  # what was half imported without the packages is imported afresh
+            if name.startswith("boxscan.server") or name in again:
+                del sys.modules[name]
+        results.update({name: run_file(name, 2) for name in again})
+        total(results, 2, began)
     faulthandler.cancel_dump_traceback_later()
-    say("tests", files=len(list((ROOT / "tests").glob("test_*.py"))), blocked=blocked, **totals,
-        passed=totals["ran"] - totals["failed"] - totals["skipped"], seconds=round(time.perf_counter() - began, 1))
 
 
 def made_up(species: int, box: int):
