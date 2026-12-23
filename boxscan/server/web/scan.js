@@ -10,7 +10,6 @@ const analysisSection = document.querySelector("#analysis-section");
 const analysisStatus = document.querySelector("#analysis-status");
 const cards = document.querySelector("#individuals");
 const autoBar = document.querySelector("#auto-save-bar");
-let onlyChecks = false;  // "확인 필요만 보기"
 const STATS = IV_KEYS;
 let currentScan = null;
 
@@ -598,6 +597,7 @@ function candidateRow(individual, index) {
         change: entry ? "updated" : "created", undoable: !saved.duplicate, numbered: saved.numbered };
       delete row.dataset.edited;
       row.replaceWith(savedRow(individual, index, saved.duplicate));
+      markSaved(index, individual.approval);
     } catch (error) {
       if (error.payload?.warnings) {
         acknowledge = true;
@@ -627,7 +627,81 @@ function candidateHead() {
 let renderedCards = [];  // [key, node]: unchanged cards keep their node (and any typing) between polls
 let liveIndividuals = [];  // the candidates of the last poll, for the live result line
 
-// Summary of the automatic-save rules for a finished scan, the one-press save, the setting and a filter.
+// A finished scan is shown by what is left to do (2026-12-23): the candidates to check first, then the ones that
+// passed the automatic-save rules, then the saved ones, the last two closed. A live capture stays one list in
+// the order of the capture. Before, all were one long list under the text of the rules.
+let shown = { scan: null, analysis: null, info: null, layout: "", groups: [] };
+const CHECK_NOTE = "자동으로 읽은 값이라 틀릴 수 있습니다. 저장하기 전에 사진과 비교하세요.";
+const openParts = new Set();  // the closed parts the user opened in this scan
+
+function groupOf(individual, node) {
+  if (individual.approval) return "saved";
+  // A card being corrected stays in sight even if its values pass the rules meanwhile.
+  return individual.auto?.status === "ready" && !node.dataset.edited ? "ready" : "check";
+}
+
+function foldable(key, attributes, summary, ...content) {
+  const node = element("details", { ...attributes, open: openParts.has(key) ? "" : null }, element("summary", {}, ...summary), ...content);
+  node.addEventListener("toggle", () => { if (node.open) openParts.add(key); else openParts.delete(key); });
+  return node;
+}
+
+function shortName(individual) {
+  const { species, cp } = candidateValues(individual);
+  return `${species || "종 미확인"}${cp ? ` CP ${cp}` : ""}`;
+}
+
+function candidateGroup(kind, items) {
+  const nodes = [candidateHead(), ...items.map(item => item.node)];
+  const count = element("span", { class: "badge neutral" }, `${items.length}마리`);
+  const hint = kind !== "check" ? null
+    : element("p", { class: "muted" }, "주황색 칸과 '확인 필요' 이유를 사진과 비교해, 틀리면 고치고 저장하세요.");
+  shown.groups.push({ kind, count, hint, indexes: items.map(item => item.index) });
+  if (kind === "check") {
+    return element("section", { class: "cand-group" }, element("h3", {}, "확인할 포켓몬", count), hint, ...nodes);
+  }
+  if (kind === "ready") {
+    return foldable("ready", { class: "cand-group" }, [element("strong", {}, "바로 저장할 수 있는 포켓몬"), count,
+      element("span", { class: "cand-preview" }, items.map(item => shortName(item.individual)).join(" · "))],
+    ...nodes);
+  }
+  return foldable("saved", { class: "cand-group" }, [element("strong", {}, "저장한 포켓몬"), count], ...nodes);
+}
+
+function candidateGroups(items) {
+  shown.groups = [];
+  return ["check", "ready", "saved"].map(kind => [kind, items.filter(item => item.kind === kind)])
+    .filter(([, members]) => members.length).map(([kind, members]) => candidateGroup(kind, members));
+}
+
+// A card saved by hand stays where it is, with its undo button and advice; only the counts change.
+function markSaved(index, approval) {
+  const individual = shown.analysis?.individuals[index];
+  if (!individual) return;
+  individual.approval = approval;
+  showAutoSave(shown.analysis, shown.info);
+  if (shown.analysis.individuals.every(item => item.approval)) {
+    analysisStatus.textContent = analysisStatus.textContent.replace(CHECK_NOTE, "").trim();
+  }
+  shown.groups.filter(group => group.kind !== "saved" && group.indexes.includes(index)).forEach(group => {
+    const left = group.indexes.filter(i => !shown.analysis.individuals[i].approval).length;
+    group.count.textContent = left ? `${left}마리` : "모두 저장함";
+    if (group.hint) group.hint.hidden = !left;
+  });
+}
+
+function scanSummary(total, checks, ready, saved, removed) {
+  if (!checks && !ready) {
+    return [element("strong", {}, `${total}마리를 모두 저장했습니다.`), " ",
+      removed ? `그중 ${removed}마리는 저장한 뒤 박스에서 제거했습니다. ` : "", element("a", { href: "box" }, "내 박스 보기")];
+  }
+  const rest = !ready ? (saved ? `${checks}마리만 확인하면 됩니다.` : `${checks}마리를 확인해 주세요.`)
+    : !checks ? `${saved ? `남은 ${ready}마리는` : "모두"} 검사를 통과해 한꺼번에 저장할 수 있습니다.`
+    : `${ready}마리는 검사를 통과해 한꺼번에 저장할 수 있고, ${checks}마리는 확인이 필요합니다.`;
+  return [element("strong", {}, `${total}마리를 읽었습니다.`), ` ${rest}`, saved ? ` (저장함 ${saved}마리)` : ""];
+}
+
+// What is left to do in a finished scan, the one-press save, and the automatic-save setting with its rules.
 function showAutoSave(analysis, info) {
   if (!info || analysis.status !== "done" || !analysis.individuals.length) {
     autoBar.replaceChildren();
@@ -635,20 +709,15 @@ function showAutoSave(analysis, info) {
   }
   const open = analysis.individuals.filter(item => !item.approval);
   const ready = open.filter(item => item.auto?.status === "ready");
-  const checks = open.filter(item => item.auto?.status === "check");
-  const saved = analysis.individuals.filter(item => item.approval && !item.approval.deleted);
-  const automatic = saved.filter(item => item.approval.auto).length;
-  const updates = ready.filter(item => item.auto.action === "update").length;
-  const save = element("button", { type: "button", disabled: ready.length && info.reference ? null : "" },
-    `규칙을 통과한 ${ready.length}마리 저장`);
+  const saved = analysis.individuals.length - open.length;
+  const removed = analysis.individuals.filter(item => item.approval?.deleted).length;
+  const save = element("button", { type: "button" }, `${ready.length}마리 한꺼번에 저장`);
   const message = element("span", { class: "muted", role: "status" });
-  const toggle = checkbox("분석이 끝나면 규칙을 통과한 후보를 자동으로 저장", "auto_save", info.enabled);
-  const filter = checkbox(`확인 필요만 보기 (${checks.length})`, "only_checks", onlyChecks);
+  const toggle = checkbox("다음부터 검사를 통과한 포켓몬은 자동으로 저장", "auto_save", info.enabled);
   save.addEventListener("click", async () => {
     save.disabled = true;
     try {
-      const result = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(currentScan)}/auto-save`, { method: "POST" }));
-      message.textContent = `${result.saved.length}마리 저장, 확인 필요 ${result.check.length}마리`;
+      await jsonResponse(await fetch(`api/scans/${encodeURIComponent(currentScan)}/auto-save`, { method: "POST" }));
       await monitor(currentScan);
     } catch (error) {
       message.textContent = error.message;
@@ -661,35 +730,32 @@ function showAutoSave(analysis, info) {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ auto_save: event.target.checked }),
       }));
-      message.textContent = event.target.checked ? "다음 분석부터 규칙을 통과한 후보를 자동으로 저장합니다." : "자동 저장을 껐습니다.";
+      info.enabled = event.target.checked;
+      message.textContent = info.enabled ? "다음 분석부터 검사를 통과한 포켓몬을 자동으로 저장합니다." : "자동 저장을 껐습니다.";
     } catch (error) {
       event.target.checked = !event.target.checked;
       message.textContent = error.message;
     }
   });
-  filter.querySelector("input").addEventListener("change", event => {
-    onlyChecks = event.target.checked;
-    applyFilter(analysis);
-  });
   autoBar.replaceChildren(element("div", { class: "auto-save" },
-    element("p", {}, element("strong", {}, `통과 ${ready.length}마리`), ` (새 개체 ${ready.length - updates} · 갱신 ${updates}) · `,
-      element("strong", {}, `확인 필요 ${checks.length}마리`), ` · 저장됨 ${saved.length}마리` + (automatic ? ` (자동 ${automatic})` : "")),
-    element("p", { class: "muted" }, `자동 저장 규칙 ${info.rule}: 종·CP·최대 HP·IV로 레벨이 하나로 정해지고, 배울 수 있는 기술이며, 여러 장의 판독이 일치하고, ` +
-      "별명 번호의 개체와 값이 맞거나(갱신) 박스에 같은 종·IV 개체가 없을 때(새 개체) 통과합니다. 저장한 개체는 바뀌기 전까지 되돌릴 수 있습니다."),
+    element("p", {}, ...scanSummary(analysis.individuals.length, open.length - ready.length, ready.length, saved, removed)),
     info.reference ? null : element("p", { class: "warn-text" }, "기준 데이터가 없어 레벨을 확인할 수 없으므로 저장하지 않습니다. 위쪽의 '기준 데이터 받기'를 눌러 주세요."),
-    element("div", { class: "actions" }, save, message),
-    element("div", { class: "checks" }, toggle, filter)));
-}
-
-function applyFilter(analysis) {
-  renderedCards.forEach(([, node], i) => {
-    const item = analysis.individuals[i];
-    node.hidden = onlyChecks && !(item && !item.approval && item.auto?.status === "check");
-  });
+    ready.length && info.reference ? element("div", { class: "actions" }, save) : null,
+    foldable("settings", { class: "help" }, ["자동 저장 설정과 검사 기준"],
+      toggle,
+      element("p", {}, "종·CP·최대 HP·IV로 레벨이 하나로 정해지고, 배울 수 있는 기술이며, 여러 장의 판독이 일치하고, " +
+        "별명 번호의 개체와 값이 맞거나(갱신) 박스에 같은 종·IV 개체가 없을 때(새 개체) 통과합니다. " +
+        `저장한 개체는 바뀌기 전까지 되돌릴 수 있습니다. (규칙 ${info.rule})`)),
+    message));
 }
 
 function showAnalysis(analysis, autoSave = null) {
   analysisSection.hidden = false;
+  if (shown.scan !== currentScan) {
+    openParts.clear();
+    renderedCards = [];  // a card being corrected belongs to its own scan, even when it starts at the same second
+  }
+  Object.assign(shown, { scan: currentScan, analysis, info: autoSave });
   const messages = {
     none: "이 스캔은 아직 분석하지 않았습니다.",
     queued: "분석을 기다리는 중입니다.",
@@ -706,9 +772,10 @@ function showAnalysis(analysis, autoSave = null) {
   }
   const count = analysis.individuals.length;
   const live = analysis.status === "live";
+  const left = analysis.individuals.some(individual => !individual.approval);
   analysisStatus.textContent = count
     ? (live ? `캡처하면서 ${count}개체를 찾았습니다. 마지막 개체는 화면을 더 보여 주면 값이 바뀔 수 있습니다.`
-      : `${count}개체를 찾았습니다. 자동 판독 값이므로 원본 프레임과 비교한 뒤 사용하세요.`) +
+      : left ? CHECK_NOTE : "") +
       (analysis.unassigned ? ` 개체에 연결하지 못한 조사 화면 ${analysis.unassigned}개가 있습니다.` : "")
     : live ? "캡처하고 있습니다. 포켓몬 상세 화면을 보여 주세요."
       : "읽은 값이 없습니다. 상세 화면과 조사 화면이 선명하게 찍혔는지 확인하세요.";
@@ -721,11 +788,16 @@ function showAnalysis(analysis, autoSave = null) {
       && !individual.approval;
     return [key, kept && (kept[0] === key || editing) ? kept[1] : candidateRow(individual, index)];
   });
-  if (next.length !== renderedCards.length || next.some(([, node], i) => node !== renderedCards[i][1])) {
-    cards.replaceChildren(candidateHead(), ...next.map(([, node]) => node));
+  const items = next.map(([, node], index) => {
+    const individual = analysis.individuals[index];
+    return { node, index, individual, kind: live ? "live" : groupOf(individual, node) };
+  });
+  const layout = `${currentScan}:${items.map(item => item.kind)}`;
+  if (layout !== shown.layout || next.length !== renderedCards.length || next.some(([, node], i) => node !== renderedCards[i][1])) {
+    cards.replaceChildren(...(live ? [candidateHead(), ...next.map(([, node]) => node)] : candidateGroups(items)));
   }
+  shown.layout = layout;
   renderedCards = next;
-  applyFilter(analysis);
 }
 
 // The game's box list searched for 이로치 (or 반짝반짝, 그림자, 배경): mark every Pokémon on it at once.
@@ -1023,7 +1095,7 @@ function showResult(pokemon) {
 function openCard(index) {
   const node = renderedCards[index]?.[1];
   if (!node) return;
-  node.hidden = false;
+  node.closest("details")?.setAttribute("open", "");
   node.scrollIntoView({ block: "center", behavior: "smooth" });
   node.classList.remove("flash");
   void node.offsetWidth;  // restart the highlight

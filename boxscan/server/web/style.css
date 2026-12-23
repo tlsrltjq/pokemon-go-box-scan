@@ -413,6 +413,17 @@ main.wide { max-width: 96rem; }
 .party-list li { margin: .15rem 0; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; padding: .2rem 0; counter-increment: party; }
 .auto-save { margin: .5rem 0 1rem; background: var(--surface-2); border: 0; border-radius: 14px; padding: .9rem 1rem; }
 .auto-save p { margin: .2rem 0; }
+.auto-save .help { margin: .7rem 0 0; }
+.auto-save .help .check { margin-top: .5rem; }
+/* A finished scan by what is left to do: 확인할 · 바로 저장할 수 있는 · 저장한 포켓몬. */
+.cand-group { margin-top: 1.4rem; }
+.cand-group > h3 { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: 1.1rem; }
+.cand-group > p { margin: .3rem 0 .4rem; }
+details.cand-group { border: 1px solid var(--line); border-radius: 14px; padding: .8rem 1rem; background: var(--surface); }
+details.cand-group + details.cand-group { margin-top: .7rem; }
+details.cand-group > summary { cursor: pointer; }
+details.cand-group > summary > strong { margin-right: .5rem; }
+.cand-preview { display: block; margin-top: .3rem; font-size: .88rem; color: var(--muted); }
 
 .help { margin: .8rem 0; font-size: .9rem; color: var(--muted); }
 .help summary { cursor: pointer; font-weight: 700; color: var(--text); width: fit-content; }
