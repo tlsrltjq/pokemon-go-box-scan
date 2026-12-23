@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+# Put there by the workflow before the build: the starter of the probe and the copy of the repository.
+/app/src/main/python/boot.py
+/app/src/main/assets/repo.zip
