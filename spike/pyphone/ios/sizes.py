@@ -15,6 +15,9 @@ from pathlib import Path
 
 RUNTIME = ["python framework", "standard library", "binary modules of the standard library"]
 PARTS = [*RUNTIME, "packages", "binary modules of packages", "app code", "app shell", "code signature files"]
+# What an app does not use of the standard library: its own tests, tools for a desktop, and the tests' modules.
+SPARE_FOLDERS = {"test", "idlelib", "ensurepip", "tkinter", "turtledemo", "lib2to3", "pydoc_data"}
+SPARE_MODULES = ("_test", "xx", "_xx")
 
 
 def deflated(data: bytes) -> int:
@@ -42,9 +45,16 @@ def part_of(pieces: list, came_from: dict) -> str:
     return {"python": "standard library", "app_packages": "packages", "app": "app code"}.get(pieces[0], "app shell")
 
 
+def spare(part: str, pieces: list) -> bool:
+    if part == "standard library":
+        return len(pieces) > 3 and pieces[3] in SPARE_FOLDERS
+    return part == "binary modules of the standard library" and pieces[1].startswith(SPARE_MODULES)
+
+
 def measure(app: Path, out: Path | None) -> dict:
     came_from = origins(app)
     files, raw, disk, packed = Counter(), Counter(), Counter(), Counter()
+    unused = [0, 0, 0, 0]
     groups = {"standard library": Counter(), "binary modules of the standard library": Counter(),
               "packages": Counter(), "binary modules of packages": Counter(), "app code": Counter()}
     links = 0
@@ -67,27 +77,31 @@ def measure(app: Path, out: Path | None) -> dict:
                 if archive:
                     archive.write(path, inside)
             part = part_of(pieces, came_from)
-            files[part] += 1
-            raw[part] += len(data)
-            disk[part] += about.st_blocks * 512 if hasattr(about, "st_blocks") else len(data)
-            packed[part] += deflated(data) + 76 + 2 * len(inside.encode("utf-8"))
+            sizes = (1, len(data), about.st_blocks * 512 if hasattr(about, "st_blocks") else len(data),
+                     deflated(data) + 76 + 2 * len(inside.encode("utf-8")))
+            for table, size in zip((files, raw, disk, packed), sizes):
+                table[part] += size
+            if spare(part, pieces):
+                unused = [have + size for have, size in zip(unused, sizes)]
             if part in groups:  # the folder that says which library or module it is
                 depth = {"standard library": 3, "packages": 1, "app code": 1}.get(part, 1)
                 groups[part]["/".join(pieces[depth:depth + 1]) or pieces[-1]] += len(data)
     if archive:
         archive.close()
     return {"files": files, "raw": raw, "disk": disk, "packed": packed, "groups": groups, "links": links,
-            "zip_file": out.stat().st_size if out else None, "modules": len(came_from)}
+            "zip_file": out.stat().st_size if out else None, "modules": len(came_from), "unused": unused}
 
 
 def show(app: Path, label: str, found: dict) -> None:
     files, raw, disk, packed = found["files"], found["raw"], found["disk"], found["packed"]
     mb = lambda count: f"{count / 1_000_000:9.2f}"  # noqa: E731
 
-    def row(name: str, parts: list) -> list:
-        numbers = [sum(table[part] for part in parts) for table in (files, raw, disk, packed)]
+    def line(name: str, numbers: list) -> list:
         print(f"   {name:<46}{numbers[0]:>7}{mb(numbers[1])}{mb(numbers[2])}{mb(numbers[3])}")
         return numbers
+
+    def row(name: str, parts: list) -> list:
+        return line(name, [sum(table[part] for part in parts) for table in (files, raw, disk, packed)])
 
     print(f"== size of {app.name}: {label}")
     print(f"   {'part (megabytes of 1,000,000 bytes)':<46}{'files':>7}{'bytes':>9}{'on disk':>9}{'zipped':>9}")
@@ -96,6 +110,8 @@ def show(app: Path, label: str, found: dict) -> None:
     total = row("the whole app", PARTS)
     adds = row("what Python adds (the first three)", RUNTIME)
     with_packages = row("... with the packages and their modules", [*RUNTIME, "packages", "binary modules of packages"])
+    unused = line("of that, the library's own tests and tools", found["unused"])
+    lean = line("what Python adds without those", [have - less for have, less in zip(adds, unused)])
     print(f"   frameworks of binary modules: {found['modules']}; links: {found['links']}; "
           f"zip file of Payload/{app.name}: {found['zip_file']} bytes")
     seal = app / "_CodeSignature" / "CodeResources"
@@ -107,7 +123,8 @@ def show(app: Path, label: str, found: dict) -> None:
             print(f"   largest in {part}: {top}")
     print("PYSIZE " + json.dumps({
         "label": label, "parts": {part: [files[part], raw[part], disk[part], packed[part]] for part in PARTS},
-        "whole": total, "python_adds": adds, "with_packages": with_packages, "zip_file": found["zip_file"],
+        "whole": total, "python_adds": adds, "with_packages": with_packages, "tests_and_tools": unused,
+        "python_adds_without_them": lean, "zip_file": found["zip_file"],
         "module_frameworks": found["modules"]}, separators=(",", ":")))
 
 

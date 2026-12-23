@@ -1,6 +1,6 @@
 #!/bin/bash
 # The steps of .github/workflows/pyphone-ios.yml, one word each, so that a step can be read alone:
-#   bash spike/pyphone/ios/ci.sh mac | pack | native 3.15 before | simulator | create 3.15 | app 3.15 | ...
+#   bash spike/pyphone/ios/ci.sh mac | pack | native 3.15 | simulator | create 3.15 | app 3.15 | pairs 3.15 | ...
 # An experiment: this repository's Python inside an iPhone app (Briefcase), in the simulator, next to the same
 # probe on the same Mac. Only made-up data goes in and comes out. Needs macOS with Xcode, and uv.
 set -euo pipefail
@@ -82,6 +82,7 @@ mac() {
     uname -m
     xcode-select -p
     xcodebuild -version
+    echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
     uv --version
     df -h / | tail -1
     echo "== simulator runtimes"
@@ -131,15 +132,17 @@ simulator() {
     echo "simulator: $SIM_NAME, iOS $SIM_IOS ($SIM_BUILD)"
 }
 
-native() {  # VERSION before|after: the same probe with the Mac's own Python; after = benchmarks only
-    local version="$1" when="$2" skip="" code=0
-    if [ "$when" = "after" ]; then
-        skip="tests,abilities"
-    fi
+probe_on_mac() {  # VERSION [SKIP]: the same probe with the Mac's own Python, from the same repo.zip as the app has
     cd "$REPO"
-    PYPROBE_SKIP="$skip" uv run --no-project --python "$version" --with "openpyxl>=3.1,<4" --with starlette \
-        python spike/pyphone/boot.py "$WORK/repo.zip" 2>&1 | tee "$LOGS/native-$version-$when.txt" || code=$?
-    summary_of "$LOGS/native-$version-$when.txt" "Mac's own Python $version, $when the simulator run" || code=$?
+    PYPROBE_SKIP="${2:-}" uv run --no-project --python "$1" --with "openpyxl>=3.1,<4" --with starlette \
+        python spike/pyphone/boot.py "$WORK/repo.zip"
+}
+
+native() {  # VERSION: the whole probe with the Mac's own Python, before a simulator is started
+    local version="$1" code=0
+    probe_on_mac "$version" 2>&1 | tee "$LOGS/native-$version-before.txt" || code=$?
+    summary_of "$LOGS/native-$version-before.txt" "Mac's own Python $version, before the simulator was started" \
+        || code=$?
     return "$code"
 }
 
@@ -160,6 +163,7 @@ create() {  # VERSION: the Xcode project of the app, with the support package an
     cat "$bundle/Support/VERSIONS" 2>/dev/null || true
     ls "$bundle/Support/Python.xcframework"
     du -sk "$bundle/Support/Python.xcframework"/* | sort -n | tail -8
+    ls "$bundle/Support/Python.xcframework/ios-arm64" "$bundle/Support/Python.xcframework/ios-arm64"/lib-* || true
     echo "== the packages for a phone"
     packages_of "$folder"
 }
@@ -191,24 +195,40 @@ app() {  # VERSION [KIND]: builds the app for the simulator, starts it in test m
     return "$code"
 }
 
-relaunch() {  # VERSION: three short starts of the installed app (no tests, no benchmarks), for the start times
+pairs() {  # VERSION: by turns the Mac's own Python and the installed app, benchmarks only, simulator running
     local version="$1" round
     . "$WORK/simulator.env"
-    for round in 1 2 3; do
-        perl -e 'alarm shift; exec @ARGV' 240 env SIMCTL_CHILD_BRIEFCASE_CONSOLE_OUTPUT=1 \
-            SIMCTL_CHILD_PYPROBE_SKIP=tests,bench,abilities \
-            xcrun simctl launch --console-pty --terminate-running-process "$SIM_UDID" "$BUNDLE_ID" \
-            > "$LOGS/start-$version-$round.txt" 2>&1 || echo "start $round: simctl ended with $?"
+    for round in 1 2 3 4; do
+        probe_on_mac "$version" tests,abilities > "$LOGS/pair-mac-$version-$round.txt" 2>&1 \
+            || echo "the Mac's run $round ended with $?"
+        if [ "$round" -lt 4 ]; then
+            perl -e 'alarm shift; exec @ARGV' 300 env SIMCTL_CHILD_BRIEFCASE_CONSOLE_OUTPUT=1 \
+                SIMCTL_CHILD_PYPROBE_SKIP=tests,abilities \
+                xcrun simctl launch --console-pty --terminate-running-process "$SIM_UDID" "$BUNDLE_ID" \
+                > "$LOGS/pair-app-$version-$round.txt" 2>&1 || echo "the app's run $round ended with $?"
+        fi
     done
-    grep -h "PYPROBE" "$LOGS/start-$version-3.txt" | cut -c 1-400 | sed -n 1,40p || true
-    py "$HERE/compare.py" starts "Python $version" "$LOGS/start-$version-1.txt" "$LOGS/start-$version-2.txt" \
-        "$LOGS/start-$version-3.txt"
-    grep -q '"kind":"done"' "$LOGS/start-$version-3.txt"
+    grep -h "PYPROBE" "$LOGS/pair-app-$version-3.txt" | cut -c 1-400 | sed -n 1,40p || true
+    tables "$version"
+    grep -q '"kind":"done"' "$LOGS/pair-app-$version-3.txt"
 }
 
-device() {  # VERSION: the same project built for a real iPhone (arm64, Release), unsigned; then its sizes
+tables() {  # VERSION: the app next to the Mac, from the whole runs and from the runs by turns
     local version="$1"
-    local bundle="$WORK/app-$version/build/pyprobe/ios/xcode"
+    py "$HERE/compare.py" table "Python $version, the whole runs (the Mac's before the simulator was started)" \
+        "$LOGS/native-$version-before.txt" --app "$LOGS/sim-$version.txt"
+    py "$HERE/compare.py" table "Python $version, by turns with the simulator running, benchmarks only" \
+        "$LOGS/pair-mac-$version-1.txt" "$LOGS/pair-mac-$version-2.txt" "$LOGS/pair-mac-$version-3.txt" \
+        "$LOGS/pair-mac-$version-4.txt" --app "$LOGS/pair-app-$version-1.txt" "$LOGS/pair-app-$version-2.txt" \
+        "$LOGS/pair-app-$version-3.txt"
+    py "$HERE/compare.py" starts "Python $version (the first start is the one after installing)" \
+        "$LOGS/sim-$version.txt" "$LOGS/pair-app-$version-1.txt" "$LOGS/pair-app-$version-2.txt" \
+        "$LOGS/pair-app-$version-3.txt"
+}
+
+device() {  # VERSION [KIND]: the same project built for a real iPhone (arm64, Release), unsigned; then its sizes
+    local version="$1" kind="${2:-}"
+    local bundle="$WORK/app$kind-$version/build/pyprobe/ios/xcode"
     local built="$bundle/build/Release-iphoneos/Pyprobe.app"
     local utils="$bundle/Support/Python.xcframework/build/utils.sh"
     # The support package's script signs the framework of each binary module with the identity that Xcode hands
@@ -223,57 +243,87 @@ device() {  # VERSION: the same project built for a real iPhone (arm64, Release)
     SECONDS=0
     xcodebuild build -project "$bundle/Pyprobe.xcodeproj" -configuration Release -sdk iphoneos -arch arm64 \
         CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-        > "$LOGS/device-build-$version.txt" 2>&1 \
-        || { grep -nE "error:|error |\*\* BUILD" "$LOGS/device-build-$version.txt" | cut -c 1-600 | tail -30 || true
-             tail -40 "$LOGS/device-build-$version.txt" | cut -c 1-600 || true
+        > "$LOGS/device-build$kind-$version.txt" 2>&1 \
+        || { grep -nE "error:|error |\*\* BUILD" "$LOGS/device-build$kind-$version.txt" | cut -c 1-500 | tail -30 || :
+             tail -40 "$LOGS/device-build$kind-$version.txt" | cut -c 1-600 || true
              return 1; }
     echo "building for a phone took $SECONDS s"
-    grep -E "\*\* BUILD" "$LOGS/device-build-$version.txt" || true
+    grep -E "\*\* BUILD" "$LOGS/device-build$kind-$version.txt" || true
     echo "== what was built"
     file "$built/Pyprobe" "$built/Frameworks/Python.framework/Python"
     xcrun vtool -show-build "$built/Frameworks/Python.framework/Python" | grep -E "platform|minos|sdk" || true
     /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$built/Info.plist" || true
     /usr/libexec/PlistBuddy -c "Print :MainModule" "$built/Info.plist" || true
     ls "$built"
-    py "$HERE/sizes.py" "$built" "Python $version, arm64 iPhone, Release, as built (the app itself unsigned)"
+    py "$HERE/sizes.py" "$built" "Python $version$kind, arm64 iPhone, Release, as built (the app itself unsigned)"
     # A real app is signed: its list of files (_CodeSignature/CodeResources) names every file of the standard
     # library. An ad-hoc signature needs no identity and shows that weight.
     codesign --force --deep --sign - "$built" || echo "::warning::ad-hoc signing did not work: sizes are unsigned"
-    rm -rf "$WORK/ipa-$version"
-    mkdir -p "$WORK/ipa-$version/Payload"
-    py "$HERE/sizes.py" "$built" "Python $version, arm64 iPhone, Release, ad-hoc signed" \
-        "$WORK/ipa-$version/Pyprobe-python.zip" | tee "$LOGS/sizes-$version.txt"
-    cp -R "$built" "$WORK/ipa-$version/Payload/"
-    (cd "$WORK/ipa-$version" && zip -qry Pyprobe-zip.ipa Payload)
-    echo "   the same folder zipped by the zip tool: $(stat -f %z "$WORK/ipa-$version/Pyprobe-zip.ipa") bytes" \
-        | tee -a "$LOGS/sizes-$version.txt"
-    echo "   the folder on disk (du): $(du -sk "$built" | cut -f1) KB" | tee -a "$LOGS/sizes-$version.txt"
+    local ipa="$WORK/ipa$kind-$version" sizes="$LOGS/sizes$kind-$version.txt"
+    rm -rf "$ipa"
+    mkdir -p "$ipa/Payload"
+    py "$HERE/sizes.py" "$built" "Python $version$kind, arm64 iPhone, Release, ad-hoc signed" \
+        "$ipa/Pyprobe-python.zip" | tee "$sizes"
+    cp -R "$built" "$ipa/Payload/"
+    (cd "$ipa" && zip -qry Pyprobe-zip.ipa Payload)
+    echo "   the same folder zipped by the zip tool: $(stat -f %z "$ipa/Pyprobe-zip.ipa") bytes" | tee -a "$sizes"
+    echo "   the folder on disk (du): $(du -sk "$built" | cut -f1) KB" | tee -a "$sizes"
 }
 
-fastapi() {  # VERSION NAME REQUIREMENT [run]: the same app with FastAPI added to its requirements
-    local version="$1" name="$2" requirement="$3" run="${4:-}" code=0
+trim() {  # VERSION: the app without the standard library's own tests and desktop tools: runs? weighs?
+    local version="$1" folder="$WORK/app-trim-$1"
+    project_into "$folder"
+    cat >> "$folder/pyproject.toml" <<'EOF'
+# What an app does not use of the standard library: its own tests, tools for a desktop, and the tests' modules.
+cleanup_paths = [
+    "Support/Python.xcframework/**/python3.*/test",
+    "Support/Python.xcframework/**/python3.*/idlelib",
+    "Support/Python.xcframework/**/python3.*/ensurepip",
+    "Support/Python.xcframework/**/python3.*/tkinter",
+    "Support/Python.xcframework/**/python3.*/turtledemo",
+    "Support/Python.xcframework/**/python3.*/lib2to3",
+    "Support/Python.xcframework/**/python3.*/pydoc_data",
+    "Support/Python.xcframework/**/lib-dynload/_test*",
+    "Support/Python.xcframework/**/lib-dynload/xx*",
+    "Support/Python.xcframework/**/lib-dynload/_xx*",
+]
+EOF
+    made_project "$version" "$folder" "$LOGS/create-trim-$version.txt"
+    du -sk "$folder/build/pyprobe/ios/xcode/Support/Python.xcframework"/* | sort -n | tail -4
+    app "$version" "-trim"
+    device "$version" "-trim"
+}
+
+fastapi() {  # VERSION NAME run|install REQUIREMENT...: the same app with FastAPI added to its requirements
+    local version="$1" name="$2" mode="$3" code=0
+    shift 3
     local folder="$WORK/app-fastapi-$name-$version" log="$LOGS/create-fastapi-$name-$version.txt"
-    project_into "$folder" "$requirement"
+    project_into "$folder" "$@"
     made_project "$version" "$folder" "$log" || code=$?
     if [ "$code" -ne 0 ]; then
-        echo "== $requirement does not install for iOS with Python $version (briefcase ended with $code). Why:"
-        grep -nE "ERROR|error:|No matching distribution|Could not find a version|conflict" "$log" | cut -c 1-600 \
-            | tail -40 || true
+        echo "Python $version, $*: does not install for iOS" | tee -a "$LOGS/fastapi-outcomes.txt"
+        echo "::notice::Python $version: $* does not install for iOS"
+        echo "== why (briefcase ended with $code):"
+        grep -nE "ERROR|error:|No matching distribution|Could not find a version|no matching distributions" \
+            -A 2 "$log" | cut -c 1-600 | tail -40 || true
         return "$code"
     fi
-    echo "== $requirement INSTALLED for iOS with Python $version. What came with it:"
+    local came
+    came="$(grep "^Successfully installed" "$log" | sed -n 1p | cut -c 24- || true)"
+    echo "Python $version, $*: installs for iOS as $came" | tee -a "$LOGS/fastapi-outcomes.txt"
+    echo "::notice::Python $version: $* installs for iOS as $came"
     packages_of "$folder"
-    if [ "$run" != "run" ]; then
+    if [ "$mode" != "run" ]; then
         return 0
     fi
     # The program's own web packages next to it (its tests ask through httpx), as far as they install.
     local whole="$WORK/app-web-$name-$version"
-    project_into "$whole" "$requirement" "uvicorn>=0.34,<1" "httpx>=0.28,<1"
+    project_into "$whole" "$@" "uvicorn>=0.34,<1" "httpx>=0.28,<1"
     if made_project "$version" "$whole" "$LOGS/create-web-$name-$version.txt"; then
         packages_of "$whole"
         app "$version" "-web-$name"
     else
-        echo "== with uvicorn and httpx next to it, the requirements do not install: running with $requirement alone"
+        echo "== with uvicorn and httpx next to it, the requirements do not install: running with $* alone"
         app "$version" "-fastapi-$name"
     fi
 }
@@ -281,7 +331,7 @@ fastapi() {  # VERSION NAME REQUIREMENT [run]: the same app with FastAPI added t
 summary() {  # everything once more in one place, and the app next to the Mac
     local version log code=0
     for version in 3.15 3.12; do
-        for log in "native-$version-before" "sim-$version" "native-$version-after"; do
+        for log in "native-$version-before" "sim-$version"; do
             if [ -f "$LOGS/$log.txt" ]; then
                 summary_of "$LOGS/$log.txt" "$log" || code=1
             else
@@ -289,22 +339,25 @@ summary() {  # everything once more in one place, and the app next to the Mac
                 code=1
             fi
         done
-        for log in "$LOGS"/sim-web-*-"$version".txt "$LOGS"/sim-fastapi-*-"$version".txt; do
+        tables "$version"
+        for log in "$LOGS/sizes-$version.txt" "$LOGS/sizes-trim-$version.txt"; do
+            if [ -f "$log" ]; then
+                cat "$log"
+            fi
+        done
+        if [ ! -f "$LOGS/sizes-$version.txt" ]; then
+            echo "== sizes for Python $version: none"
+            code=1
+        fi
+        for log in "$LOGS/sim-trim-$version.txt" "$LOGS"/sim-web-*-"$version".txt \
+            "$LOGS"/sim-fastapi-*-"$version".txt; do
             if [ -f "$log" ]; then
                 summary_of "$log" "$(basename "$log" .txt)" || true
             fi
         done
-        py "$HERE/compare.py" times "Python $version" "$LOGS/native-$version-before.txt" "$LOGS/sim-$version.txt" \
-            "$LOGS/native-$version-after.txt"
-        py "$HERE/compare.py" starts "Python $version" "$LOGS/start-$version-1.txt" "$LOGS/start-$version-2.txt" \
-            "$LOGS/start-$version-3.txt"
-        if [ -f "$LOGS/sizes-$version.txt" ]; then
-            cat "$LOGS/sizes-$version.txt"
-        else
-            echo "== sizes for Python $version: none"
-            code=1
-        fi
     done
+    echo "== FastAPI in the app's requirements"
+    cat "$LOGS/fastapi-outcomes.txt" 2>/dev/null || echo "   not tried"
     return "$code"
 }
 
