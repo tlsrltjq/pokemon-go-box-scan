@@ -39,8 +39,15 @@ android {
     }
 }
 
-// Python's sources of the app are in src/main/python: only boot.py, which the workflow copies from spike/pyphone/.
-// The repository itself travels as a file (src/main/assets/repo.zip) that boot.py unpacks on the phone.
+dependencies {
+    // For the app's own page (src/main/assets/web): its files come out of the app's file under an address that
+    // needs no network, and its questions reach the app as messages.
+    implementation("androidx.webkit:webkit:1.18.0")
+}
+
+// Python's sources of the app are in src/main/python: bridge.py, which answers the app's own page, and boot.py,
+// which the workflow copies from spike/pyphone/. The repository itself travels as a file
+// (src/main/assets/repo.zip) that Python unpacks on the phone.
 chaquopy {
     defaultConfig {
         version = pythonVersion

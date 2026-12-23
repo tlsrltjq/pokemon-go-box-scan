@@ -24,3 +24,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // Not used here: :app carries it for its page, and so does this app, to differ from :app in Python only.
+    implementation("androidx.webkit:webkit:1.18.0")
+}
