@@ -30,14 +30,21 @@ def plainness(name: str) -> tuple:
 
 def main(out: str) -> int:
     listed = json.loads(simctl("list", "-j"))
+
+    def iphones(runtime: dict) -> list:
+        return [d for d in listed.get("devices", {}).get(runtime["identifier"], [])
+                if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]
+
+    # The newest iOS; of two builds of it, the one with more iPhones (the other is made for one new model).
     runtimes = sorted((r for r in listed.get("runtimes", [])
-                       if r.get("isAvailable") and r.get("name", "").startswith("iOS ")), key=version, reverse=True)
-    print("iOS simulator runtimes:", [f'{r["name"]} ({r.get("buildversion", "?")})' for r in runtimes] or "none")
+                       if r.get("isAvailable") and r.get("name", "").startswith("iOS ")),
+                      key=lambda r: (version(r), len(iphones(r))), reverse=True)
+    print("iOS simulator runtimes:",
+          [f'{r["name"]} ({r.get("buildversion", "?")}, {len(iphones(r))} iPhones)' for r in runtimes] or "none")
     if not runtimes:
         return 2
     runtime = runtimes[0]
-    phones = [d for d in listed.get("devices", {}).get(runtime["identifier"], [])
-              if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]
+    phones = iphones(runtime)
     print(f'iPhones on {runtime["name"]}:', [d["name"] for d in phones] or "none")
     if phones:
         phone = sorted(phones, key=lambda d: plainness(d["name"]))[0]

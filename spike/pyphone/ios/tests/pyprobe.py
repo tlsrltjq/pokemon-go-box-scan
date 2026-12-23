@@ -2,7 +2,8 @@
 boot.main() ends with the line that test mode waits for; leaving with its code closes the app."""
 import sys
 
-from pyprobe import boot
+from pyprobe import about, boot
 
 if __name__ == "__main__":
+    about.main()
     sys.exit(boot.main())
