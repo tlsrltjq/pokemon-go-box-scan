@@ -125,7 +125,7 @@ function movesBlock(moves) {
       (({
         species: "이 포켓몬의 기술 목록과 대조했습니다.",
         all: "종을 몰라 전체 기술 사전과만 대조했습니다. * 표시는 종을 알아야 판단할 수 있습니다.",
-        unavailable: "기술 사전이 없어 화면 글자 그대로입니다. reference update를 실행하세요.",
+        unavailable: "기술 사전이 없어 화면 글자 그대로입니다. 위쪽의 '기준 데이터 받기'를 눌러 주세요.",
       })[moves.dictionary] ?? "") +
       (boosted ? " +숫자는 녹화 당시 날씨 보너스입니다." : "")),
   );
@@ -676,7 +676,7 @@ function showAutoSave(analysis, info) {
       element("strong", {}, `확인 필요 ${checks.length}마리`), ` · 저장됨 ${saved.length}마리` + (automatic ? ` (자동 ${automatic})` : "")),
     element("p", { class: "muted" }, `자동 저장 규칙 ${info.rule}: 종·CP·최대 HP·IV로 레벨이 하나로 정해지고, 배울 수 있는 기술이며, 여러 장의 판독이 일치하고, ` +
       "별명 번호의 개체와 값이 맞거나(갱신) 박스에 같은 종·IV 개체가 없을 때(새 개체) 통과합니다. 저장한 개체는 바뀌기 전까지 되돌릴 수 있습니다."),
-    info.reference ? null : element("p", { class: "warn-text" }, "기준 데이터가 없어 레벨을 확인할 수 없으므로 저장하지 않습니다. 이 컴퓨터에서 reference update를 실행하세요."),
+    info.reference ? null : element("p", { class: "warn-text" }, "기준 데이터가 없어 레벨을 확인할 수 없으므로 저장하지 않습니다. 위쪽의 '기준 데이터 받기'를 눌러 주세요."),
     element("div", { class: "actions" }, save, message),
     element("div", { class: "checks" }, toggle, filter)));
 }
@@ -829,9 +829,10 @@ async function monitor(id) {
         return;
       }
     } else {
-      status.textContent = scan.status === "queued"
-        ? "영상 저장 완료. 워커가 작업을 시작할 때까지 기다리는 중입니다."
-        : "프레임을 추출하고 있습니다.";
+      if (scan.status === "queued") await refreshSetup();  // also shows how to start the worker when it is off
+      status.textContent = scan.status !== "queued" ? "프레임을 추출하고 있습니다."
+        : workerMissing() ? "영상은 저장했습니다. 분석 프로그램(워커)이 꺼져 있어 기다리는 중입니다. 위쪽 안내대로 켜면 이어서 읽습니다."
+        : "영상 저장 완료. 분석이 시작되기를 기다리는 중입니다.";
     }
     // While capturing, ask often so a check appears soon after the screen is read (was 700 ms).
     await new Promise(resolve => setTimeout(resolve, scan.live?.running ? 250 : 1500));
@@ -862,7 +863,7 @@ form.addEventListener("submit", event => {
     cards.replaceChildren();
     framesSection.hidden = true;
     analysisSection.hidden = true;
-    status.textContent = "영상을 Mac에 저장하고 있습니다.";
+    status.textContent = "영상을 앱이 켜진 컴퓨터에 저장하고 있습니다.";
     const params = new URLSearchParams({ filename: file.name });
     if (document.querySelector("#upload-shiny")?.checked) params.set("all_shiny", "true");
     const scan = await jsonResponse(await fetch(`api/scans?${params}`, {

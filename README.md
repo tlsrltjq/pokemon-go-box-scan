@@ -9,6 +9,15 @@ iPhone으로 직접 녹화한 Pokémon GO 화면을 Mac에서 분석해 개인 �
 - [v1.1 보관본](docs/archive/spec-v1.1.md)에는 초기 조사, 수식과 엔드포인트 후보가 남아 있습니다. 범위나 계산 정책이 다르면 v1.2를 따릅니다.
 - [프로젝트 검증 안내](harness/README.md)에서 테스트 명령과 확인 범위를 볼 수 있습니다.
 
+## 처음 쓸 때
+
+아래 운영체제별 명령으로 앱을 켜고 `http://127.0.0.1:8000`을 연 뒤에는 화면 안내를 따라가면 됩니다. 프로필을 만들면 스캔 화면 위에 `스캔하기 전에` 목록이 나옵니다(2026-12-23).
+
+1. **기준 데이터 받기**: 버튼을 누르면 `reference update`와 같은 파일(약 20MB)을 받습니다. 영상을 올리기 전에 받아야 종·기술을 맞춰 읽습니다.
+2. **분석 프로그램(워커) 켜기**: 실행할 명령을 보여 주고, 켜면 몇 초 안에 `됐음`으로 바뀝니다. 워커는 5초마다 데이터 폴더의 `worker-alive.json`을 갱신하며, 20초 넘게 갱신이 없으면 꺼진 것으로 봅니다.
+
+둘 다 되면 목록은 나오지 않습니다. 녹화할 화면 순서는 `녹화 영상 올리기` 탭에 있습니다. 워커 없이 영상을 올리면 꺼져 있다고 알리고, 켜면 이어서 읽습니다. 같은 상태를 `doctor` 명령에서도 볼 수 있습니다.
+
 ## Mac에서 실행
 
 Homebrew로 `uv`와 `ffmpeg`를 설치합니다. Python 3.12와 패키지 버전은 `.python-version`과 `uv.lock`으로 관리합니다.
@@ -23,7 +32,7 @@ uv run --locked python -m boxscan reference update
 uv run --locked python -m boxscan serve
 ```
 
-`reference update`는 레벨 계산용 기준 데이터를 `data/reference/`에 내려받습니다. 이 명령을 실행할 때만 인터넷에 접속하며, 분석 중에는 받은 데이터만 사용합니다. 앱을 업데이트한 뒤 정리 파일만 다시 만들 때는 내려받기 없이 `reference rebuild`를 실행합니다. 아래 [레벨 계산](#레벨-계산)을 참고하세요. 보스 목록·이벤트 달력은 `raids update`(또는 화면 버튼), 포켓몬 이미지는 화면의 `포켓몬 이미지 받기`로 받습니다. 받는 곳과 저장 위치는 [외부 자료 출처](docs/data-sources.md)에 모두 정리했습니다.
+`reference update`는 레벨 계산용 기준 데이터를 `data/reference/`에 내려받습니다. 스캔 화면의 `기준 데이터 받기`도 같은 일을 하므로 이 명령은 건너뛰어도 됩니다. 이 명령이나 버튼을 쓸 때만 인터넷에 접속하며, 분석 중에는 받은 데이터만 사용합니다. 앱을 업데이트한 뒤 정리 파일만 다시 만들 때는 내려받기 없이 `reference rebuild`를 실행합니다. 아래 [레벨 계산](#레벨-계산)을 참고하세요. 보스 목록·이벤트 달력은 `raids update`(또는 화면 버튼), 포켓몬 이미지는 화면의 `포켓몬 이미지 받기`로 받습니다. 받는 곳과 저장 위치는 [외부 자료 출처](docs/data-sources.md)에 모두 정리했습니다.
 
 다른 터미널에서도 같은 디렉터리로 이동해 워커를 실행합니다.
 
@@ -507,6 +516,7 @@ uv run --locked python -m boxscan serve --lan-ip 192.168.1.20
 ```text
 boxscan/           패키지는 한쪽으로만 기댑니다: gamedata ← scan ← box, battle → gamedata, 맨 위에 server·__main__ (tests/test_layers.py)
   __main__.py      서버·워커 실행과 진단, 명령줄
+  heartbeat.py     워커가 켜져 있는지 알리는 파일(스캔 화면의 준비 목록)
   store.py         SQLite 작업 상태 및 스캔 파일 경로 (스캔마다 프로필)
   platforms/       운영체제별 모듈. mac/: Apple Vision OCR·실시간 캡처 Swift 도구 (vision_ocr.swift, window_capture.swift),
                    windows/: Windows 내장 OCR 도우미 (windows_ocr.ps1, 실제 화면 정확도 확인 전)

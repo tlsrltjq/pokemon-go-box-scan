@@ -254,6 +254,16 @@ a.button.secondary:hover { color: var(--text); }
 .steps li:last-child::before { content: "→"; background: var(--accent); color: var(--on-accent); }
 .steps strong { font-size: .95rem; }
 .steps span { font-size: .8rem; color: var(--muted); }
+/* Scan page: what a first-time user still has to do before a scan works (setup.js). */
+.setup { margin: 0 0 1.6rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.setup.ready { background: var(--done-soft); color: var(--done-text); }
+.setup.ready p { margin: 0; }
+.setup h2 { margin: 0 0 .6rem; font-size: 1.15rem; }
+.setup-steps { margin: 0; padding-left: 1.3rem; display: grid; gap: 1rem; }
+.setup-steps strong { display: inline-flex; align-items: center; gap: .5rem; }
+.setup-steps p { margin: .35rem 0 0; }
+.setup-command { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+.setup-command code { padding: .5rem .7rem; border-radius: .5rem; background: var(--surface-2); overflow-wrap: anywhere; user-select: all; }
 .live-progress.floating { position: sticky; top: 3.4rem; z-index: 10; box-shadow: 0 6px 18px rgb(0 0 0 / .12); background: var(--surface); }
 .live-progress.floating.done { background: var(--done-soft); }
 #status:empty { display: none; }

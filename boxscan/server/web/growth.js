@@ -63,8 +63,8 @@ function show({ plan }) {
     .filter(Boolean).join(" · ") : "";
   document.querySelector("#growth-meta").textContent = meta;
   growthStatus.textContent = plan ? `목표 ${goals.length}개 중 ${done.length}개 달성` :
-    "저장된 육성 목표가 없습니다. 아래 '목표 목록 바꾸기'에 AI가 만든 JSON을 붙여넣으세요.";
-  if (!plan) document.querySelector("#growth-edit").open = true;
+    "아직 정한 육성 목표가 없습니다.";
+  document.querySelector("#growth-start").hidden = Boolean(plan);
 }
 
 // The stored plan as JSON to edit: the goals and their targets, without the progress the server adds.

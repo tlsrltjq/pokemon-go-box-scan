@@ -10,6 +10,7 @@ from pathlib import Path
 
 import uvicorn
 
+from . import heartbeat
 from .scan import ocr
 from .gamedata import reference
 from .server.app import create_app
@@ -248,6 +249,9 @@ def main() -> None:
         print(f"FFmpeg: {ffmpeg or '없음 (Mac: brew install ffmpeg, Windows: winget install Gyan.FFmpeg)'}")
         engine = ocr.engine()
         print(f"OCR ({engine.name}): {engine.unavailable() or '사용 가능'}")
+        version = reference.current_version(args.data_dir)
+        print(f"기준 데이터: {version or '없음 (스캔 화면의 기준 데이터 받기, 또는 python -m boxscan reference update)'}")
+        print(f"워커: {'켜져 있음' if heartbeat.status(args.data_dir)['running'] else '꺼져 있음 (python -m boxscan worker)'}")
         print(f"Data directory: {args.data_dir.resolve()}")
         raise SystemExit(0 if ffmpeg else 1)
     if not ffmpeg:
@@ -276,12 +280,13 @@ def main() -> None:
     print(f"Watching {store.root}", flush=True)
     print(message, flush=True)
     try:
-        while True:
-            processed = run_next(store, ffmpeg, analyzer, after=after_analysis)  # the automatic save, when on
-            if args.once:
-                break
-            if not processed:
-                time.sleep(1)
+        with heartbeat.beating(store.root, None if analyzer else message):
+            while True:
+                processed = run_next(store, ffmpeg, analyzer, after=after_analysis)  # the automatic save, when on
+                if args.once:
+                    break
+                if not processed:
+                    time.sleep(1)
     except KeyboardInterrupt:
         pass
 

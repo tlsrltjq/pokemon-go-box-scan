@@ -1,8 +1,8 @@
 """Game reference data kept in the local data folder.
 
-Files are downloaded only by `python -m boxscan reference update`. Each update goes into its
-own versioned folder with the raw files, their source URL, fetch time and SHA-256, and a
-compact `reference.json` that analysis reads. The previous version stays in place if a
+Files are downloaded only by `python -m boxscan reference update` or the button on the
+scan page. Each update goes into its own versioned folder with the raw files, their source URL,
+fetch time and SHA-256, and a compact `reference.json` that analysis reads. The previous version stays in place if a
 download or validation fails. The data is not committed to Git.
 
 Sources and precedence:
@@ -706,6 +706,15 @@ def load_or_none(data_dir: Path) -> Reference | None:
         return load(data_dir)
     except (OSError, ValueError, KeyError):
         return None
+
+
+def current_version(data_dir: Path) -> str | None:
+    """The version in use, without reading its data; None before the first download."""
+    try:
+        version = (root(data_dir) / "current").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return version if version and (root(data_dir) / version / DERIVED).is_file() else None
 
 
 def load(data_dir: Path) -> Reference | None:

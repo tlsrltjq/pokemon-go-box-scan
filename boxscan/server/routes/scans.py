@@ -205,7 +205,7 @@ def router(ctx: Context) -> APIRouter:
         """Save every candidate of the scan that passes the rules (the user pressed the button)."""
         data = reference.load_or_none(store.root)
         if data is None:
-            raise HTTPException(409, "기준 데이터가 없어 레벨을 확인할 수 없습니다. 이 컴퓨터에서 reference update를 실행하세요.")
+            raise HTTPException(409, "기준 데이터가 없어 레벨을 확인할 수 없습니다. 스캔 화면 위쪽에서 '기준 데이터 받기'를 눌러 주세요.")
         try:
             return autosave.run(store, scan_box(scan_id), str(scan_id), data)
         except FileNotFoundError as error:

@@ -20,7 +20,7 @@ from ..box import autosave, backup, export, profiles
 from ..scan import live
 from ..battle import boss_recommend
 from ..battle.prewarm import Prewarmer
-from .routes import backups, battle, bosses, box, growth, pages, scans, sprites
+from .routes import backups, battle, bosses, box, growth, pages, scans, setup, sprites
 from .routes import profiles as profile_routes
 from .routes.context import CURRENT_PROFILE, Context
 from ..store import JobStore
@@ -77,6 +77,7 @@ def create_app(
     raid_fetch=None,
     prewarm: bool = False,
     calc_processes: int = 0,
+    reference_fetch=None,
 ) -> FastAPI:
     # On the home network a password is asked unless the user opened it without one on purpose
     # (serve --lan-ip … --no-password, 2026-12-09: sharing with people on the same Wi-Fi).
@@ -84,7 +85,7 @@ def create_app(
         raise ValueError("LAN 모드에는 접속 암호가 필요합니다.")
     store = JobStore(data_dir)
     capture = live_manager or live.Manager(store, after=autosave.after_analysis)  # the automatic save, when on
-    ctx = Context(store, capture, raid_fetch)  # what the routes share
+    ctx = Context(store, capture, raid_fetch, reference_fetch)  # what the routes share
 
     stop_backups = threading.Event()
 
@@ -168,6 +169,6 @@ def create_app(
     app.add_middleware(GZipMiddleware, minimum_size=2048)
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
 
-    for routes in (pages, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
+    for routes in (pages, setup, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
         app.include_router(routes.router(ctx))
     return app

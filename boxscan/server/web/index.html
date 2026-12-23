@@ -6,6 +6,7 @@
   <title>포켓몬 GO 박스 스캔</title>
   <link rel="stylesheet" href="/assets/style.css">
   <script src="/assets/common.js" defer></script>
+  <script src="/assets/setup.js" defer></script>
   <script src="/assets/scan.js" defer></script>
 </head>
 <body>
@@ -17,6 +18,7 @@
       <h1>박스 스캔</h1>
       <p>화면 녹화 파일이나 Mac에 띄운 iPhone 화면에서 CP·HP·IV를 읽어 개체별 후보로 보여줍니다. 실시간 캡처는 Mac에서, 녹화 영상 올리기는 Mac·Windows에서 됩니다.</p>
     </header>
+    <section id="setup" class="setup" aria-label="스캔 준비" hidden></section>
     <section class="card new-scan" aria-label="새 스캔">
       <div class="tabs" role="tablist">
         <button type="button" role="tab" id="tab-live" aria-controls="live" aria-selected="true">실시간 캡처</button>
@@ -47,6 +49,13 @@
         <p id="live-status" class="muted" role="status"></p>
       </form>
       <form id="upload" role="tabpanel" aria-labelledby="tab-upload" hidden>
+        <ol class="steps" aria-label="포켓몬마다 녹화할 화면">
+          <li><strong>상세 화면</strong><span>CP·HP·이름이 보이게 1~2초</span></li>
+          <li><strong>기술</strong><span>아래로 스크롤해 기술 줄까지</span></li>
+          <li><strong>조사 화면</strong><span>IV 막대가 다 찰 때까지</span></li>
+          <li><strong>다음 포켓몬</strong><span>옆으로 넘겨 같은 순서로</span></li>
+        </ol>
+        <p class="muted">휴대폰의 화면 녹화를 켜고 포켓몬마다 이 순서로 보여 준 뒤, 그 영상을 이 컴퓨터로 옮겨 올리세요. 1초보다 짧게 지나간 화면은 빠질 수 있습니다.</p>
         <label for="video">화면 녹화 선택</label>
         <p id="constraints" class="muted">MOV 또는 MP4 · 최대 2 GiB · 처음 10분에서 1초마다 추출</p>
         <input id="video" type="file" accept=".mp4,.mov,video/mp4,video/quicktime"

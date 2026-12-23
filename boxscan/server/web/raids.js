@@ -540,6 +540,11 @@ spriteDownloader(document.querySelector("#sprite-tools"));
     await load("api/raids/current");
   } catch (error) {
     status.textContent = error.message;
+    // Nothing was loaded: do not leave "불러오는 중" standing under the error (first run, 2026-12-23).
+    if (!listing) {
+      document.querySelector("#source").textContent = "보스 목록을 불러오지 못했습니다.";
+      document.querySelector("#boss-list").replaceChildren();
+    }
   }
 })();
 })();

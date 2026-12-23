@@ -34,10 +34,11 @@ async def json_body(request: Request) -> dict:
 
 
 class Context:
-    def __init__(self, store: JobStore, capture, raid_fetch=None):
+    def __init__(self, store: JobStore, capture, raid_fetch=None, reference_fetch=None):
         self.store = store
         self.capture = capture  # live.Manager
         self.raid_fetch = raid_fetch  # tests download from a fake
+        self.reference_fetch = reference_fetch
         self.boxes: dict[str, BoxStore] = {}
         self.boxes_lock = threading.Lock()
         self.calculating = [0]  # recommendations the user is waiting for; the background round waits
@@ -70,7 +71,7 @@ class Context:
         """The game data for battle calculations, or 409 without it."""
         data = reference.load_or_none(self.store.root)
         if data is None or not data.move_stats:
-            raise HTTPException(409, "전투 계산용 기준 데이터가 없습니다. 이 컴퓨터에서 reference update를 실행하세요.")
+            raise HTTPException(409, "전투 계산용 기준 데이터가 없습니다. 스캔 화면에서 '기준 데이터 받기'를 눌러 주세요.")
         return data
 
     def raid_listing(self, data) -> dict:
