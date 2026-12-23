@@ -153,6 +153,11 @@ def _key(boss: dict) -> tuple:
     return boss["species"], boss.get("temp"), bool(boss.get("shadow"))
 
 
+def _same(boss: dict, other: dict) -> bool:
+    """The same boss apart from a costume, which only its name tells."""
+    return _key(boss) == _key(other) and boss.get("form") == other.get("form")
+
+
 def _local(value: str, tz: tzinfo | None) -> datetime:
     """A naive local time from a stored ISO time, like the calendar's own times."""
     parsed = datetime.fromisoformat(value)
@@ -208,7 +213,7 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
             live_groups.add(_group(None, boss["temp"], boss["shadow"]))
             if boss["name"] not in names:
                 names.append(boss["name"])
-            if key not in listed and all(m["name"] != boss["name"] for m in missing):
+            if key not in listed and not any(_same(m, boss) for m in missing):
                 missing.append({"name": boss["name"], "dex": boss["dex"], "temp": boss["temp"], "event": event["name"],
                                 "start": _minutes(event["start"]), "end": _minutes(event["end"]),
                                 "species": boss["species"], "shadow": boss["shadow"], "form": boss.get("form"),
@@ -246,7 +251,7 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
                                          "start": _minutes(event["start"])})
             for boss in (b for b in on_page if b["mapped"]):
                 names.append(boss["name"])
-                if _key(boss) not in listed and all(m["name"] != boss["name"] for m in missing):
+                if _key(boss) not in listed and not any(_same(m, boss) for m in missing):
                     missing.append({"name": boss["name"], "dex": boss["dex"], "temp": boss["temp"],
                                     "event": event["name"],
                                     "start": _minutes(event["start"]), "end": _minutes(event["end"]),

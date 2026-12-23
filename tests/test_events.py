@@ -81,6 +81,35 @@ class EventTests(unittest.TestCase):
         self.assertEqual(events.pokemon("Mega Wave Y", reference())["name"], "메가물몬Y")
         self.assertEqual(events.pokemon("Primal Leaf", reference())["name"], "원시풀몬")
 
+    def test_a_costume_keeps_the_species(self):
+        for published in ("Costumed Wave", "costumed Wave", "Holiday Wave", "Winter Attire Wave",
+                          "Holiday Attire Wave", "Wave wearing a holiday ribbon"):
+            with self.subTest(published=published):
+                mapped = events.pokemon(published, reference())
+                self.assertEqual((mapped["name"], mapped["species"], mapped["dex"]), ("물몬 (의상)", "물몬", 2))
+        self.assertEqual(events.pokemon("Shadow Wave", reference())["name"], "그림자 물몬")  # not a costume
+        self.assertEqual(events.pokemon("Holiday Unknownmon", reference())["name"], "Holiday Unknownmon")
+
+    def test_the_form_in_brackets_is_kept_when_the_game_data_has_it(self):
+        """2026-12-30: "Tornadus (Therian)" was read as the regular 토네로스."""
+        from boxscan.gamedata.reference import BaseStats
+        data = reference()
+        for form in ("Therian", "Crowned_Sword"):
+            data.stats[2].append(BaseStats(2, "Wave", form, 200, 150, 160))
+        for published, name, form in (("Wave (Therian)", "물몬 (영물폼)", "Therian"),
+                                      ("Shadow Wave (Therian Forme)", "그림자 물몬 (영물폼)", "Therian"),
+                                      ("Wave (Crowned Sword)", "물몬 (Crowned_Sword)", "Crowned_Sword"),
+                                      ("Holiday Wave (Therian)", "물몬 (영물폼) (의상)", "Therian"),
+                                      ("Wave (Incarnate)", "물몬", None), ("Wave (Normal)", "물몬", None),
+                                      ("Wave (1/3)", "물몬", None), ("Wave ()", "물몬", None), ("Wave", "물몬", None),
+                                      ("Flame (Therian)", "불꽃몬", None)):  # no such form of this species
+            with self.subTest(published=published):
+                mapped = events.pokemon(published, data)
+                self.assertEqual((mapped["name"], mapped["form"], mapped["mapped"]), (name, form, True))
+        named = events.featured("Wave (Therian Forme) and Flame Raid Hour", data)
+        self.assertEqual([(p["name"], p["form"]) for p in named], [("물몬 (영물폼)", "Therian"), ("불꽃몬", None)])
+        self.assertEqual(events.pokemon("Unknownmon (Therian)", data)["name"], "Unknownmon (Therian)")
+
     def test_shadow_raid_rotation_marks_its_bosses_shadow(self):
         rotation = {"eventID": "s", "name": "Shadow Wave in Shadow Raids", "eventType": "raid-battles",
                     "start": "2026-11-16T06:00:00.000", "end": "2026-12-01T22:00:00.000",

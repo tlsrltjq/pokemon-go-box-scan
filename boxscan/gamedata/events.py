@@ -25,6 +25,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .forms import display_name
 from .reference import MAX_BYTES, Reference
 
 SOURCE_NAME = "ScrapedDuck"
@@ -312,11 +313,30 @@ def english_names(reference: Reference | None) -> dict[str, int]:
             for pokemon_id, forms in reference.stats.items() if forms}
 
 
+# How the source writes a Pokémon in a costume: "Costumed Dedenne", "Holiday Wooloo", "Winter Attire
+# Tangrowth", "Delibird wearing a holiday ribbon". A costume does not change the species or its stats.
+COSTUME = re.compile(r"^(?:(?:[a-z'-]+ )+attire|costumed|holiday)\s+|\s+wearing\s.+$", re.IGNORECASE)
+
+
+def _written_form(name: str, reference: Reference, species: str) -> str | None:
+    """The game data code of the form a published name gives in brackets: "Tornadus (Therian)" and
+    "Tornadus (Therian Forme)" -> "Therian". None for the regular form and for one the game data does not have."""
+    written = re.search(r"\(([^)]*)\)", name)
+    if not written:
+        return None
+    letters = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())  # noqa: E731
+    wanted = letters(re.sub(r"\s+form(?:e?s|e)?\s*$", "", written[1], flags=re.IGNORECASE))
+    return next((form for form in reference.form_names(species)
+                 if form != "Normal" and wanted and letters(form) == wanted), None)
+
+
 def pokemon(name: str, reference: Reference | None, english: dict[str, int] | None = None) -> dict:
-    """Map a published name ("Shadow Tornadus (Incarnate)", "Mega Charizard Y", "Alolan Raichu") to
-    the Korean species name and its state. Unknown names keep the published text."""
+    """Map a published name ("Shadow Tornadus (Therian)", "Mega Charizard Y", "Alolan Raichu",
+    "Winter Attire Tangrowth") to the Korean species name and its state. Unknown names keep the
+    published text."""
     english = english_names(reference) if english is None else english
-    text = re.sub(r"\s*\(.*?\)\s*", " ", name).strip()
+    published = re.sub(r"\s*\(.*?\)\s*", " ", name).strip()
+    text = COSTUME.sub("", published)
     words = text.split()
     shadow = bool(words) and words[0] == "Shadow"
     words = words[1:] if shadow else words
@@ -345,6 +365,11 @@ def pokemon(name: str, reference: Reference | None, english: dict[str, int] | No
         label = f"메가{korean}" + temp.removeprefix("MEGA").removeprefix("_")
     if region:
         label = f"{label} ({region})"
+    elif temp is None and (form := _written_form(name, reference, korean)):
+        # Dropped until 2026-12-23: 영물 토네로스 would have been shown and fought as the regular form.
+        label = f"{label} ({display_name(pokemon_id, form)})"
+    if text != published:
+        label = f"{label} (의상)"
     return {"name": ("그림자 " if shadow else "") + label, "species": korean, "dex": pokemon_id, "temp": temp,
             "shadow": shadow, "form": form, "mapped": True}
 
@@ -360,7 +385,8 @@ def featured(name: str, reference: Reference | None, english: dict[str, int] | N
     "Dynamax Cryogonal during Max Monday", "Tornadus, Thundurus and Landorus … Raid Hour"), so the page
     can show them in Korean. Whole words only, longer names first, in the order they appear (at most 3)."""
     english = english_names(reference) if english is None else english
-    words = re.findall(r"[A-Za-z][A-Za-z'.\-]*", name)
+    found_words = list(re.finditer(r"[A-Za-z][A-Za-z'.\-]*", name))
+    words = [word[0] for word in found_words]
     used, found = set(), []
     for size in (3, 2, 1):
         for i in range(len(words) - size + 1):
@@ -370,13 +396,14 @@ def featured(name: str, reference: Reference | None, english: dict[str, int] | N
             start = i
             while start > 0 and words[start - 1] in PREFIXES and start - 1 not in used:
                 start -= 1
-            hit = pokemon(" ".join(words[start:i + size]), reference, english)
+            written = re.match(r"\s*\([^)]*\)", name[found_words[i + size - 1].end():])  # "Tornadus (Therian Forme)"
+            hit = pokemon(" ".join(words[start:i + size]) + (written[0] if written else ""), reference, english)
             if hit["mapped"]:
                 used |= set(range(start, i + size))
                 state = next((MAX_WORDS[w] for w in words[max(0, start - 1):start] if w in MAX_WORDS), None)
                 region = next((REGION_FORMS[w] for w in words[start:i] if w in REGION_FORMS), None)
                 found.append((start, {**hit, "name": f"{state} {hit['name']}" if state else hit["name"], "max": state,
-                                      "form": region}))
+                                      "form": region or hit["form"]}))
     return [item for _, item in sorted(found, key=lambda pair: pair[0])][:3]
 
 

@@ -18,12 +18,18 @@ function eventCategory(event) {
   return "event";
 }
 
+// A costume is the same boss; a form (영물폼) is another one, so it stays in the name.
+const withoutCostume = name => name.replace(/\s*\(의상\)$/, "");
+
 // A Korean headline from the details when there are any (forms of one boss counted: 테오키스 (4가지 모습));
 // the published English name stays below it. Events without Pokémon keep the English name.
 function eventTitle(event) {
   const seen = new Map();
-  for (const boss of event.bosses) seen.set(boss.name.replace(/\s*\(.*\)$/, ""), (seen.get(boss.name.replace(/\s*\(.*\)$/, "")) ?? 0) + 1);
-  const names = [...seen].map(([name, count]) => count > 1 ? `${name} (${count}가지 모습)` : name);
+  for (const boss of event.bosses) {
+    const plain = boss.name.replace(/\s*\(.*\)$/, "");
+    seen.set(plain, [...(seen.get(plain) ?? []), boss.name]);
+  }
+  const names = [...seen].map(([plain, all]) => all.length > 1 ? `${plain} (${all.length}가지 모습)` : withoutCostume(all[0]));
   if (names.length) return `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}` : ""}`;
   if (event.spotlight) return event.spotlight.name;
   if (event.spawns.length) return event.spawns.slice(0, 3).join(", ");
@@ -190,7 +196,7 @@ function showCalendar() {
   const raidBosses = new Map();
   for (const event of live.filter(e => e.raid || e.page_raids?.length)) {
     for (const boss of [...event.bosses, ...(event.page_raids ?? [])]) {
-      const name = boss.name.replace(/\s*\(.*\)$/, "");
+      const name = withoutCostume(boss.name);
       if (!raidBosses.has(name)) raidBosses.set(name, { boss, event });
     }
   }
@@ -205,7 +211,10 @@ function showCalendar() {
       element("span", { class: "today-label" }, "지금 레이드"),
       ...[...raidBosses.values()].map(({ boss, event }) => element("a", { class: "today-boss", href: "raid",
         title: `${boss.name} · ${liveWhen(event, now)} · 레이드 추천에서 파티 보기` },
-        avatar({ ...boss, name: boss.species ?? boss.name }, "sm"), element("span", {}, boss.name.replace(/\s*\(.*\)$/, "")))),
+        // A name the game data does not know has no image: the raid sign, not its first letter.
+        boss.dex ? avatar({ ...boss, name: boss.species ?? boss.name }, "sm")
+          : element("span", { class: "event-mark raid", "aria-hidden": "true" }, CATEGORY_MARK.raid),
+        element("span", {}, withoutCostume(boss.name)))),
       element("a", { class: "today-more", href: "raid" }, "추천 파티 →")) : null,
     todays.length ? element("div", { class: "event-list" }, ...todays.map(e => eventRow(e,
       e.status === "live" ? `지금 · ${clock(parseLocal(e.end))}까지` : agendaWhen(e), now)))
