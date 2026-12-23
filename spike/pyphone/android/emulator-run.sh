@@ -50,6 +50,13 @@ launch() {
             echo "... $waited s: $(grep -c PYPROBE "$log") lines of the probe, the last:" \
                 "$(grep PYPROBE "$log" | tail -1 | sed 's/.*PYPROBE //' | cut -c1-160)"
         fi
+        if ! kill -0 $reader 2>/dev/null; then
+            # The reader of the log has ended. The log's memory still holds this start: read all of it anew.
+            echo "the reader of the log ended; reading the log anew"
+            adb logcat -v threadtime > "$log" &
+            reader=$!
+            sleep 2
+        fi
         if [ -z "$(adb shell pidof $app | tr -d '\r')" ]; then
             gone=$((gone + 1))
         else
