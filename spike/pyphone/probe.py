@@ -298,6 +298,57 @@ def abilities() -> None:
             pool.shutdown(wait=False, cancel_futures=True)
 
 
+def in_process_web() -> None:
+    """A web layer with no socket: two requests answered inside this process, the way an app's screens would ask.
+    Starlette is plain Python (FastAPI needs pydantic's compiled core, which has no builds for phones)."""
+    try:
+        import asyncio
+        say("can", what="asyncio loop", ok=asyncio.run(asyncio.sleep(0, "ran")) == "ran")
+    except BaseException as error:
+        say("can", what="asyncio loop", ok=False, error=short(error))
+        return
+    try:
+        from starlette.applications import Starlette
+        from starlette.responses import JSONResponse
+        from starlette.routing import Route
+
+        async def twice(request):
+            body = await request.json()
+            return JSONResponse({"twice": body["number"] * 2, "id": str(request.path_params["id"])})
+
+        def plain(request):  # not async: Starlette runs it in a worker thread, like most routes of this program
+            return JSONResponse({"thread": threading.get_ident(), "q": request.query_params["q"]})
+
+        app = Starlette(routes=[Route("/api/thing/{id:uuid}", twice, methods=["POST"]), Route("/api/plain", plain)])
+
+        def ask(method: str, path: str, query: bytes = b"", body: bytes = b""):
+            sent, parts = [body], []
+
+            async def receive():
+                return {"type": "http.request", "body": sent.pop() if sent else b"", "more_body": False}
+
+            async def send(message):
+                parts.append(message)
+
+            scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
+                     "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": query,
+                     "root_path": "", "headers": [(b"content-type", b"application/json")],
+                     "client": ("app", 0), "server": ("app", 80)}
+            asyncio.run(app(scope, receive, send))
+            status = next(m["status"] for m in parts if m["type"] == "http.response.start")
+            return status, json.loads(b"".join(m.get("body", b"") for m in parts if m["type"] == "http.response.body"))
+
+        started = time.perf_counter()
+        number = "12345678-1234-5678-1234-567812345678"
+        first = ask("POST", f"/api/thing/{number}", body=json.dumps({"number": 21}).encode())
+        second = ask("GET", "/api/plain", query=b"q=7")
+        ok = first == (200, {"twice": 42, "id": number}) and second[0] == 200 and second[1]["q"] == "7" \
+            and second[1]["thread"] != threading.get_ident()
+        say("can", what="web layer in process", ok=ok, seconds=round(time.perf_counter() - started, 3))
+    except BaseException as error:
+        say("can", what="web layer in process", ok=False, error=short(error))
+
+
 def main() -> None:
     began = time.perf_counter()
     left_out = os.environ.get("PYPROBE_BLOCK", "").replace(",", " ").split()
@@ -317,6 +368,7 @@ def main() -> None:
         run_tests()
     if "abilities" not in skip:
         abilities()
+        in_process_web()
     memory("at the end")
     say("done", seconds=round(time.perf_counter() - began, 1))
 
