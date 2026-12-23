@@ -121,6 +121,8 @@ class MainActivity : Activity() {
         val mark = SystemClock.elapsedRealtimeNanos()
         python("prepare", archive.path)
         say("repository unpacked", "seconds" to since(mark))
+        // The same short pieces of work as on the build machine, to tell where the app loses time.
+        say("calibration", JSONObject(python("calibrate")))
         // What a web server inside the app would need first. The app may not use the internet, so Android is
         // expected to refuse it.
         say("inet socket", JSONObject(python("inet_socket")))

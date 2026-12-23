@@ -77,6 +77,8 @@ jobs:
           lscpu | grep -i 'model name'
           echo "processors: $(nproc)"
           free -m | sed -n 1,2p
+          # The build strips the app's libraries only with the NDK version it expects.
+          echo "NDK versions here: $(ls "$ANDROID_HOME/ndk" 2>/dev/null | tr '\n' ' ')"
           mkdir -p "$OUT"
       - name: The packages of the app
         run: |
@@ -162,6 +164,9 @@ jobs:
           PYPROBE_SKIP=tests,abilities uv run --no-project --python "$PROBE_PYTHON" --with openpyxl \
             python spike/pyphone/probe.py | tee "$OUT/native-before.txt"
           python3 spike/pyphone/read_log.py "$OUT/native-before.txt" "this machine, Python $PROBE_PYTHON, before"
+          # Three short pieces of work that the app does too (bridge.py calibrate).
+          uv run --no-project --python "$PROBE_PYTHON" python $APP/app/src/main/python/bridge.py \
+            | tee -a "$OUT/native-before.txt"
       - name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -188,12 +193,15 @@ jobs:
           PYPROBE_SKIP=tests,abilities uv run --no-project --python "$PROBE_PYTHON" --with openpyxl \
             python spike/pyphone/probe.py | tee "$OUT/native-after.txt"
           python3 spike/pyphone/read_log.py "$OUT/native-after.txt" "this machine, Python $PROBE_PYTHON, after"
+          uv run --no-project --python "$PROBE_PYTHON" python $APP/app/src/main/python/bridge.py \
+            | tee -a "$OUT/native-after.txt"
       - name: The app's times next to this machine's
         if: (success() || failure()) && steps.build.outcome == 'success'
         run: |
           python3 $APP/ratios.py "this machine, before=$OUT/native-before.txt" \
             "this machine, after=$OUT/native-after.txt" "app, first start=$OUT/first.txt" \
-            "app, second start=$OUT/second.txt" "app, third start=$OUT/third.txt"
+            "app, second start=$OUT/second.txt" "app, third start=$OUT/third.txt" \
+            "app, start for the page=$OUT/page.txt"
       # The whole probe from the very file the app carries, with the very versions of the packages that pip put
       # into the app: what differs from the app's result is the phone's doing, not the copy's or a package's.
       - name: The whole probe on this machine's own Python, from the app's copy of the repository

@@ -3,6 +3,8 @@
 MainActivity.kt calls these. ask() answers the page's JavaScript, through the app's JavaScript interface and through
 its message port. fetch() answers a request that the page made with fetch() and that the app caught before it could
 leave the app. Only made-up data.
+
+On a computer:  python bridge.py   prints the times of calibrate() in the form of the probe's lines.
 """
 import json
 import platform
@@ -44,6 +46,39 @@ def fetch(method, path, query, headers):
         return _answer(404, {"error": f"no such path: {path}"})
     except Exception as error:
         return _answer(500, {"error": f"{type(error).__name__}: {error}"[:300]})
+
+
+def calibrate():
+    """Three short pieces of work of different kinds, to tell where an app loses time against a computer. Long
+    numbers are multiplied and a list is sorted by compiled code inside Python (sorting also walks through much
+    memory); the loop is the interpreter's own work. The best of three rounds of each, in seconds."""
+    import random
+    import time
+
+    def best(work):
+        times = []
+        for _ in range(3):
+            started = time.perf_counter()
+            work()
+            times.append(time.perf_counter() - started)
+        return round(min(times), 4)
+
+    number = 7 ** 300_000
+    source = random.Random(1)
+    values = [source.random() for _ in range(1_000_000)]
+
+    def multiply():
+        for _ in range(3):
+            number * number
+
+    def loop():
+        total = 0
+        for index in range(2_000_000):
+            total += index * index % 7
+        return total
+
+    return json.dumps({"python": platform.python_version(), "long_numbers": best(multiply),
+                       "sorting": best(lambda: sorted(values)), "loop": best(loop)})
 
 
 def inet_socket():
@@ -94,3 +129,7 @@ def _through_starlette(method, path, query):
     body = b"".join(part.get("body", b"") for part in parts if part["type"] == "http.response.body")
     kind = dict(start.get("headers") or []).get(b"content-type", b"application/json").decode().split(";")[0]
     return json.dumps({"status": start["status"], "type": kind, "body": body.decode("utf-8")})
+
+
+if __name__ == "__main__":
+    print("PYPROBE", json.dumps({"kind": "host", "what": "calibration", **json.loads(calibrate())}), flush=True)

@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from read_log import read  # noqa: E402
 
 ROWS = ["compiling the sources", "first import", "bench loop", "bench raid (middle of 3)", "bench raid (best of 3)"]
+# bridge.py calibrate(): work done by compiled code inside Python, and by the interpreter itself.
+CALIBRATION = {"long_numbers": "compiled: long numbers", "sorting": "compiled: sorting", "loop": "interpreter: loop"}
 
 
 def times(path: str) -> dict:
@@ -34,6 +36,10 @@ def times(path: str) -> dict:
             found.setdefault("party", item.get("party"))
         elif kind == "info":
             found.setdefault("python", item.get("python"))
+        elif kind == "host" and item.get("what") == "calibration":
+            found.setdefault("python", item.get("python"))
+            for key, row in CALIBRATION.items():
+                found.setdefault(row, item.get(key))
     return found
 
 
@@ -43,7 +49,7 @@ def main() -> None:
     print("== seconds, and how many times the first column's")
     print(f"{'':26}" + "".join(f"{name[:24]:>26}" for name, _ in logs))
     print(f"{'Python':26}" + "".join(f"{str(found.get('python')):>26}" for _, found in logs))
-    for row in ROWS:
+    for row in ROWS + list(CALIBRATION.values()):
         cells = []
         for _name, found in logs:
             value = found.get(row)
