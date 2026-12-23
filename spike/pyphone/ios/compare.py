@@ -3,6 +3,7 @@
 python compare.py table "NAME" MAC_LOG [MAC_LOG ...] --app APP_LOG [APP_LOG ...]
 python compare.py starts "NAME" APP_LOG [APP_LOG ...]      how long each start of the app took, one line each
 With several logs on a side, a cell is the median of the runs, and the lowest and highest are next to it.
+"app / Mac" divides the medians, "of the lowest" the lowest of each side (the runs that were disturbed least).
 A missing or unfinished log is left out, not an error: the table shows what there is.
 """
 import statistics
@@ -56,12 +57,13 @@ def table(name: str, mac_logs: list, app_logs: list) -> None:
     for label, runs in (("Python in the app", app), ("Python of the Mac", mac)):
         about = sorted({f'{found.get("python")}, built {found.get("built")}' for found in runs})
         print(f"   {label}: {'; '.join(about) or '-'}   ({len(runs)} run{'s' if len(runs) != 1 else ''})")
-    print(f'   {"seconds unless it says MB":<48}{"the Mac":>26}{"the app":>26}{"app / Mac":>11}')
+    print(f'   {"seconds unless it says MB":<48}{"the Mac":>26}{"the app":>26}{"app / Mac":>11}{"of the lowest":>15}')
     for row in ROWS:
         ours = [found[row] for found in mac if isinstance(found.get(row), (int, float))]
         theirs = [found[row] for found in app if isinstance(found.get(row), (int, float))]
         ratio = f"{statistics.median(theirs) / statistics.median(ours):.2f}" if ours and theirs else "-"
-        print(f"   {row:<48}{cell(ours):>26}{cell(theirs):>26}{ratio:>11}")
+        lowest = f"{min(theirs) / min(ours):.2f}" if ours and theirs and min(ours) > 0 else "-"
+        print(f"   {row:<48}{cell(ours):>26}{cell(theirs):>26}{ratio:>11}{lowest:>15}")
     parties = {found["party"] for found in mac + app if found.get("party")}
     print("   bench raid party: " + ("none" if not parties else "the same in every run " + str(list(parties.pop()))
                                     if len(parties) == 1 else f"DIFFERENT {sorted(parties)}"))

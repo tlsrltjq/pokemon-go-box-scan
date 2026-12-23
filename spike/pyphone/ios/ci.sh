@@ -11,6 +11,7 @@ WORK="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/pyprobe"
 LOGS="$WORK/logs"
 BRIEFCASE_VERSION="0.4.8"
 BUNDLE_ID="org.example.pyprobe"
+SETTLE=15  # seconds of rest before each run of a comparison by turns: the run before it leaves work behind
 mkdir -p "$LOGS"
 
 py() {  # a known Python for the helper scripts
@@ -140,6 +141,8 @@ probe_on_mac() {  # VERSION [SKIP]: the same probe with the Mac's own Python, fr
 
 native() {  # VERSION: the whole probe with the Mac's own Python, before a simulator is started
     local version="$1" code=0
+    echo "== the Mac's own Python $version about itself"
+    uv run --quiet --no-project --python "$version" python "$HERE/src/pyprobe/about.py" || true
     probe_on_mac "$version" 2>&1 | tee "$LOGS/native-$version-before.txt" || code=$?
     summary_of "$LOGS/native-$version-before.txt" "Mac's own Python $version, before the simulator was started" \
         || code=$?
@@ -192,38 +195,67 @@ app() {  # VERSION [KIND]: builds the app for the simulator, starts it in test m
     "$briefcase" run iOS --test --no-update -d "$SIM_UDID" --no-input 2>&1 | tee "$LOGS/$name.txt" || code=$?
     echo "installing and running the app took $SECONDS s (briefcase ended with $code)"
     summary_of "$LOGS/$name.txt" "app$kind with Python $version in the simulator ($SIM_NAME, iOS $SIM_IOS)" || code=$?
+    servers "$version" "$kind" || true
     return "$code"
+}
+
+launch() {  # LOG SECONDS NAME=VALUE...: one start of the installed app with these variables, until it ends
+    local log="$1" limit="$2"
+    shift 2
+    perl -e 'alarm shift; exec @ARGV' "$limit" env SIMCTL_CHILD_BRIEFCASE_CONSOLE_OUTPUT=1 "$@" \
+        xcrun simctl launch --console-pty --terminate-running-process "$SIM_UDID" "$BUNDLE_ID" > "$log" 2>&1
+}
+
+servers() {  # VERSION [KIND]: one more start of the installed app, which only tries to serve itself over a socket
+    local version="$1" kind="${2:-}"
+    local log="$LOGS/servers$kind-$version.txt"
+    . "$WORK/simulator.env"
+    launch "$log" 120 SIMCTL_CHILD_PYPROBE_ONLY=servers || echo "that start ended with $?"
+    echo "== app$kind with Python $version: can it serve itself over a socket of the device"
+    grep -h "PYPROBE" "$log" | grep '"local server"' | cut -c 1-600 || echo "   it printed no such line"
+    grep -v "PYPROBE" "$log" | grep -iE "error|exception|traceback|warning" | cut -c 1-300 | tail -12 || true
+}
+
+busiest() {  # WHEN: what else is working on this Mac right now
+    echo "$1: load $(sysctl -n vm.loadavg); $(ps -A -r -o %cpu= -o comm= | sed -n 1,3p \
+        | sed -E 's|^ *([0-9.]+) +.*/([^/]+)$|\1 \2|' | tr '\n' ';')"
 }
 
 pairs() {  # VERSION: by turns the Mac's own Python and the installed app, benchmarks only, simulator running
     local version="$1" round
+    local load="$LOGS/pair-load-$1.txt"
     . "$WORK/simulator.env"
+    : > "$load"
     for round in 1 2 3 4; do
+        sleep "$SETTLE"
+        busiest "before the Mac's run $round" >> "$load" || true
         probe_on_mac "$version" tests,abilities > "$LOGS/pair-mac-$version-$round.txt" 2>&1 \
             || echo "the Mac's run $round ended with $?"
-        if [ "$round" -lt 4 ]; then
-            perl -e 'alarm shift; exec @ARGV' 300 env SIMCTL_CHILD_BRIEFCASE_CONSOLE_OUTPUT=1 \
-                SIMCTL_CHILD_PYPROBE_SKIP=tests,abilities \
-                xcrun simctl launch --console-pty --terminate-running-process "$SIM_UDID" "$BUNDLE_ID" \
-                > "$LOGS/pair-app-$version-$round.txt" 2>&1 || echo "the app's run $round ended with $?"
-        fi
+        sleep "$SETTLE"
+        busiest "before the app's run $round" >> "$load" || true
+        launch "$LOGS/pair-app-$version-$round.txt" 300 SIMCTL_CHILD_PYPROBE_SKIP=tests,abilities \
+            || echo "the app's run $round ended with $?"
     done
-    grep -h "PYPROBE" "$LOGS/pair-app-$version-3.txt" | cut -c 1-400 | sed -n 1,40p || true
+    grep -h "PYPROBE" "$LOGS/pair-app-$version-4.txt" | cut -c 1-400 | sed -n 1,40p || true
+    echo "== what else was working before each run (load of 1, 5 and 15 minutes; the three busiest programs)"
+    cut -c 1-300 "$load"
+    echo "reports of a crashed Pyprobe so far: $(ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null \
+        | grep -c Pyprobe || true)"
     tables "$version"
-    grep -q '"kind":"done"' "$LOGS/pair-app-$version-3.txt"
+    grep -q '"kind":"done"' "$LOGS/pair-app-$version-4.txt"
 }
 
 tables() {  # VERSION: the app next to the Mac, from the whole runs and from the runs by turns
     local version="$1"
     py "$HERE/compare.py" table "Python $version, the whole runs (the Mac's before the simulator was started)" \
         "$LOGS/native-$version-before.txt" --app "$LOGS/sim-$version.txt"
-    py "$HERE/compare.py" table "Python $version, by turns with the simulator running, benchmarks only" \
+    py "$HERE/compare.py" table "Python $version, by turns after $SETTLE s of rest, simulator running, benchmarks" \
         "$LOGS/pair-mac-$version-1.txt" "$LOGS/pair-mac-$version-2.txt" "$LOGS/pair-mac-$version-3.txt" \
         "$LOGS/pair-mac-$version-4.txt" --app "$LOGS/pair-app-$version-1.txt" "$LOGS/pair-app-$version-2.txt" \
-        "$LOGS/pair-app-$version-3.txt"
+        "$LOGS/pair-app-$version-3.txt" "$LOGS/pair-app-$version-4.txt"
     py "$HERE/compare.py" starts "Python $version (the first start is the one after installing)" \
         "$LOGS/sim-$version.txt" "$LOGS/pair-app-$version-1.txt" "$LOGS/pair-app-$version-2.txt" \
-        "$LOGS/pair-app-$version-3.txt"
+        "$LOGS/pair-app-$version-3.txt" "$LOGS/pair-app-$version-4.txt"
 }
 
 device() {  # VERSION [KIND]: the same project built for a real iPhone (arm64, Release), unsigned; then its sizes
@@ -270,9 +302,14 @@ device() {  # VERSION [KIND]: the same project built for a real iPhone (arm64, R
     echo "   the folder on disk (du): $(du -sk "$built" | cut -f1) KB" | tee -a "$sizes"
 }
 
-trim() {  # VERSION: the app without the standard library's own tests and desktop tools: runs? weighs?
-    local version="$1" folder="$WORK/app-trim-$1"
-    project_into "$folder"
+trim() {  # VERSION [KIND [REQUIREMENT...]]: the app without the standard library's own tests and desktop tools
+    local version="$1" kind="${2:--trim}"  # (and with more requirements, if any): does it run, what does it weigh
+    shift
+    if [ "$#" -gt 0 ]; then
+        shift
+    fi
+    local folder="$WORK/app$kind-$version"
+    project_into "$folder" "$@"
     cat >> "$folder/pyproject.toml" <<'EOF'
 # What an app does not use of the standard library: its own tests, tools for a desktop, and the tests' modules.
 cleanup_paths = [
@@ -288,10 +325,11 @@ cleanup_paths = [
     "Support/Python.xcframework/**/lib-dynload/_xx*",
 ]
 EOF
-    made_project "$version" "$folder" "$LOGS/create-trim-$version.txt"
+    made_project "$version" "$folder" "$LOGS/create$kind-$version.txt"
     du -sk "$folder/build/pyprobe/ios/xcode/Support/Python.xcframework"/* | sort -n | tail -4
-    app "$version" "-trim"
-    device "$version" "-trim"
+    packages_of "$folder"
+    app "$version" "$kind"
+    device "$version" "$kind"
 }
 
 fastapi() {  # VERSION NAME run|install REQUIREMENT...: the same app with FastAPI added to its requirements
@@ -340,7 +378,7 @@ summary() {  # everything once more in one place, and the app next to the Mac
             fi
         done
         tables "$version"
-        for log in "$LOGS/sizes-$version.txt" "$LOGS/sizes-trim-$version.txt"; do
+        for log in "$LOGS/sizes-$version.txt" "$LOGS/sizes-trim-$version.txt" "$LOGS/sizes-full-$version.txt"; do
             if [ -f "$log" ]; then
                 cat "$log"
             fi
@@ -349,7 +387,7 @@ summary() {  # everything once more in one place, and the app next to the Mac
             echo "== sizes for Python $version: none"
             code=1
         fi
-        for log in "$LOGS/sim-trim-$version.txt" "$LOGS"/sim-web-*-"$version".txt \
+        for log in "$LOGS/sim-trim-$version.txt" "$LOGS/sim-full-$version.txt" "$LOGS"/sim-web-*-"$version".txt \
             "$LOGS"/sim-fastapi-*-"$version".txt; do
             if [ -f "$log" ]; then
                 summary_of "$log" "$(basename "$log" .txt)" || true
@@ -358,6 +396,13 @@ summary() {  # everything once more in one place, and the app next to the Mac
     done
     echo "== FastAPI in the app's requirements"
     cat "$LOGS/fastapi-outcomes.txt" 2>/dev/null || echo "   not tried"
+    echo "== can the app serve itself over a socket of the device (a start of its own for each app)"
+    for log in "$LOGS"/servers*.txt; do
+        if [ -f "$log" ]; then
+            echo "   $(basename "$log" .txt)"
+            grep -h "PYPROBE" "$log" | grep '"local server"' | cut -c 9-600 | sed 's/^/      /' || echo "      no line"
+        fi
+    done
     return "$code"
 }
 

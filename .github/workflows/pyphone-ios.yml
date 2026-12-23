@@ -63,7 +63,7 @@ jobs:
         run: bash spike/pyphone/ios/ci.sh app 3.15
       - name: Python 3.15, by turns the Mac's own Python and the app (benchmarks only)
         if: ${{ !cancelled() }}
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: bash spike/pyphone/ios/ci.sh pairs 3.15
 
       - name: Python 3.12, the app's project
@@ -76,7 +76,7 @@ jobs:
         run: bash spike/pyphone/ios/ci.sh app 3.12
       - name: Python 3.12, by turns the Mac's own Python and the app (benchmarks only)
         if: ${{ !cancelled() }}
-        timeout-minutes: 20
+        timeout-minutes: 25
         run: bash spike/pyphone/ios/ci.sh pairs 3.12
 
       - name: Python 3.15, built for a real iPhone, and its sizes
@@ -119,6 +119,15 @@ jobs:
         continue-on-error: true
         timeout-minutes: 20
         run: bash spike/pyphone/ios/ci.sh fastapi 3.12 locked install "fastapi==0.162.4"
+      # What a phone app of this program could look like today: no tests and desktop tools of the standard library,
+      # and the web packages in the versions that install for iOS.
+      - name: Python 3.15 trimmed, with the web packages in the versions that install, run and sizes
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 45
+        run: >-
+          bash spike/pyphone/ios/ci.sh trim 3.15 -full
+          "fastapi>=0.115,<0.119" "pydantic<2" "uvicorn>=0.34,<1" "httpx>=0.28,<1"
 
       - name: Everything in one place
         if: ${{ !cancelled() }}
