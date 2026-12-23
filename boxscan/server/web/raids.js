@@ -224,7 +224,9 @@ function bossCard(group) {
   let answer;
   if (s) {
     const { clear, text, note } = outcome(shownOption(s), s, boss);
-    answer = [element("b", { class: clear ? "clear" : "" }, text), small(note), small(alternatives(s, boss))];
+    answer = [element("b", { class: clear ? "clear" : "" }, text),
+      element("span", { class: "dealt", "aria-hidden": "true", style: `--fill:${Math.min(100, (s.damage.avg / s.boss_hp) * 100)}%` }),
+      small(note), small(alternatives(s, boss))];
   } else {
     answer = [small(!result ? "계산 중" : result.error ? "계산하지 못함" : "쓸 수 있는 개체 없음")];
   }
@@ -290,11 +292,11 @@ function renderList() {
   }
   renderTabs();
   // Ended bosses go after the open ones: they stay until the source drops them.
-  const shown = tabCounts().filter(([id]) => !activeTab || id === activeTab).map(([, label, found]) => [label, found
+  const shown = tabCounts().filter(([id]) => !activeTab || id === activeTab).map(([id, label, found]) => [id, label, found
     .filter(group => !clearOnly || clears(group))
-    .sort((a, b) => Number(Boolean(endedRotation(a))) - Number(Boolean(endedRotation(b))))]).filter(([, found]) => found.length);
-  list.replaceChildren(...(shown.length ? shown.flatMap(([label, found]) => [
-    ...(KIND === "max" ? [] : [element("h2", { class: "tier-head" }, label, element("span", { class: "tab-count" }, String(found.length)))]),
+    .sort((a, b) => Number(Boolean(endedRotation(a))) - Number(Boolean(endedRotation(b))))]).filter(([, , found]) => found.length);
+  list.replaceChildren(...(shown.length ? shown.flatMap(([id, label, found]) => [
+    ...(KIND === "max" ? [] : [element("h2", { class: "tier-head" }, element("img", { class: "egg", src: `/assets/art/egg-${id}.png`, alt: "" }), label, element("span", { class: "tab-count" }, String(found.length)))]),
     element("ul", { class: "boss-cards" }, ...found.map(bossCard))])
     : [element("p", { class: "empty" }, clearOnly ? `${who()} 쓰러뜨릴 수 있는 보스가 없습니다.` : KIND === "max"
       ? "지금 맥스배틀 보스가 없습니다. 출처의 현재 목록과 이벤트 달력(진행 중이거나 7일 안에 시작)을 봅니다. 평소 파워스폿 보스는 '다른 보스 계산'으로 계산하세요."

@@ -407,7 +407,7 @@ function entryPanel(entry) {
   ];
   const ivs = entry.iv ? element("div", { class: "entry-ivs" }, ...[["공격", entry.iv.attack], ["방어", entry.iv.defense], ["HP", entry.iv.stamina]]
     .flatMap(([label, value]) => [element("span", { class: "muted" }, label),
-      element("span", { class: "bar", style: `--fill:${(value / 15) * 100}%`, role: "img", "aria-label": `${value}/15` }), element("b", {}, String(value))])) : null;
+      element("span", { class: `bar${value === 15 ? " full" : ""}`, style: `--fill:${(value / 15) * 100}%`, role: "img", "aria-label": `${value}/15` }), element("b", {}, String(value))])) : null;
   return element("div", { class: "entry-panel" },
     element("div", { class: "entry-head" },
       avatar({ dex: entry.dex, form: entry.form, shiny: entry.shiny === true, types: entry.types, name: entry.species }, "lg"),
