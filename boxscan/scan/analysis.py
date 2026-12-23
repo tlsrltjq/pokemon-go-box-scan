@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import hangul, ivbars, megaicons, ocr
+from . import hangul, ivbars, megaicons, ocr, phone
 from ..gamedata import level, reference, species
 from . import moves as move_dictionary
 from .fields import CODE as CODE_PK, nickname_code, parse_frame
@@ -37,12 +37,17 @@ def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None =
         raise ValueError("프레임 추출을 마친 스캔만 분석할 수 있습니다.")
     folder = store.root / scan_id
     images = store.frames(scan_id)
-    recognized = ocr.recognize(images, tool)
+    on_phone = phone.load(folder)
+    recognized = ({path: on_phone["text"].get(frame_number(path), {}) for path in images} if on_phone
+                  else ocr.recognize(images, tool))
     frames = [frame_entry(path, recognized.get(path, {})) for path in images]
     megaicons.attach(ffmpeg, frames, {frame["frame"]: path for frame, path in zip(frames, images)})
     live = folder / LIVE_FILE
     recover = None
-    if not (folder / "source").exists() and live.is_file():
+    if on_phone:
+        windows, iv = on_phone["windows"], f"ivbars/{ivbars.REFERENCE_WIDTH}px-{phone.FPS}fps-phone"
+        frame_evidence(folder, windows, frames)
+    elif not (folder / "source").exists() and live.is_file():
         # A live capture has no video: reuse the appraisal windows it read while capturing.
         saved = json.loads(live.read_text(encoding="utf-8"))
         windows, iv = saved["windows"], saved["recognizer"]
@@ -55,9 +60,28 @@ def analyze_scan(store: JobStore, scan_id: str, ffmpeg: str, tool: Path | None =
         read_evidence(folder, windows, tool)
         recover = dense_reader(ffmpeg, folder, tool)
     result = assemble(scan_id, frames, windows, load_reference(store.root), iv, recover,
-                      all_shiny=job["options"].get("all_shiny") is True)
+                      all_shiny=job["options"].get("all_shiny") is True,
+                      recognizer=on_phone["recognizer"] if on_phone else None)
     write_result(folder, result)
     return result
+
+
+def frame_evidence(folder: Path, windows: list[dict], frames: list[dict]) -> None:
+    """The evidence of a scan without a video: the last frame saved before a window's settled bars changed. A second
+    is only saved when its screen changed, so that frame shows them, unless they settled after it was taken; then it is
+    a picture for the user but no check of whose bars they are (read_evidence)."""
+    for number, window in enumerate(windows, 1):
+        if window["evidence_seconds"] is None:
+            continue
+        half = window["stable_seconds"] / 2
+        frame = max((f for f in frames if f["seconds"] < window["evidence_seconds"] + half),
+                    key=lambda f: f["seconds"], default=None)
+        if frame is None:
+            continue
+        window["evidence"] = f"iv-{number:02d}.jpg"
+        shutil.copyfile(folder / f"frame-{frame['frame']:03d}.jpg", folder / window["evidence"])
+        if frame["seconds"] >= window["evidence_seconds"] - half:
+            window["evidence_reading"] = evidence_reading(frame)
 
 
 def read_evidence(folder: Path, windows: list[dict], tool: Path | None) -> None:
@@ -72,10 +96,13 @@ def read_evidence(folder: Path, windows: list[dict], tool: Path | None) -> None:
         return  # without readings the windows are attached by time alone, as before
     for path, window in paths.items():
         item = recognized.get(path, {})
-        found = parse_frame(item.get("lines", []), item.get("width"))
-        reading = {"cp": found.get("cp"), "max_hp": (found.get("hp") or {}).get("max"),
-                   "code": found.get("code"), "species": found.get("species")}
-        window["evidence_reading"] = {key: value for key, value in reading.items() if value is not None}
+        window["evidence_reading"] = evidence_reading(parse_frame(item.get("lines", []), item.get("width")))
+
+
+def evidence_reading(found: dict) -> dict:
+    reading = {"cp": found.get("cp"), "max_hp": (found.get("hp") or {}).get("max"),
+               "code": found.get("code"), "species": found.get("species")}
+    return {key: value for key, value in reading.items() if value is not None}
 
 
 def dense_reader(ffmpeg: str, folder: Path, tool: Path | None) -> Recover:
@@ -105,9 +132,13 @@ def dense_reader(ffmpeg: str, folder: Path, tool: Path | None) -> Recover:
     return read
 
 
+def frame_number(path: Path) -> int:
+    return int(path.stem.split("-")[-1])
+
+
 def frame_entry(path: Path, item: dict) -> dict:
     """One sampled frame (frame-NNN.jpg, one per second) with the fields parsed from its OCR lines."""
-    number = int(path.stem.split("-")[-1])
+    number = frame_number(path)
     lines = item.get("lines", [])
     return {
         "frame": number,
@@ -119,10 +150,12 @@ def frame_entry(path: Path, item: dict) -> dict:
 
 
 def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: reference.Reference | None,
-             iv_recognizer: str, recover: Recover | None = None, all_shiny: bool = False) -> dict:
+             iv_recognizer: str, recover: Recover | None = None, all_shiny: bool = False,
+             recognizer: str | None = None) -> dict:
     """Group frames into individuals, attach appraisal windows, and resolve species and level.
     With `recover`, moves missing from the one-per-second frames are read again from the video.
-    With `all_shiny` (the user filmed the box searched for 이로치), every candidate is shiny."""
+    With `all_shiny` (the user filmed the box searched for 이로치), every candidate is shiny.
+    `recognizer` is what read the text when it was not this computer's OCR engine."""
     correct_species_names(frames, windows, data)
     # Drop stretches without a Pokémon of their own: transitions, other screens, and the box list,
     # whose grid shows many CPs but no HP or species. A detail screen always shows the max HP.
@@ -153,7 +186,7 @@ def assemble(scan_id: str, frames: list[dict], windows: list[dict], data: refere
         "scan_id": scan_id,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "recognizer": {
-            "ocr": ocr.recognizer_version(),
+            "ocr": recognizer or ocr.recognizer_version(),
             "iv": iv_recognizer,
             "moves_recovery": f"dense/{RECOVER_FPS}fps" if recover is not None else None,
             "reference": data.version if data else None,

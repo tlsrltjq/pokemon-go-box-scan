@@ -3,6 +3,7 @@ import sys
 import traceback
 from collections.abc import Callable
 
+from . import phone
 from .ocr import frame_scale
 from ..store import JobStore
 
@@ -25,18 +26,34 @@ SKIPPED = "이 컴퓨터에서 OCR을 실행할 수 없어 분석을 건너뛰�
 
 
 def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, frame_side: int | None = None,
-             after: AfterAnalysis | None = None) -> bool:
+             after: AfterAnalysis | None = None, phone_analyzer: Analyzer | None = None) -> bool:
     """Extract review frames for the next queued scan, then analyze them if possible.
     The frames are sized for this computer's OCR engine (`frame_side` overrides it).
 
     The scan becomes ready as soon as the frames exist, so the browser can show them while
     the slower OCR and IV analysis continues. An analysis failure never hides the frames.
+
+    A scan file from the iPhone app is unpacked instead. Its text was read on the phone, so
+    `phone_analyzer` runs even where `analyzer` is None because this computer has no OCR. `after`
+    is left out for it: nothing is saved on its own from the app until its readings have been
+    compared with a computer's on real screens (docs/iphone-app.md 7).
     """
     scan_id = store.claim()
     if scan_id is None:
         return False
 
     folder = store.root / scan_id
+    if phone.packed(folder):
+        try:
+            manifest = phone.unpack(folder)
+        except phone.ScanFileError as refused:
+            store.finish(scan_id, str(refused))
+            return True
+        if manifest["all_shiny"]:  # chosen in the app
+            store.add_options(scan_id, {"all_shiny": True})
+        store.finish(scan_id)
+        record_analysis(store, scan_id, phone_analyzer or analyzer)
+        return True
     notice = None
     try:
         subprocess.run(

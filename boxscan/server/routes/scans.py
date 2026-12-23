@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from ...box import autosave, boxlist, evolution, profiles, review
-from ...scan import cleanup, live
+from ...scan import cleanup, live, phone
 from ...gamedata import reference
 from ...scan.analysis import LIVE_FILE, RESULT, detail_frame
 from ...box.box import Conflict
@@ -36,11 +36,11 @@ def router(ctx: Context) -> APIRouter:
             not filename or len(filename) > 255
             or any(ord(char) < 32 for char in filename)
             or "/" in filename or chr(92) in filename
-            or Path(filename).suffix.lower() not in {".mp4", ".mov"}
+            or Path(filename).suffix.lower() not in {".mp4", ".mov", phone.SUFFIX}
         ):
-            raise HTTPException(422, "MOV 또는 MP4 파일을 선택하세요.")
+            raise HTTPException(422, "화면 녹화(MOV, MP4)나 아이폰 앱의 스캔 파일(.boxscan)을 선택하세요.")
         if request.headers.get("content-type") != "application/octet-stream":
-            raise HTTPException(415, "영상 바이너리 요청만 지원합니다.")
+            raise HTTPException(415, "파일 바이너리 요청만 지원합니다.")
         scan_id = str(uuid4())
         folder = store.root / scan_id
         folder.mkdir()

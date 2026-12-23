@@ -12,7 +12,7 @@ from pathlib import Path
 import uvicorn
 
 from . import heartbeat
-from .scan import ocr
+from .scan import ocr, phone
 from .gamedata import reference
 from .server.app import create_app
 from .store import JobStore
@@ -322,7 +322,8 @@ def main() -> None:
     store = JobStore(args.data_dir)
     if args.command == "analyze":
         from .scan.analysis import RESULT, analyze_scan, summary_lines
-        if reason := ocr.unavailable():
+        reason = ocr.unavailable()
+        if reason and not phone.unpacked(store.root / args.scan_id):  # read on the phone: no OCR needed here
             analyze.error(reason)
         job = store.get(args.scan_id)
         if job is None or job["status"] != "ready":
@@ -337,7 +338,7 @@ def main() -> None:
         print(f"후보 결과: {store.root / args.scan_id / RESULT}")
         print("자동 판독 후보입니다. 원본 프레임과 비교한 뒤 사용하세요.")
         return
-    from .scan.analysis import make_analyzer
+    from .scan.analysis import analyze_scan, make_analyzer
     from .box.autosave import after_analysis
     analyzer, message = make_analyzer(store, ffmpeg)
     print(f"Watching {store.root}", flush=True)
@@ -345,7 +346,8 @@ def main() -> None:
     try:
         with heartbeat.beating(store.root, None if analyzer else message):
             while True:
-                processed = run_next(store, ffmpeg, analyzer, after=after_analysis)  # the automatic save, when on
+                processed = run_next(store, ffmpeg, analyzer, after=after_analysis,  # the automatic save, when on
+                                     phone_analyzer=lambda scan_id: analyze_scan(store, scan_id, ffmpeg))
                 if args.once:
                     break
                 if not processed:

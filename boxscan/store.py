@@ -56,6 +56,12 @@ class JobStore:
                  None if profile in (None, "default") else profile),
             )
 
+    def add_options(self, scan_id: str, options: dict) -> None:
+        job = self.get(scan_id)
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scans SET options = ? WHERE id = ?",
+                       (json.dumps({**job["options"], **options}), scan_id))
+
     def with_analysis(self, status: str) -> list[str]:
         with closing(sqlite3.connect(self.database)) as db:
             return [row[0] for row in db.execute(

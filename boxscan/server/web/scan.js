@@ -903,8 +903,8 @@ async function monitor(id) {
     } else {
       if (scan.status === "queued") await refreshSetup();  // also shows how to start the worker when it is off
       status.textContent = scan.status !== "queued" ? "프레임을 추출하고 있습니다."
-        : workerMissing() ? "영상은 저장했습니다. 분석 프로그램(워커)이 꺼져 있어 기다리는 중입니다. 위쪽 안내대로 켜면 이어서 읽습니다."
-        : "영상 저장 완료. 분석이 시작되기를 기다리는 중입니다.";
+        : workerMissing() ? "파일은 저장했습니다. 분석 프로그램(워커)이 꺼져 있어 기다리는 중입니다. 위쪽 안내대로 켜면 이어서 읽습니다."
+        : "파일 저장 완료. 분석이 시작되기를 기다리는 중입니다.";
     }
     // While capturing, ask often so a check appears soon after the screen is read (was 700 ms).
     await new Promise(resolve => setTimeout(resolve, scan.live?.running ? 250 : 1500));
@@ -935,7 +935,7 @@ form.addEventListener("submit", event => {
     cards.replaceChildren();
     framesSection.hidden = true;
     analysisSection.hidden = true;
-    status.textContent = "영상을 앱이 켜진 컴퓨터에 저장하고 있습니다.";
+    status.textContent = "파일을 앱이 켜진 컴퓨터에 저장하고 있습니다.";
     const params = new URLSearchParams({ filename: file.name });
     if (document.querySelector("#upload-shiny")?.checked) params.set("all_shiny", "true");
     const scan = await jsonResponse(await fetch(`api/scans?${params}`, {
