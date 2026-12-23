@@ -1,0 +1,203 @@
+import Foundation
+
+/// One line of text on a saved screen. The box is in pixels from the top left: x, y, width, height (the same as
+/// boxscan/platforms/mac/vision_ocr.swift writes).
+struct TextLine: Codable, Equatable {
+    var text: String
+    var confidence: Double
+    var box: [Int]
+
+    var left: Double { Double(box[0]) }
+    var top: Double { Double(box[1]) }
+    var width: Double { Double(box[2]) }
+    var height: Double { Double(box[3]) }
+    var right: Double { left + width }
+    var centreX: Double { left + width / 2 }
+    var centreY: Double { top + height / 2 }
+}
+
+/// What one saved screen shows, as far as the phone needs it to say which screens of a Pokémon have been read.
+/// The computer reads the values again from the same lines when the scan is brought over.
+struct ScreenReading: Equatable {
+    struct Move: Equatable {
+        enum Role: String { case fast, charged, unknown, megaPlus = "mega_plus" }
+        var name: String
+        var role: Role
+    }
+
+    var frame: Int  // 1 is the first second of the scan
+    var cp: Int?
+    var maxHP: Int?
+    var species: String?
+    var nickname: String?
+    var code: String?
+    var moves: [Move] = []
+    var maxState: String?
+    var maxMoves: [String] = []
+
+    var seconds: Double { Double(frame - 1) }
+    var fast: String? { moves.first { $0.role == .fast }?.name }
+}
+
+/// The rules of boxscan/scan/fields.py that the checklist needs. They are kept in step by made-up screens read by
+/// both: harness/phone_cases.py writes cases.json with Python's answers and ScanCoreTests compares.
+enum Fields {
+    private static let cp = Pattern(#"[cC][pP]\s*(\d{3,4})\b"#)
+    private static let hp = Pattern(#"(\d{1,3})\s*/\s*(\d{1,3})\s*[Hh][Pp]"#)
+    private static let species = Pattern(
+        #"이\s+(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)"#)
+    private static let lucky = Pattern(#"반짝반짝\s*포"#)
+    private static let dynamax = Pattern(#"^다이맥스$"#)
+    private static let gigantamax = Pattern(#"^거다이맥"#)
+    private static let code = Pattern(#"(?<![A-Za-z0-9])[Pp][Kk]\s?(\d{1,4})(?!\d)"#)
+    private static let nicknameCode = Pattern(#"(?<![0-9])(\d{2,3})$"#)
+    private static let nicknameEdge = Pattern(#"^[^가-힣A-Za-z0-9]*R?(?=[가-힣])"#)
+    private static let letter = Pattern(#"[가-힣A-Za-z]"#)
+
+    private static let maxHeader = Pattern(#"^[^가-힣]{0,2}[맥닉]스기[술숙][^가-힣]{0,2}$"#)
+    private static let maxMove = Pattern(#"^(?:(?:거다이|다이)[가-힣]{1,8}|거수[참탄])$"#)
+    private static let maxLevel = Pattern(#"레벨\s*(\d)"#)
+    private static let maxTop = Pattern(#"^MAX"#, ignoringCase: true)
+    private static let maxFixed = [2: "다이월", 3: "다이리커버리"]
+    private static let maxSpacing = 0.265
+
+    private static let power = Pattern(#"^(\d{1,3})(?:\s*\+\s*(\d{1,3}))?$"#)
+    private static let nameEdges = Pattern(#"^[^가-힣]+|[^가-힣]+$"#)
+    private static let moveName = Pattern(#"^(?:10)?[가-힣]{2,12}$"#)
+    private static let plusName = Pattern(#"[가-힣]\s*\+"#)
+    private static let spaces = Pattern(#"\s+"#)
+    private static let cost = Pattern(#"\d{1,3}(?:,\d{3})+"#)
+    private static let middleCost = Pattern(#"^[^가-힣]{0,3}\d{1,3}$"#)
+    private static let moveHeader = Pattern(#"체육관|채육관|제육|레이드|레미드"#)
+    private static let statusBar = 0.1
+    private static let buttons: Set<String> = [
+        "해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화",
+        "사용한다", "사용하다"]
+
+    static func read(_ lines: [TextLine], frame: Int, width: Int) -> ScreenReading {
+        var found = ScreenReading(frame: frame)
+        found.moves = moves(lines, width: Double(width))
+        found.maxMoves = maxMoves(lines, width: Double(width))
+        found.nickname = nickname(lines)
+        found.code = code(lines, nickname: found.nickname)
+        for text in lines.map(\.text.stripped) {
+            if found.cp == nil { found.cp = cp.search(text)?[1].flatMap { Int($0) } }
+            if found.maxHP == nil, let match = hp.search(text), let now = Int(match[1]!), let most = Int(match[2]!),
+               0 < now, now <= most {
+                found.maxHP = most
+            }
+            if found.species == nil { found.species = species.search(text)?[1] }
+            if gigantamax.matches(text) {
+                found.maxState = "gigantamax"
+            } else if dynamax.matches(text), found.maxState != "gigantamax" {
+                found.maxState = "dynamax"
+            }
+        }
+        return found
+    }
+
+    /// Move rows with a power at the right, top to bottom (fields.parse_moves). Names read without a power are left
+    /// to the computer, which knows what each species can learn.
+    static func moves(_ lines: [TextLine], width: Double) -> [ScreenReading.Move] {
+        struct Row { var name: String, plus: Bool, y: Double, height: Double }
+        var rows: [Row] = []
+        for (index, line) in lines.enumerated() {
+            var name = nameEdges.removed(from: line.text.stripped)
+            if !moveName.matches(name) {
+                let compact = spaces.removed(from: name)  // "오버히 트" for 오버히트
+                if moveName.matches(compact) { name = compact }
+            }
+            if name.hasPrefix("만"),
+               Pattern(#"(?<!\d)1[0O]\s*"# + NSRegularExpression.escapedPattern(for: name)).matches(line.text) {
+                name = "10" + name  // "• 10만볼트": the digits are part of the name, not an icon
+            }
+            if line.left > 0.3 * width || !moveName.matches(name) || buttons.contains(name)
+                || line.centreY < statusBar * width { continue }
+            let sameRow = lines.enumerated().filter {
+                $0.offset != index && abs($0.element.centreY - line.centreY) <= max(8, line.height * 0.6)
+            }.map(\.element)
+            if sameRow.contains(where: { cost.matches($0.text) }) { continue }
+            if sameRow.contains(where: {
+                0.3 * width < $0.left && $0.right < 0.7 * width && middleCost.matches($0.text.stripped)
+            }) { continue }
+            let powers = sameRow.filter { $0.left > 0.7 * width }.compactMap { power.search($0.text.stripped) }
+            guard powers.count == 1 else { continue }
+            var mega = false
+            if powers[0][2] != nil {
+                mega = lines.contains {
+                    0 < $0.centreY - line.centreY && $0.centreY - line.centreY <= max(30, line.height * 2.2)
+                        && $0.text.contains("메가")
+                }
+            }
+            rows.append(Row(name: name, plus: plusName.matches(line.text) || mega, y: line.centreY,
+                            height: line.height))
+        }
+        rows = rows.enumerated().sorted { ($0.element.y, $0.offset) < ($1.element.y, $1.offset) }.map(\.element)
+        guard let last = rows.last else { return [] }
+        // The tab header is the lowest line with its words that still has move rows below it.
+        let header = lines.filter { moveHeader.matches($0.text) }.map(\.centreY).filter { $0 < last.y }.max()
+        let shown = rows.filter { header == nil || $0.y > header! }
+        return shown.map { row in
+            let role: ScreenReading.Move.Role
+            if row.plus {
+                role = .megaPlus
+            } else if let header {
+                role = row.y == shown[0].y && row.y - header <= 3 * row.height ? .fast : .charged
+            } else {
+                role = .unknown
+            }
+            return .init(name: row.name, role: role)
+        }
+    }
+
+    /// The names of the 맥스기술 whose column was read (fields.parse_max_moves).
+    static func maxMoves(_ lines: [TextLine], width: Double) -> [String] {
+        guard let header = lines.first(where: { maxHeader.matches($0.text.stripped) }) else { return [] }
+        let spacing = width * maxSpacing
+        var names: [Int: String] = [:]
+        var seen: Set<Int> = []
+        for line in lines {
+            guard line.top > header.top, line.top - header.top <= spacing * 1.6 else { continue }
+            let offset = (line.centreX - header.centreX) / spacing
+            let column = Int(offset.rounded(.toNearestOrEven)) + 2
+            guard (1...3).contains(column), abs(offset - Double(column - 2)) < 0.45 else { continue }
+            let text = line.text.stripped, name = nameEdges.removed(from: text)
+            if maxLevel.matches(text) || text.uppercased().contains("LOCK") || maxTop.matches(text) {
+                seen.insert(column)
+            } else if maxMove.matches(name) && !gigantamax.matches(text) && name != "다이맥스"
+                        || maxFixed[column] != nil && name.hasPrefix("다이") && name.unicodeScalars.count >= 3 {
+                seen.insert(column)
+                names[column] = maxFixed[column] ?? name
+            }
+        }
+        return seen.sorted().compactMap { names[$0] ?? maxFixed[$0] }
+    }
+
+    /// The name line: centred right above the HP line, skipping "반짝반짝 포켓몬" (fields.parse_nickname).
+    static func nickname(_ lines: [TextLine]) -> String? {
+        guard let index = lines.firstIndex(where: { hp.matches($0.text) }) else { return nil }
+        let below = lines[index]
+        var best: TextLine?
+        for (other, line) in lines.enumerated() where other != index {
+            let gap = below.top - (line.top + line.height)
+            guard -2 <= gap, gap <= 8 * max(below.height, 1),
+                  abs(line.centreX - below.centreX) <= max(40, line.width / 2),
+                  !lucky.matches(line.text), letter.matches(line.text) else { continue }
+            if best == nil || line.top > best!.top { best = line }
+        }
+        let name = best?.text.stripped ?? ""
+        return name.isEmpty ? nil : name
+    }
+
+    /// The management number: "PK2" anywhere, or the number at the end of the nickname (fields.parse_code).
+    static func code(_ lines: [TextLine], nickname: String?) -> String? {
+        var found = Set(lines.flatMap { code.all($0.text.stripped) }.compactMap { $0[1].flatMap { Int($0) } })
+        found.remove(0)
+        if found.isEmpty, let nickname,
+           let match = nicknameCode.search(nicknameEdge.removed(from: nickname.stripped)),
+           let number = Int(match[1]!), number > 0 {
+            found = [number]
+        }
+        return found.count == 1 ? String(format: "%02d", found.first!) : nil
+    }
+}

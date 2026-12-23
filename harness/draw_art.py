@@ -2,6 +2,8 @@
 
     python harness/draw_art.py [folder]
 
+It also draws the iPhone app's icon and copies the scan page's landscape for it (ios/BoxScan/Assets.xcassets).
+
 One landscape per section, in a day and a night palette, plus the raid eggs beside the tier names and the grass
 of an empty list. Everything is drawn here from shapes; no game image is used. The landscapes repeat sideways
 without a seam, and their top row is the plain sky colour that the page's heading goes on with (--sky).
@@ -37,7 +39,7 @@ NIGHT = {
 }
 
 
-def png(path: Path, rows: list[list[str | None]], palette: dict[str, str]) -> None:
+def png(path: Path, rows: list[list[str | None]], palette: dict[str, str], clear: bool = True) -> None:
     names = sorted({c for row in rows for c in row if c})
     index = {None: 0, **{name: n + 1 for n, name in enumerate(names)}}
     colours = b"\0\0\0" + b"".join(bytes.fromhex(palette[n]) for n in names)
@@ -46,7 +48,8 @@ def png(path: Path, rows: list[list[str | None]], palette: dict[str, str]) -> No
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     head = struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 3, 0, 0, 0)
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"PLTE", colours) + chunk(b"tRNS", b"\0")
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"PLTE", colours)
+                     + (chunk(b"tRNS", b"\0") if clear else b"")
                      + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
@@ -374,13 +377,42 @@ TUFT = """
 GROUND = (5, 8, 10, 11, 11, 10, 8, 5)  # half the width of each row
 
 
+def icon() -> list[list[str]]:
+    """The iPhone app's icon, 1024 wide: the egg in the grass between the corners of a viewfinder."""
+    size, scale = 64, 16
+    rows = [["sky"] * size for _ in range(size)]
+    for x in range(size):
+        top = 48 - round(1.5 * math.sin(math.pi * x / size))
+        for y in range(top, size):
+            rows[y][x] = "front2" if y < top + 2 else "front"
+    for j, line in enumerate(EGG.strip("\n").split("\n")):
+        for i, c in enumerate(line):
+            for x, y in ((0, 0), (1, 0), (0, 1), (1, 1)) if c != "." else ():
+                rows[16 + 2 * j + y][17 + 2 * i + x] = c
+    for x in range(14, 50, 5):  # grass before the egg
+        for i, tall in enumerate((2, 4, 3, 1)):
+            for j in range(tall):
+                rows[50 - j][x + i] = "tree2"
+    for along in range(12):
+        for thick in range(3):
+            for x, y in ((9 + along, 9 + thick), (9 + thick, 9 + along)):
+                for a, b in ((x, y), (size - 1 - x, y), (x, size - 1 - y), (size - 1 - x, size - 1 - y)):
+                    rows[b][a] = "dark"
+    return [[dot for dot in row for _ in range(scale)] for row in rows for _ in range(scale)]
+
+
 def main() -> None:
-    web = Path(__file__).resolve().parent.parent / "boxscan" / "server" / "web"
-    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else web / "art"
-    folder.mkdir(parents=True, exist_ok=True)
+    root = Path(__file__).resolve().parent.parent
+    folder = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "boxscan" / "server" / "web" / "art"
+    phone = folder / "phone" if len(sys.argv) > 1 else root / "ios" / "BoxScan" / "Assets.xcassets"
+    for needed in (folder, phone / "AppIcon.appiconset", phone / "Landscape.imageset"):
+        needed.mkdir(parents=True, exist_ok=True)
     for draw in (scan, box, battle, events, growth):
         for night, palette in ((False, DAY), (True, NIGHT)):
             png(folder / f"{draw.__name__}{'-night' if night else ''}.png", draw(night).rows, palette)
+    for name in ("scan.png", "scan-night.png"):
+        (phone / "Landscape.imageset" / name).write_bytes((folder / name).read_bytes())
+    png(phone / "AppIcon.appiconset" / "icon.png", icon(), {**DAY, **dict(zip("oahbxy", EGGS["top"]))}, clear=False)
     for name, colours in EGGS.items():
         key = dict(zip("oahbxy", colours))
         rows = [[c if c in key else None for c in line] for line in EGG.strip("\n").split("\n")]

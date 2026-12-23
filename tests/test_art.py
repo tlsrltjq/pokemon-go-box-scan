@@ -1,4 +1,5 @@
-"""The pixel pictures of the web UI: every page has its landscape and the files are what harness/draw_art.py draws."""
+"""The pixel pictures of the web UI and the iPhone app: every page has its landscape and the files are what
+harness/draw_art.py draws."""
 import re
 import struct
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "boxscan" / "server" / "web"
+PHONE = ROOT / "ios" / "BoxScan" / "Assets.xcassets"
 
 
 def pixels(path: Path) -> bytes:
@@ -43,7 +45,10 @@ class ArtTests(unittest.TestCase):
     def test_the_files_are_what_the_script_draws(self):
         with tempfile.TemporaryDirectory() as folder:
             subprocess.run([sys.executable, str(ROOT / "harness" / "draw_art.py"), folder], check=True)
-            drawn = {path.name: path for path in Path(folder).iterdir()}
+            phone = Path(folder) / "phone"
+            for path in phone.rglob("*.png"):
+                self.assertEqual(pixels(path), pixels(PHONE / path.relative_to(phone)), path.name)
+            drawn = {path.name: path for path in Path(folder).iterdir() if path != phone}
             self.assertEqual(set(drawn), {path.name for path in (WEB / "art").iterdir()})
             for name, path in drawn.items():
                 if name.endswith(".png"):

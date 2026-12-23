@@ -7,9 +7,15 @@ uv.lock text eol=lf
 *.js text eol=lf
 *.css text eol=lf
 *.html text eol=lf
+*.svg text eol=lf
 *.ps1 text eol=lf
 *.swift text eol=lf
 *.toml text eol=lf
 *.json text eol=lf
+# The iPhone app's project.
+*.plist text eol=lf
+*.pbxproj text eol=lf
+*.xcscheme text eol=lf
+ios/.gitignore text eol=lf
 # Preserve the original Markdown hard breaks and whitespace in the archived spec.
 docs/archive/spec-v1.1.md whitespace=-blank-at-eol
