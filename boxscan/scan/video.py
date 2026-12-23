@@ -33,10 +33,10 @@ def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, fra
     The scan becomes ready as soon as the frames exist, so the browser can show them while
     the slower OCR and IV analysis continues. An analysis failure never hides the frames.
 
-    A scan file from the iPhone app is unpacked instead. Its text was read on the phone, so
+    A scan file from a phone app is unpacked instead. Its text was read on the phone, so
     `phone_analyzer` runs even where `analyzer` is None because this computer has no OCR. `after`
-    is left out for it: nothing is saved on its own from the app until its readings have been
-    compared with a computer's on real screens (docs/iphone-app.md 7).
+    is left out for it: nothing is saved on its own from an app until its readings have been
+    compared with a computer's on real screens (docs/phone-apps.md 4).
     """
     scan_id = store.claim()
     if scan_id is None:

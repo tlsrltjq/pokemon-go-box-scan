@@ -38,7 +38,7 @@ def router(ctx: Context) -> APIRouter:
             or "/" in filename or chr(92) in filename
             or Path(filename).suffix.lower() not in {".mp4", ".mov", phone.SUFFIX}
         ):
-            raise HTTPException(422, "화면 녹화(MOV, MP4)나 아이폰 앱의 스캔 파일(.boxscan)을 선택하세요.")
+            raise HTTPException(422, "화면 녹화(MOV, MP4)나 휴대폰 앱의 스캔 파일(.boxscan)을 선택하세요.")
         if request.headers.get("content-type") != "application/octet-stream":
             raise HTTPException(415, "파일 바이너리 요청만 지원합니다.")
         scan_id = str(uuid4())
