@@ -37,17 +37,33 @@ def show(items: list[dict], name: str) -> bool:
         print(f'   first import: {item["modules"]} modules in {item["seconds"]} s, {item["failed"]} failed')
     for item in by("import"):
         print(f'      {item["module"]}: {item.get("error", "")[:110]}')
-    for item in by("tests"):
-        print(f'   tests: {item.get("ran", 0)} ran, {item.get("passed", 0)} passed, {item.get("failed", 0)} failed, '
-              f'{item.get("skipped", 0)} skipped, {item["seconds"]} s; files {item["files"]}, '
-              f'not importable {len(item["blocked"])}')
-    for item in by("module"):
-        if item.get("blocked"):
-            print(f'      not importable {item["module"]}: {item["blocked"][:110]}')
-    for item in by("failed"):
-        print(f'      {item["what"]} {item["test"]} at {item["where"]}: {item["last"][:120]}')
-    for item in by("broken"):
-        print(f'      run broke in {item["module"]}: {item["error"]}')
+    for item in by("stand-ins"):
+        print(f'   turn 2: {item["files"]} files once more with empty stand-ins for {item["packages"]}')
+    for turn in sorted({item.get("turn", 1) for item in by("tests")}):
+        for item in by("tests"):
+            if item.get("turn", 1) == turn:
+                print(f'   tests, turn {turn}: {item.get("ran", 0)} ran, {item.get("passed", 0)} passed, '
+                      f'{item.get("failed", 0)} failed, {item.get("skipped", 0)} skipped, {item["seconds"]} s; '
+                      f'files {item["files"]}, not importable {len(item["blocked"])}'
+                      + (f'; {item["leaned"]} of the passed called a stand-in' if item.get("leaned") else ""))
+        for item in by("module"):
+            if item.get("blocked") and item.get("turn", 1) == turn:
+                print(f'      not importable {item["module"]}: {item["blocked"][:110]}')
+        for item in by("failed"):
+            if item.get("turn", 1) == turn:
+                print(f'      {item["what"]} {item["test"]} at {item["where"]}: {item["last"][:120]}')
+        for item in by("leaned"):
+            if item.get("turn", 1) == turn:
+                print(f'      passed while a stand-in was called: {item["test"]}')
+        for item in by("broken"):
+            if item.get("turn", 1) == turn:
+                print(f'      run broke in {item["module"]}: {item["error"]}')
+        reasons = {}
+        for item in by("skipped"):
+            if item.get("turn", 1) == turn:
+                reasons[item["reason"]] = reasons.get(item["reason"], 0) + item["count"]
+        for reason, count in sorted(reasons.items(), key=lambda pair: -pair[1]):
+            print(f'      skipped {count}: {reason}')
     started = {item["module"] for item in by("start")} - {item["module"] for item in by("module")}
     if started:
         print("   started and never finished:", sorted(started))
