@@ -10,6 +10,7 @@ Three numbers for every file:
 A real phone needs the arm64-v8a files; the x86_64 ones are for the emulator.
 """
 import io
+import struct
 import sys
 import zipfile
 import zlib
@@ -19,6 +20,7 @@ from pathlib import Path
 ABIS = ("arm64-v8a", "x86_64")
 PHONE = "arm64-v8a"
 PYTHON = "assets/chaquopy/"
+PAGE = 16384  # newer phones keep memory in pages of 16 KB; a compiled file made for 4 KB pages does not load there
 
 
 def files(path: str) -> list[tuple]:
@@ -115,6 +117,85 @@ def copies(path: str) -> None:
           f" {later:,} bytes ({later / 1e6:.1f} MB) of compiled modules, each when it is first imported")
 
 
+def alignment(data: bytes) -> int | None:
+    """The smallest alignment of the parts of a compiled file (ELF, 64 bit) that are loaded into memory."""
+    if data[:4] != b"\x7fELF" or data[4] != 2:
+        return None
+    (start,), (size, count) = struct.unpack_from("<Q", data, 32), struct.unpack_from("<HH", data, 54)
+    found = [struct.unpack_from("<Q", data, start + index * size + 48)[0] for index in range(count)
+             if struct.unpack_from("<I", data, start + index * size)[0] == 1]
+    return min(found) if found else None
+
+
+def strippable(data: bytes) -> tuple[int, int]:
+    """Bytes of symbol tables and debugging information in a compiled file (ELF, 64 bit), and the same bytes packed:
+    what the build leaves out when it can strip the libraries, and packs as it is when it cannot (no matching NDK
+    on the build machine)."""
+    if data[:4] != b"\x7fELF" or data[4] != 2:
+        return 0, 0
+    (start,), (size, count, names) = struct.unpack_from("<Q", data, 40), struct.unpack_from("<HHH", data, 58)
+    if not start or names >= count:
+        return 0, 0
+
+    def section(index: int) -> tuple:
+        name, kind, _flags, _address, offset, length = struct.unpack_from("<IIQQQQ", data, start + index * size)
+        return name, kind, offset, length
+
+    table = section(names)[2]
+    total = packed = 0
+    for index in range(count):
+        name, kind, offset, length = section(index)
+        end = data.find(b"\0", table + name)
+        text = data[table + name:end].decode("ascii", "replace") if end >= 0 else ""
+        if kind == 2 or text == ".strtab" or text.startswith((".debug", ".zdebug")):
+            total += length
+            packed += len(zlib.compress(data[offset:offset + length], 9))
+    return total, packed
+
+
+def pages(path: str) -> None:
+    """Whether the compiled files are made for memory pages of 16 KB, whether the libraries, which a phone loads
+    straight out of the app's file, start at a multiple of 16 KB there, and what stripping could still take out."""
+    print(f"-- compiled files and memory pages of 16 KB ({PHONE}; x86_64 in brackets)")
+    with zipfile.ZipFile(path) as apk, open(path, "rb") as raw:
+        for abi in ABIS:
+            small, count, loose, extra = [], 0, [], []
+            for item in apk.infolist():
+                inner = []
+                if abi in item.filename and item.filename.endswith(".so"):
+                    inner = [(item.filename, apk.read(item))]
+                    if item.filename.startswith("lib/") and item.compress_type == zipfile.ZIP_STORED:
+                        raw.seek(item.header_offset + 26)
+                        name, more = struct.unpack("<HH", raw.read(4))
+                        if (item.header_offset + 30 + name + more) % PAGE:
+                            loose.append(f"{item.filename} (does not start at a multiple of 16 KB)")
+                elif abi in item.filename and item.filename.endswith(".imy"):
+                    with zipfile.ZipFile(io.BytesIO(apk.read(item))) as packed:
+                        inner = [(f"{item.filename}:{name}", packed.read(name)) for name in packed.namelist()
+                                 if name.endswith(".so")]
+                for name, data in inner:
+                    aligned = alignment(data)
+                    if aligned is not None:
+                        count += 1
+                        if aligned < PAGE:
+                            small.append(f"{name} ({aligned})")
+                        if strippable(data)[0]:
+                            extra.append((*strippable(data), name))
+            text = (f"{count} compiled files, {len(small)} made for smaller pages; {len(loose)} libraries do not start"
+                    " at a multiple of 16 KB in the app's file")
+            print(f"   {text}" if abi == PHONE else f"   [{abi}: {text}]")
+            for name in (small + loose)[:12]:
+                print(f"      {name}")
+            # The build strips lib/ when it can; the files under assets/ go into the app as Chaquopy made them.
+            for where, among in (("lib/", [e for e in extra if e[2].startswith("lib/")]),
+                                 ("assets/", [e for e in extra if not e[2].startswith("lib/")])):
+                whole, packed = sum(e[0] for e in among), sum(e[1] for e in among)
+                print(f"      symbol tables and debugging information under {where}: {whole:,} bytes, about"
+                      f" {packed:,} packed, in {len(among)} files")
+                for size, small_size, name in sorted(among, reverse=True)[:5]:
+                    print(f"         {name}: {size:,} bytes, about {small_size:,} packed")
+
+
 def main() -> None:
     groups = show(sys.argv[1])
     zero = [0, 0, 0, 0]
@@ -131,6 +212,10 @@ def main() -> None:
         inside, unpacked, packed = (sum(groups.get(name, zero)[i] for name in every) for i in (1, 2, 3))
         print(f"   counting Chaquopy's files of every processor in this app too: {packed:,} packed, {inside:,} in the"
               f" app's file, {unpacked:,} unpacked")
+        try:
+            pages(sys.argv[1])
+        except Exception as error:  # an extra look: the table above stays the result
+            print(f"   the look at 16 KB pages failed: {error!r}")
     if len(sys.argv) > 2:
         plain = show(sys.argv[2])
         rest, base = groups.get("everything else", zero), plain.get("everything else", zero)
