@@ -2,7 +2,7 @@
 
 - 문서 ID: `pokemon-go-box-scan-box-transfer`
 - 작성일: 2026-11-30 (Asia/Seoul)
-- 상태: **설계안, 구현 전.** 2026-12-23에 만든 아이폰 앱 시험판([iphone-app.md](iphone-app.md))은 판독까지만 하고 박스를 저장하지 않으므로 이 설계의 박스 파일은 아직 만들지 않는다. [기획서 v1.2](spec-v1.2.md) 1장은 2026-11-30부터 휴대폰 앱을 후속 범위(설계 단계)로 두고, 앱스토어 등 공개 출시는 사용자가 따로 정하기 전까지 범위 밖으로 둔다. Mac 쪽 가져오기(7장 1단계)는 지금 저장소에서 합성 데이터로 만들 수 있다.
+- 상태: **설계안, 구현 전.** 2026-12-23에 만든 아이폰·안드로이드 앱 시험판([iphone-app.md](iphone-app.md), [android-app.md](android-app.md))은 판독까지만 하고 박스를 저장하지 않으므로 이 설계의 박스 파일은 아직 만들지 않는다. [기획서 v1.2](spec-v1.2.md) 1장은 2026-11-30부터 휴대폰 앱을 후속 범위(설계 단계)로 두고, 앱스토어 등 공개 출시는 사용자가 따로 정하기 전까지 범위 밖으로 둔다. Mac 쪽 가져오기(7장 1단계)는 지금 저장소에서 합성 데이터로 만들 수 있다.
 - 관련: [mobile-architecture.md](mobile-architecture.md)(공통 코어·플랫폼 모듈), [iphone-offline-scan.md](iphone-offline-scan.md)(`.boxscan` 형식), [profiles.md](profiles.md)(한 Mac에서 여러 계정)
 
 ## 1. 질문과 결론
