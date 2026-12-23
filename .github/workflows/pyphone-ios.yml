@@ -1,0 +1,132 @@
+name: pyphone iOS
+
+# An experiment on a temporary branch: can this repository's Python run inside an iPhone app, and what does that
+# cost? A Briefcase app around the code (spike/pyphone/ios) runs the probe (spike/pyphone/probe.py) in the iOS
+# simulator, next to the same probe with the Mac's own Python in the same job. Only made-up data; nothing is signed
+# with an identity and nothing is published. The steps are in spike/pyphone/ios/ci.sh.
+on:
+  push:
+    branches: [tmp/pyphone-ios]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pyphone-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+  NO_COLOR: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # One job on purpose: a time from the simulator can only be compared with a time from the same Mac.
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: This Mac, its Xcode and its simulators
+        run: bash spike/pyphone/ios/ci.sh mac
+      - name: Pack the repository (code and tests, no data)
+        run: bash spike/pyphone/ios/ci.sh pack
+
+      - name: The Mac's own Python 3.15, before
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: bash spike/pyphone/ios/ci.sh native 3.15 before
+      - name: The Mac's own Python 3.12, before
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: bash spike/pyphone/ios/ci.sh native 3.12 before
+
+      - name: Start a simulator
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        run: bash spike/pyphone/ios/ci.sh simulator
+
+      - name: Python 3.15, the app's project
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: bash spike/pyphone/ios/ci.sh create 3.15
+      - name: Python 3.15, the app in the simulator
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        run: bash spike/pyphone/ios/ci.sh app 3.15
+      - name: Python 3.15, short starts of the app
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: bash spike/pyphone/ios/ci.sh relaunch 3.15
+
+      - name: Python 3.12, the app's project
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: bash spike/pyphone/ios/ci.sh create 3.12
+      - name: Python 3.12, the app in the simulator
+        if: ${{ !cancelled() }}
+        timeout-minutes: 45
+        run: bash spike/pyphone/ios/ci.sh app 3.12
+      - name: Python 3.12, short starts of the app
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: bash spike/pyphone/ios/ci.sh relaunch 3.12
+
+      - name: The Mac's own Python 3.15, after (benchmarks only)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash spike/pyphone/ios/ci.sh native 3.15 after
+      - name: The Mac's own Python 3.12, after (benchmarks only)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: bash spike/pyphone/ios/ci.sh native 3.12 after
+
+      - name: Python 3.15, built for a real iPhone, and its sizes
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: bash spike/pyphone/ios/ci.sh device 3.15
+      - name: Python 3.12, built for a real iPhone, and its sizes
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: bash spike/pyphone/ios/ci.sh device 3.12
+
+      # FastAPI is expected not to install for iOS: these steps may fail, and their messages are the result.
+      - name: FastAPI in the app, Python 3.15, the range that the project asks for
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 60
+        run: bash spike/pyphone/ios/ci.sh fastapi 3.15 declared "fastapi>=0.115,<1" run
+      - name: FastAPI in the app, Python 3.15, the version that the project locks
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: bash spike/pyphone/ios/ci.sh fastapi 3.15 locked "fastapi==0.162.4"
+      - name: FastAPI in the app, Python 3.12, the range that the project asks for
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 60
+        run: bash spike/pyphone/ios/ci.sh fastapi 3.12 declared "fastapi>=0.115,<1" run
+      - name: FastAPI in the app, Python 3.12, the version that the project locks
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: bash spike/pyphone/ios/ci.sh fastapi 3.12 locked "fastapi==0.162.4"
+
+      - name: Everything in one place
+        if: ${{ !cancelled() }}
+        run: bash spike/pyphone/ios/ci.sh summary
+      - name: Keep the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pyphone-ios-logs
+          path: ${{ runner.temp }}/pyprobe/logs
+          if-no-files-found: warn
+          retention-days: 14
