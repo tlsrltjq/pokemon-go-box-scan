@@ -17,6 +17,7 @@ import platform
 import random
 import re
 import sys
+import sysconfig
 import tempfile
 import threading
 import time
@@ -33,8 +34,13 @@ TYPES = ["NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHO
 
 
 def say(kind: str, **values) -> None:
-    """One line of the result. ASCII only and short, so that no log cuts or garbles it."""
-    print("PYPROBE " + json.dumps({"kind": kind, **values}, ensure_ascii=True, separators=(",", ":")), flush=True)
+    """One line of the result. ASCII only and short (a phone's log cuts long lines), so texts are cut to fit."""
+    for most in (None, 60, 30, 12):
+        cut = {k: v[:most] if most and isinstance(v, str) else v for k, v in values.items()}
+        line = json.dumps({"kind": kind, **cut}, ensure_ascii=True, separators=(",", ":"))
+        if len(line) <= 900:
+            break
+    print("PYPROBE " + line, flush=True)
 
 
 def short(error: BaseException, length: int = 150) -> str:
@@ -55,10 +61,15 @@ class Blocked(importlib.abc.MetaPathFinder):
 
 def info() -> None:
     import sqlite3
+    built = str(sysconfig.get_config_var("CONFIG_ARGS") or "")
     details = {"python": platform.python_version(), "implementation": sys.implementation.name,
                "platform": sys.platform, "machine": platform.machine(), "cpus": os.cpu_count(),
                "sqlite": sqlite3.sqlite_version, "executable": bool(sys.executable),
                "writes_bytecode": not sys.dont_write_bytecode,
+               # how this Python was built: explains a difference in speed between two of the same version
+               "built": {"known": bool(built), "pgo": "--enable-optimizations" in built, "lto": "--with-lto" in built,
+                         "debug": hasattr(sys, "gettotalrefcount"),
+                         "gil": getattr(sys, "_is_gil_enabled", lambda: True)()},
                "left_out": sorted(os.environ.get("PYPROBE_BLOCK", "").replace(",", " ").split())}
     for name in ("ios_ver", "android_ver"):
         reader = getattr(platform, name, None)
@@ -79,14 +90,40 @@ def modules() -> None:
             say("has", module=name, ok=False, error=short(error))
 
 
+def memory(when: str) -> None:
+    """The most memory this process has held so far, and what it holds now where the system tells."""
+    values = {}
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        values["peak_mb"] = round(peak / (1024 * 1024 if sys.platform in ("darwin", "ios") else 1024), 1)
+    except Exception as error:  # no such module on Windows
+        values["peak_error"] = short(error, 60)
+    try:
+        pages = int(Path("/proc/self/statm").read_text().split()[1])
+        values["now_mb"] = round(pages * os.sysconf("SC_PAGE_SIZE") / 1024 / 1024, 1)
+    except Exception:  # only Linux and Android have this file
+        pass
+    say("memory", when=when, **values)
+
+
 def first_import() -> None:
-    """Imports every module of the program once: with no saved bytecode this is what a first start costs."""
-    names = []
+    """Imports every module of the program once: with no saved bytecode this is what a first start costs.
+    The time to compile the sources is measured apart: an app that carries compiled files does not pay it."""
+    names, sources = [], []
     for path in sorted((ROOT / "boxscan").rglob("*.py")):
         parts = path.with_suffix("").relative_to(ROOT).parts
-        if "__pycache__" in parts or parts[-1] == "__main__":
+        if "__pycache__" in parts:
             continue
-        names.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+        sources.append(path)
+        if parts[-1] != "__main__":
+            names.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+    started, size = time.perf_counter(), 0
+    for path in sources:
+        text = path.read_text(encoding="utf-8")
+        size += len(text.encode("utf-8"))
+        compile(text, str(path), "exec")
+    say("compile", files=len(sources), kilobytes=round(size / 1024), seconds=round(time.perf_counter() - started, 3))
     started, failed = time.perf_counter(), 0
     for name in names:
         try:
@@ -272,12 +309,15 @@ def main() -> None:
     info()
     first_import()
     modules()
-    if "tests" not in skip:
-        run_tests()
+    memory("after the imports")
     if "bench" not in skip:
         bench()
+        memory("after the raid recommendations")
+    if "tests" not in skip:
+        run_tests()
     if "abilities" not in skip:
         abilities()
+    memory("at the end")
     say("done", seconds=round(time.perf_counter() - began, 1))
 
 

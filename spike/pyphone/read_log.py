@@ -29,6 +29,10 @@ def show(items: list[dict], name: str) -> bool:
         print("  ", {k: v for k, v in item.items() if k != "kind"})
     missing = [f'{item["module"]} ({item.get("error", "")[:70]})' for item in by("has") if not item["ok"]]
     print("   modules not there:", missing or "none")
+    for item in by("host"):  # what the app around the Python says about itself
+        print("   app:", {k: v for k, v in item.items() if k != "kind"})
+    for item in by("compile"):
+        print(f'   compiling the sources: {item["files"]} files, {item["kilobytes"]} KB in {item["seconds"]} s')
     for item in by("imports"):
         print(f'   first import: {item["modules"]} modules in {item["seconds"]} s, {item["failed"]} failed')
     for item in by("import"):
@@ -51,6 +55,8 @@ def show(items: list[dict], name: str) -> bool:
         print("   bench:", {k: v for k, v in item.items() if k != "kind"})
     for item in by("can"):
         print(f'   can {item["what"]}: {"yes" if item["ok"] else "no"} {item.get("error") or ""}'.rstrip())
+    for item in by("memory"):
+        print("   memory", {k: v for k, v in item.items() if k != "kind"})
     done = by("done")
     print("   reached the end:", f'yes, {done[0]["seconds"]} s' if done else "NO")
     return bool(done)
