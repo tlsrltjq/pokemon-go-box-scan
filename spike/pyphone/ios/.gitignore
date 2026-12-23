@@ -1,0 +1,7 @@
+# Copied in or made by the workflow.
+/src/pyprobe/boot.py
+/src/pyprobe/repo.zip
+/build/
+/dist/
+/logs/
+/.briefcase/
