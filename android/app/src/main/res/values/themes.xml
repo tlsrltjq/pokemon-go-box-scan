@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What shows for a moment before the first screen is drawn: the app's ground, by day. The screens themselves
+         take their colours from Theme.kt. -->
+    <color name="ground">#F1F5F3</color>
+    <color name="sky">#CDE6EE</color>
+
+    <style name="Theme.BoxScan" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+    </style>
+</resources>

@@ -2,7 +2,8 @@
 
     python harness/draw_art.py [folder]
 
-It also draws the iPhone app's icon and copies the scan page's landscape for it (ios/BoxScan/Assets.xcassets).
+It also draws the phone apps' icons and copies the scan page's landscape for them (ios/BoxScan/Assets.xcassets,
+android/app/src/main/res).
 
 One landscape per section, in a day and a night palette, plus the raid eggs beside the tier names and the grass
 of an empty list. Everything is drawn here from shapes; no game image is used. The landscapes repeat sideways
@@ -377,27 +378,37 @@ TUFT = """
 GROUND = (5, 8, 10, 11, 11, 10, 8, 5)  # half the width of each row
 
 
-def icon() -> list[list[str]]:
-    """The iPhone app's icon, 1024 wide: the egg in the grass between the corners of a viewfinder."""
-    size, scale = 64, 16
+ICON = 64  # dots across the picture of an app's icon
+ANDROID_ICON, ANDROID_SEEN = 108, 66  # across the picture that Android wants, and the circle of it that is always seen
+
+
+def icon(size: int = ICON) -> list[list[str]]:
+    """An app's icon in dots: the egg in the grass between the corners of a viewfinder. The iPhone app's is these 64
+    dots. Android's launcher cuts its own shape (a circle, a rounded square) out of a larger picture, so there the
+    same 64 dots get more sky and ground around them; the egg and the corners stay inside what is always seen."""
+    edge = (size - ICON) // 2  # where the 64 dots begin
     rows = [["sky"] * size for _ in range(size)]
     for x in range(size):
-        top = 48 - round(1.5 * math.sin(math.pi * x / size))
+        top = edge + 48 - round(1.5 * math.sin(math.pi * (x - edge) / ICON))
         for y in range(top, size):
             rows[y][x] = "front2" if y < top + 2 else "front"
     for j, line in enumerate(EGG.strip("\n").split("\n")):
         for i, c in enumerate(line):
             for x, y in ((0, 0), (1, 0), (0, 1), (1, 1)) if c != "." else ():
-                rows[16 + 2 * j + y][17 + 2 * i + x] = c
-    for x in range(14, 50, 5):  # grass before the egg
+                rows[edge + 16 + 2 * j + y][edge + 17 + 2 * i + x] = c
+    for x in range(edge + 14, edge + 50, 5):  # grass before the egg
         for i, tall in enumerate((2, 4, 3, 1)):
             for j in range(tall):
-                rows[50 - j][x + i] = "tree2"
+                rows[edge + 50 - j][x + i] = "tree2"
     for along in range(12):
         for thick in range(3):
-            for x, y in ((9 + along, 9 + thick), (9 + thick, 9 + along)):
+            for x, y in ((edge + 9 + along, edge + 9 + thick), (edge + 9 + thick, edge + 9 + along)):
                 for a, b in ((x, y), (size - 1 - x, y), (x, size - 1 - y), (size - 1 - x, size - 1 - y)):
                     rows[b][a] = "dark"
+    return rows
+
+
+def enlarged(rows: list[list[str]], scale: int) -> list[list[str]]:
     return [[dot for dot in row for _ in range(scale)] for row in rows for _ in range(scale)]
 
 
@@ -405,14 +416,19 @@ def main() -> None:
     root = Path(__file__).resolve().parent.parent
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "boxscan" / "server" / "web" / "art"
     phone = folder / "phone" if len(sys.argv) > 1 else root / "ios" / "BoxScan" / "Assets.xcassets"
-    for needed in (folder, phone / "AppIcon.appiconset", phone / "Landscape.imageset"):
+    android = folder / "android" if len(sys.argv) > 1 else root / "android" / "app" / "src" / "main" / "res"
+    drawable, drawable_night = android / "drawable-nodpi", android / "drawable-night-nodpi"
+    for needed in (folder, phone / "AppIcon.appiconset", phone / "Landscape.imageset", drawable, drawable_night):
         needed.mkdir(parents=True, exist_ok=True)
     for draw in (scan, box, battle, events, growth):
         for night, palette in ((False, DAY), (True, NIGHT)):
             png(folder / f"{draw.__name__}{'-night' if night else ''}.png", draw(night).rows, palette)
-    for name in ("scan.png", "scan-night.png"):
+    for name, place in (("scan.png", drawable), ("scan-night.png", drawable_night)):
         (phone / "Landscape.imageset" / name).write_bytes((folder / name).read_bytes())
-    png(phone / "AppIcon.appiconset" / "icon.png", icon(), {**DAY, **dict(zip("oahbxy", EGGS["top"]))}, clear=False)
+        (place / "landscape.png").write_bytes((folder / name).read_bytes())
+    icon_colours = {**DAY, **dict(zip("oahbxy", EGGS["top"]))}
+    png(phone / "AppIcon.appiconset" / "icon.png", enlarged(icon(), 16), icon_colours, clear=False)  # 1024 wide
+    png(drawable / "icon.png", enlarged(icon(ANDROID_ICON), 4), icon_colours, clear=False)  # 432 wide
     for name, colours in EGGS.items():
         key = dict(zip("oahbxy", colours))
         rows = [[c if c in key else None for c in line] for line in EGG.strip("\n").split("\n")]

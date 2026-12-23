@@ -1,0 +1,97 @@
+name: Android app
+
+on:
+  push:
+    paths:
+      - android/**
+      - phone/**
+      - boxscan/scan/**
+      - harness/phone_cases.py
+      - tests/test_phone.py
+      - .github/workflows/android.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The reading rules and the scan file need no phone. Made-up screens are scanned and saved as a scan file, which the
+  # computer's program then opens.
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BOXSCAN_PHONE_FILE: /tmp/made-up.boxscan
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          gradle-version: 9.9.4
+      - run: gradle :core:test
+        working-directory: android
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv run --locked python -m unittest discover -s tests -p "test_phone.py" -v
+
+  # The app is built and looked through for calls that the oldest supported Android does not have (lint). Then, on
+  # emulators of several Android versions: the reading rules with the phone's own pattern engine, the saved scans as
+  # the phone's file picker is told about them, the text engine on the made-up screens, and whole scans of the
+  # emulator's own screen through the system's window for sharing. The scan files that come out are opened with the
+  # computer's program, and pictures of the app's screens are kept with the run. The game itself is tried on a phone:
+  # docs/android-app.md.
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Android 11 (the oldest supported), 14, 16 and 17. One of them has a small screen.
+        include:
+          - api-level: 30
+            profile: pixel_7
+          - api-level: 34
+            profile: Nexus 5
+          - api-level: 36
+            profile: pixel_7
+          - api-level: "37.0"
+            profile: pixel_7
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          gradle-version: 9.9.4
+      - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+        working-directory: android
+      - name: The built app has no permission to use the internet
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump permissions android/app/build/outputs/apk/debug/app-debug.apk | tee /tmp/permissions.txt
+          if grep -q "android.permission.INTERNET" /tmp/permissions.txt; then
+            echo "::error::the app asks for the internet"
+            exit 1
+          fi
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          profile: ${{ matrix.profile }}
+          script: bash android/emulator-test.sh /tmp/android.boxscan /tmp/captured.boxscan; s=$?; bash android/emulator-pictures.sh /tmp/pictures; exit $s
+      # The app's screens on this emulator, with made-up content: for looking at them after a change to the screens.
+      - uses: actions/upload-artifact@v7.0.2
+        if: success() || failure()
+        with:
+          name: screens-android-${{ matrix.api-level }}
+          path: /tmp/pictures
+          retention-days: 14
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv run --locked python -m unittest discover -s tests -p "test_phone.py" -v
+        env:
+          BOXSCAN_PHONE_FILE: /tmp/android.boxscan
+          BOXSCAN_CAPTURED_FILE: /tmp/captured.boxscan

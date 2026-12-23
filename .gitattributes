@@ -17,5 +17,12 @@ uv.lock text eol=lf
 *.pbxproj text eol=lf
 *.xcscheme text eol=lf
 ios/.gitignore text eol=lf
+# The Android app's project.
+*.kt text eol=lf
+*.kts text eol=lf
+*.xml text eol=lf
+*.properties text eol=lf
+android/.gitignore text eol=lf
+*.sh text eol=lf
 # Preserve the original Markdown hard breaks and whitespace in the archived spec.
 docs/archive/spec-v1.1.md whitespace=-blank-at-eol

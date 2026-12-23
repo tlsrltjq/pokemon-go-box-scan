@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picture fills the whole square (harness/draw_art.py draws it); the launcher cuts its own shape out of it. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/sky" />
+    <foreground android:drawable="@drawable/icon" />
+</adaptive-icon>

@@ -1,5 +1,5 @@
-"""The iPhone app's rules and files: its copy of the reading rules is compared with cases that must hold Python's current
-answers, and a scan file becomes an ordinary scan, also on a computer without an OCR engine."""
+"""The phone apps' rules and files: each app's copy of the reading rules is compared with cases that must hold Python's
+current answers, and a scan file becomes an ordinary scan, also on a computer without an OCR engine."""
 import io
 import json
 import os
@@ -71,11 +71,12 @@ class RuleTests(unittest.TestCase):
             for number, case in enumerate(cases):
                 with self.subTest(kind=kind, number=number):
                     self.assertEqual(json.loads(json.dumps(phone_cases.answer(kind, case))), case["answer"],
-                                     "a rule changed: change ios/ScanCore too and run harness/phone_cases.py")
+                                     "a rule changed: change ios/ScanCore and android/core too and run harness/phone_cases.py")
 
     def test_the_apps_own_window_in_a_corner_is_not_read_as_the_game(self):
-        """The window over the game is in the captured picture too (ios/BoxScan/StatusWindow.swift). This is about its
-        words only: whether it covers the game's is seen on a phone."""
+        """The iPhone app's window over the game is in the captured picture too (ios/BoxScan/StatusWindow.swift); the
+        Android app's is marked secure and leaves a black box there. This is about its words only: whether it covers
+        the game's is seen on a phone."""
         def real(case):  # not the cases that only try a pattern, with every line in the top left corner
             return case["width"] >= 300 and all(h >= 12 and (y > case["width"] / 2 or not HP.search(text))
                                                 for text, _, y, _, h in case["lines"])
@@ -143,6 +144,19 @@ class ScanFileTests(Fixture):
         kept = json.loads((folder / "phone.json").read_text(encoding="utf-8"))
         self.assertEqual(kept["measured"], {"text_runs": 4})
         self.assertNotIn("unknown", kept)
+
+    def test_a_file_of_the_android_app_is_read_the_same(self):
+        """Only the manifest tells the apps apart: the engine that read the text, the system and the phone's model."""
+        manifest = {**MANIFEST, "app": "0.1.0 (1)", "system": "Android 16 (API 36)", "recognizer": "mlkit-ko/16.0.1",
+                    "measured": {"device": "made-up phone", "text_runs": 4}}
+        scan = self.read(scan_file({"manifest.json": json.dumps(manifest)}))
+        self.assertEqual((scan["status"], scan["error"], scan["notice"]), ("ready", None, None))
+        self.assertEqual(scan["analysis"]["status"], "done", scan["analysis"]["error"])
+        self.assertEqual(scan["analysis"]["recognizer"]["ocr"], "mlkit-ko/16.0.1")
+        self.assertEqual([p["species"]["value"] for p in scan["analysis"]["individuals"]], ["마기라스", "토게키스"])
+        kept = json.loads((self.store.root / scan["id"] / "phone.json").read_text(encoding="utf-8"))
+        self.assertEqual((kept["app"], kept["system"]), ("0.1.0 (1)", "Android 16 (API 36)"))
+        self.assertEqual(kept["measured"], {"device": "made-up phone", "text_runs": 4})
 
     def test_all_shiny_from_the_app_or_the_page(self):
         for scan in (self.read(scan_file({"manifest.json": json.dumps({**MANIFEST, "all_shiny": True})})),
@@ -214,9 +228,11 @@ class ScanFileTests(Fixture):
         self.assertIn("FFmpeg", scan["error"])
 
 
-@unittest.skipUnless(os.environ.get("BOXSCAN_PHONE_FILE"), "the file that the app's own tests leave on a Mac")
+@unittest.skipUnless(os.environ.get("BOXSCAN_PHONE_FILE"), "the file that an app's own tests leave")
 class AppFileTests(Fixture):
-    """ScanTests.swift drew two made-up Pokémon, scanned the pictures and wrote the file."""
+    """ScanTests.swift (ios/ScanCore, on a Mac) drew two made-up Pokémon, scanned the pictures and wrote the file. The
+    Kotlin test (android/core, ScanTest) leaves such a file too, and so does the Android app's test on an emulator
+    (android/app, ReadingTest), where the app's own text engine read the pictures."""
 
     def test_the_app_and_the_computer_read_the_same(self):
         scan = self.read(Path(os.environ["BOXSCAN_PHONE_FILE"]).read_bytes())
@@ -226,6 +242,19 @@ class AppFileTests(Fixture):
                  for p in scan["analysis"]["individuals"]]
         self.assertEqual(found, [("마기라스", 3818, 187, "물기", ["스톤에지"], [15, 14, 13]),
                                  ("토게키스", 3104, 158, "애교부리기", ["에어슬래시"], [1, 12, 0])])
+
+
+@unittest.skipUnless(os.environ.get("BOXSCAN_CAPTURED_FILE"), "a scan of an emulator's own screen")
+class CapturedFileTests(Fixture):
+    """The Android app's test on an emulator (android/app, CaptureTest) scanned whatever was on the emulator's screen:
+    pictures from a real capture and what the app's text engine made of them. No Pokémon is on them."""
+
+    def test_a_scan_of_a_real_capture_is_accepted(self):
+        scan = self.read(Path(os.environ["BOXSCAN_CAPTURED_FILE"]).read_bytes())
+        self.assertIsNone(scan["error"])
+        self.assertEqual(scan["analysis"]["status"], "done", scan["analysis"]["error"])
+        self.assertEqual(scan["analysis"]["individuals"], [])
+        self.assertTrue(scan["analysis"]["recognizer"]["ocr"].startswith("mlkit-ko/"))
 
 
 if __name__ == "__main__":

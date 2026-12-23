@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notice's small sign: a viewfinder's corners around an egg, in one colour as the system wants it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,3h6v2H5v4H3zM15,3h6v6h-2V5h-4zM3,15h2v4h4v2H3zM19,15h2v6h-6v-2h4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,7.5C9.8,7.5 8.5,10.4 8.5,12.6C8.5,14.8 10,16.5 12,16.5C14,16.5 15.5,14.8 15.5,12.6C15.5,10.4 14.2,7.5 12,7.5z" />
+</vector>
