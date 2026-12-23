@@ -338,11 +338,14 @@ main.wide { max-width: 96rem; }
 .row-detail .level, .row-detail .moves { margin-top: 0; padding-top: 0; border-top: 0; }
 @media (max-width: 82rem) {
   .cand-head { display: none; }
-  .cand-main, .cand.saved .cand-main { grid-template-columns: 8.2rem minmax(7rem, 1.4fr) 4.6rem 4rem 9.6rem; }
-  .cand-main { grid-template-areas: "thumbs name cp hp iv" "thumbs fast c1 c2 save" "sub sub sub sub sub"; }
-  .cand.saved .cand-main { grid-template-areas: "thumbs name cp hp iv" "thumbs moves moves moves save" "sub sub sub sub sub"; }
+  .cand-main, .cand.saved .cand-main { grid-template-columns: 8.2rem repeat(3, minmax(0, 1fr)) 4.6rem 4rem 9.6rem; }
+  .cand-main { grid-template-areas: "thumbs name name name cp hp iv" "thumbs fast c1 c2 save save save" "sub sub sub sub sub sub sub"; }
+  .cand.saved .cand-main { grid-template-areas: "thumbs name name name cp hp iv" "thumbs moves moves moves save save save" "sub sub sub sub sub sub sub"; }
   .cell-label { display: block; }
   .cand-sub, .cand-diff, .cand .save-message { padding-left: 0; }
+}
+@media (max-width: 60rem) {
+  .cand-main { grid-template-areas: "thumbs name name name cp hp iv" "thumbs fast fast fast c1 c1 c2" "thumbs save save save save save save" "sub sub sub sub sub sub sub"; }
 }
 @media (max-width: 44rem) {
   .cand-main, .cand.saved .cand-main { grid-template-columns: 1fr 1fr 1fr; }
@@ -907,6 +910,7 @@ main.wide:has(.fab-wrap) { padding-bottom: 6rem; }  /* the last rows stay clear 
 .sheet .edit-form .max-move input, .sheet .edit-form .max-move select {
   background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 10px; color: var(--text);
   min-height: 2.85rem; padding: .5rem .75rem; transition: border-color .15s, box-shadow .15s, background-color .15s; }
+.cand .iv-inputs input { padding: .3rem 0; text-align: center; }
 .field input:hover, .field select:hover, .cand input:not([type=checkbox]):hover, .cand select:hover,
 .candy-input:hover, .code-form .code-input:hover { background: var(--field-bg); border-color: var(--field-hover); }
 .field input:focus, .field select:focus, .cand input:focus, .cand select:focus, .candy-input:focus,
