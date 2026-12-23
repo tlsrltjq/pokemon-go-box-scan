@@ -2,7 +2,7 @@
 
 - 문서 ID: `pokemon-go-box-scan-box-transfer`
 - 작성일: 2026-11-30 (Asia/Seoul)
-- 상태: **설계안, 구현 전.** 휴대폰 앱은 아직 없다. [기획서 v1.2](spec-v1.2.md) 1장은 2026-11-30부터 휴대폰 앱을 후속 범위(설계 단계)로 두고, 앱스토어 등 공개 출시는 사용자가 따로 정하기 전까지 범위 밖으로 둔다. Mac 쪽 가져오기(7장 1단계)는 지금 저장소에서 합성 데이터로 만들 수 있다.
+- 상태: **설계안, 구현 전.** 2026-12-23에 만든 아이폰 앱 시험판([iphone-app.md](iphone-app.md))은 판독까지만 하고 박스를 저장하지 않으므로 이 설계의 박스 파일은 아직 만들지 않는다. [기획서 v1.2](spec-v1.2.md) 1장은 2026-11-30부터 휴대폰 앱을 후속 범위(설계 단계)로 두고, 앱스토어 등 공개 출시는 사용자가 따로 정하기 전까지 범위 밖으로 둔다. Mac 쪽 가져오기(7장 1단계)는 지금 저장소에서 합성 데이터로 만들 수 있다.
 - 관련: [mobile-architecture.md](mobile-architecture.md)(공통 코어·플랫폼 모듈), [iphone-offline-scan.md](iphone-offline-scan.md)(`.boxscan` 형식), [profiles.md](profiles.md)(한 Mac에서 여러 계정)
 
 ## 1. 질문과 결론
@@ -152,7 +152,7 @@ box.json
 
 - Mac → 휴대폰 방향, 두 기기에서 고친 값 합치기(양방향 동기화).
 - 서버·로그인·자동 업로드. 필요해지면 iCloud(CloudKit) 개인 DB처럼 직접 서버를 두지 않는 방법을 먼저 검토한다.
-- [iphone-offline-scan.md](iphone-offline-scan.md)의 `.boxscan`(OCR 원문·프레임을 Mac으로 보내 Mac에서 판독)과는 다른 파일이다. "휴대폰 안에서 다 처리"로 정했으므로 `.boxscan` 경로는 휴대폰 앱이 생기기 전의 중간 단계로만 남는다.
+- [iphone-offline-scan.md](iphone-offline-scan.md)의 `.boxscan`(OCR 원문·프레임을 Mac으로 보내 Mac에서 판독)과는 다른 파일이다. "휴대폰 안에서 다 처리"로 정했으므로 `.boxscan` 경로는 휴대폰 앱이 박스까지 저장하기 전의 중간 단계로만 남는다. 아이폰 앱 시험판의 스캔 파일(`boxscan-phone/1`)이 이 중간 단계다.
 
 ## 10. 확인하지 않은 것
 

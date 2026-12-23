@@ -3,6 +3,7 @@
 - 문서 ID: `pokemon-go-box-scan-iphone-live-feedback`
 - 작성·확인일: 2026-11-29 (Asia/Seoul)
 - 상태: **조사 기록.** 4장의 Mac 소리 개선(빠뜨림 경고·화면별 소리)은 2026-11-29 구현했다(음성 안내와 AirPlay 실기기 확인은 남음). iPhone 앱(5장)은 구현 전·결정 전이며 시제품은 만들지 않았다. 아래 "가능"은 문서·포럼에 근거한 판단이며 실기기에서 확인하지 않았다.
+- 2026-12-23: 3.2의 제약은 iOS 26까지의 **방송 확장**에 대한 것이다. iOS 27부터는 앱 자신이 게임 뒤에서 화면을 읽고 소리·작은 창·다이내믹 아일랜드로 알릴 수 있어(문서와 다른 앱의 보고로 확인, 우리 앱의 실기기 확인은 전) 경로 2를 그 방식으로 만들었다([iphone-app.md](iphone-app.md)).
 - 관련: [README](../README.md) "실시간 캡처", [iphone-offline-scan.md](iphone-offline-scan.md) 8장(ReplayKit을 채택하지 않은 이유), [mobile-architecture.md](mobile-architecture.md) 3.2장
 
 ## 1. 질문과 결론

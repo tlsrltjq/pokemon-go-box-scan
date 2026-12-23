@@ -503,7 +503,13 @@ Mac이 꺼져 있어도 iPhone 기본 **화면 기록**으로 스캔해 두고, 
 3. 나중에 올립니다. (a) 같은 Wi-Fi에서 아래 [iPhone Safari로 연결](#iphone-safari로-연결)로 접속해 사진 보관함이나 `파일`에서 고르거나, (b) AirDrop으로 Mac에 보낸 뒤 Mac 브라우저(`http://127.0.0.1:8000`)에서 다운로드 폴더의 파일을 고릅니다.
 4. 이후 판독 후보 확인·저장은 다른 영상과 같습니다. 녹화에는 트레이너 이름·장소가 들어가므로 올린 뒤 사진 앱에서 지우는 것을 권장합니다.
 
-확인 범위(2026-11-25): iPhone 원본 녹화와 같은 형식의 **합성** 영상(HEVC MOV, 1178×2556 세로, 60fps, 3분, 259 MiB — 이전 한도 200 MiB면 거절)을 Apple M5 Mac의 서버에 HTTP로 올려, 워커가 1초 프레임 180장(332×720) 추출·Vision OCR·IV 막대 판독을 66초에 마쳤습니다. 실제 iPhone 원본 녹화 1개(2026-11-25 확인): iPhone에서 AirDrop으로 받은 2026-11-11 화면 기록 `ScreenRecording_MM-DD-YYYY HH-MM-SS_1.MP4`(확장자는 MOV가 아니라 MP4)는 HEVC 1170×2532 세로, 35.4초, 65MB(약 14.7 Mbps, 가변 프레임으로 평균 약 43fps)였습니다. 이 비율이면 10분은 약 1.1GB로 2 GiB 안에 듭니다(추정). 업로드와 워커 처리(프레임 36장·OCR·IV)는 10초에 끝났고, 마기라스·뮤츠·그란돈 3마리의 종·CP·최대 HP·IV·레벨·기술이 박스에 이미 저장된 값과 모두 같았습니다. AirDrop은 Mac 화면이 켜져 있고 잠금이 풀려 있어야 받으며, 받은 파일은 녹화한 날짜를 유지해 다운로드 폴더에서 최근 파일로 보이지 않을 수 있습니다. iPhone Safari가 사진 보관함 영상을 고를 때 변환·압축하는지, 10분 가까운 긴 녹화, 집 Wi-Fi 업로드 시간은 아직 확인하지 않았습니다. Safari에서 크기 한도에 걸리거나 화질이 떨어지면 AirDrop이나 `파일 앱에 저장` 후 고르세요. 기기 안에서 OCR해 작은 파일로 보내는 전용 iPhone 앱 설계안은 [iPhone 오프라인 스캔 설계](docs/iphone-offline-scan.md)에 있습니다(구현 전).
+확인 범위(2026-11-25): iPhone 원본 녹화와 같은 형식의 **합성** 영상(HEVC MOV, 1178×2556 세로, 60fps, 3분, 259 MiB — 이전 한도 200 MiB면 거절)을 Apple M5 Mac의 서버에 HTTP로 올려, 워커가 1초 프레임 180장(332×720) 추출·Vision OCR·IV 막대 판독을 66초에 마쳤습니다. 실제 iPhone 원본 녹화 1개(2026-11-25 확인): iPhone에서 AirDrop으로 받은 2026-11-11 화면 기록 `ScreenRecording_MM-DD-YYYY HH-MM-SS_1.MP4`(확장자는 MOV가 아니라 MP4)는 HEVC 1170×2532 세로, 35.4초, 65MB(약 14.7 Mbps, 가변 프레임으로 평균 약 43fps)였습니다. 이 비율이면 10분은 약 1.1GB로 2 GiB 안에 듭니다(추정). 업로드와 워커 처리(프레임 36장·OCR·IV)는 10초에 끝났고, 마기라스·뮤츠·그란돈 3마리의 종·CP·최대 HP·IV·레벨·기술이 박스에 이미 저장된 값과 모두 같았습니다. AirDrop은 Mac 화면이 켜져 있고 잠금이 풀려 있어야 받으며, 받은 파일은 녹화한 날짜를 유지해 다운로드 폴더에서 최근 파일로 보이지 않을 수 있습니다. iPhone Safari가 사진 보관함 영상을 고를 때 변환·압축하는지, 10분 가까운 긴 녹화, 집 Wi-Fi 업로드 시간은 아직 확인하지 않았습니다. Safari에서 크기 한도에 걸리거나 화질이 떨어지면 AirDrop이나 `파일 앱에 저장` 후 고르세요. 휴대폰에서 바로 읽는 앱은 아래에 있습니다.
+
+### 아이폰 앱으로 바로 스캔 (시험판)
+
+iOS 27부터는 아이폰 앱이 다른 앱의 화면을 스스로 읽을 수 있습니다. `ios/`의 앱은 포켓몬 GO를 하는 동안 휴대폰 안에서 글자와 IV 막대를 읽고, 포켓몬마다 무엇을 읽었는지 소리·작은 창·다이내믹 아일랜드로 알려 줍니다. 끝나면 `.boxscan` 파일 하나가 남고, 그 파일을 `녹화 영상 올리기`에 올리면 영상과 같은 확인·저장 화면이 나옵니다. 로그인·서버·자동 업로드는 없습니다.
+
+Mac의 Xcode로 직접 빌드해 넣어야 합니다. 방법과 시험 순서, 확인한 범위는 [아이폰 스캔 앱](docs/iphone-app.md)에 있습니다. 2026-12-23 현재 실제 아이폰에서는 아직 실행하지 않았습니다.
 
 ### iPhone Safari로 연결
 
@@ -548,6 +554,7 @@ boxscan/           패키지는 한쪽으로만 기댑니다: gamedata ← scan 
     ivbars.py      원본 영상의 조사 화면 IV 막대 판독
     megaicons.py   상세 화면의 메가 레벨 아이콘 판독
     live.py        미러링한 iPhone 창의 실시간 캡처·판독 (Mac 전용)
+    phone.py       아이폰 앱의 스캔 파일(.boxscan) 검사·풀기
     hangul.py      한글 OCR 오독 보정
     moves.py       OCR 기술 이름을 종별 기술 목록과 대조하고 * 표시
     cleanup.py     스캔·기준 데이터 용량 확인과 사용자가 고른 정리(비우기·삭제)
@@ -581,14 +588,20 @@ boxscan/           패키지는 한쪽으로만 기댑니다: gamedata ← scan 
 docs/
   spec-v1.2.md     제품·기술 명세
   data-sources.md  외부 자료 출처: 받는 곳·때·저장 위치·이용 조건
-  iphone-offline-scan.md  Mac 없이 녹화해 두는 경로 확인과 전용 iPhone 앱 설계안
+  iphone-app.md    아이폰 스캔 앱(시험판): Mac에서 빌드·시험하는 방법, 동작 방식, 스캔 파일 형식
+  iphone-offline-scan.md  Mac 없이 녹화해 두는 경로 확인과 예전 전용 iPhone 앱 설계안
   market-research.md  공개 출시 검토용 시장조사·경쟁 앱·육성 추천 검토 (결정 전)
   mobile-architecture.md  Android·iPhone 앱의 공통 코어·플랫폼 모듈 분리와 자동 스캔 검토 (결정 전)
   box-transfer.md  휴대폰 앱 박스를 파일(카톡·메일·AirDrop)로 Mac 웹에 옮기는 설계안 (구현 전)
   profiles.md      한 Mac에서 여러 게임 계정 박스를 프로필로 나눠 보는 설계안 (구현 전)
   windows-scan.md  OCR·캡처를 Mac·Windows 모듈로 나눠 Windows에서 스캔하는 설계안 (구현 전·규칙 개정 필요)
   archive/         초기 조사와 개정 이력
-harness/           검증 방법
+harness/           검증 방법, 도트 그림 그리기(draw_art.py), 아이폰 앱과 판독 규칙 맞추기(phone_cases.py)
+ios/               아이폰 스캔 앱(시험판)
+  BoxScan/         화면·캡처·소리·작은 창
+  BoxScanLive/     다이내믹 아일랜드·잠금 화면 표시
+  Shared/          두 쪽이 함께 쓰는 것
+  ScanCore/        판독 규칙과 스캔 파일. 따로 시험할 수 있는 Swift 패키지
 tests/             업로드·프레임 추출 통합 테스트, 합성 IV 막대·OCR 파서 테스트
 data/              로컬 영상·프레임·작업 DB (Git 제외)
 ```

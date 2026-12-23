@@ -73,7 +73,7 @@
 ### 3.2 iPhone
 
 - **기본 경로**: 기본 화면 기록 → 앱에서 고르기(PhotosPicker) → 디코딩(AVAssetReader) → 1초 프레임 OCR + 24fps IV 막대 판독 → 판독 후보. 사용자가 녹화만 하면 나머지는 자동이다. [iphone-offline-scan.md](iphone-offline-scan.md)의 설계와 같고, 차이는 판독 규칙까지 앱 안에서 돈다는 점이다(공통 코어, 4장).
-- **실시간(시제품 후 결정)**: ReplayKit 방송 확장. 약 50MB 메모리 한도와 확장에 화면이 없다는 제약 때문에 [iphone-offline-scan.md 8장](iphone-offline-scan.md)에서 채택하지 않았다. 확장 안에서 프레임을 332×720(약 1MB)으로 바로 줄이고 빠른 OCR만 돌리면 한도 안에 들 가능성은 있다. 알림은 소리·진동·알림 배너 정도로만 가능하다.
+- **실시간(시제품 후 결정)**: 2026-12-23부터 iOS 27의 화면 캡처로 만드는 중이다([iphone-app.md](iphone-app.md)). 그 전의 검토는 ReplayKit 방송 확장이었다. 약 50MB 메모리 한도와 확장에 화면이 없다는 제약 때문에 [iphone-offline-scan.md 8장](iphone-offline-scan.md)에서 채택하지 않았다. 확장 안에서 프레임을 332×720(약 1MB)으로 바로 줄이고 빠른 OCR만 돌리면 한도 안에 들 가능성은 있다. 알림은 소리·진동·알림 배너 정도로만 가능하다.
 - **OCR**: Apple Vision(지금 Mac과 같은 설정) 또는 ML Kit iOS 한국어 모델(4.3).
 
 ## 4. 공통 코어와 플랫폼 모듈 분리
