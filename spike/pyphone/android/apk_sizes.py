@@ -98,6 +98,23 @@ def show(path: str) -> dict:
     return groups
 
 
+def copies(path: str) -> None:
+    """What Chaquopy writes into the app's own folder on a phone, next to the app's file. Which files those are was
+    seen on the emulator (emulator-run.sh lists them): at the first start whole copies of three files and of the
+    first compiled modules, later each compiled module of Python's own library when it is first imported."""
+    whole = [f"{PYTHON}{name}" for name in ("bootstrap.imy", "stdlib-common.imy", "cacert.pem")]
+    with zipfile.ZipFile(path) as apk:
+        sizes = {item.filename: item.file_size for item in apk.infolist()}
+        first = sum(size for name, size in sizes.items()
+                    if name in whole or name.startswith(f"{PYTHON}bootstrap-native/{PHONE}/"))
+        later, library = 0, f"{PYTHON}stdlib-{PHONE}.imy"
+        if library in sizes:
+            with zipfile.ZipFile(io.BytesIO(apk.read(library))) as inner:
+                later = sum(item.file_size for item in inner.infolist())
+    print(f"   copied out of the app's file at the first start: {first:,} bytes ({first / 1e6:.1f} MB); then up to"
+          f" {later:,} bytes ({later / 1e6:.1f} MB) of compiled modules, each when it is first imported")
+
+
 def main() -> None:
     groups = show(sys.argv[1])
     zero = [0, 0, 0, 0]
@@ -109,6 +126,7 @@ def main() -> None:
         print(f"   download: {packed:,} bytes packed ({packed / 1e6:.1f} MB); {inside:,} bytes in the app's file"
               f" ({inside / 1e6:.1f} MB)")
         print(f"   installed: {unpacked:,} bytes unpacked ({unpacked / 1e6:.1f} MB)")
+        copies(sys.argv[1])
         every = phone + [name for name in groups if name.startswith(PYTHON) and name not in phone]
         inside, unpacked, packed = (sum(groups.get(name, zero)[i] for name in every) for i in (1, 2, 3))
         print(f"   counting Chaquopy's files of every processor in this app too: {packed:,} packed, {inside:,} in the"
@@ -119,7 +137,7 @@ def main() -> None:
         print("-- the rest of the app (code of Kotlin and Java, the app's own description), with Python and without")
         line("with Python", *rest[1:])
         line("without Python", *base[1:])
-        line("the difference (Chaquopy's part in Java, the probe's screen)", *(rest[i] - base[i] for i in (1, 2, 3)))
+        line("the difference: Chaquopy's part in Java, the screen and page", *(rest[i] - base[i] for i in (1, 2, 3)))
         with_python, without = Path(sys.argv[1]).stat().st_size, Path(sys.argv[2]).stat().st_size
         print(f"   the whole file: {with_python:,} bytes with Python (both processors, the copy of the repository),"
               f" {without:,} bytes without")
