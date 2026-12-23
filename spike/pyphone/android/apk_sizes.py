@@ -1,0 +1,129 @@
+"""Says where the bytes of a built Android app are: Python's libraries and files, the copy of the repository, the rest.
+
+    python apk_sizes.py APP.apk [THE_SAME_APP_WITHOUT_PYTHON.apk]
+
+Three numbers for every file:
+  in the app   its bytes inside the app's file. Libraries and Chaquopy's .imy files are kept there as they are
+               (a phone uses them without unpacking the app); the .imy files are themselves packed archives.
+  unpacked     its bytes as a file.
+  packed       its bytes when packed with zlib's best level: close to what a store sends to a phone.
+A real phone needs the arm64-v8a files; the x86_64 ones are for the emulator.
+"""
+import io
+import sys
+import zipfile
+import zlib
+from collections import defaultdict
+from pathlib import Path
+
+ABIS = ("arm64-v8a", "x86_64")
+PHONE = "arm64-v8a"
+PYTHON = "assets/chaquopy/"
+
+
+def files(path: str) -> list[tuple]:
+    """(name, bytes in the app, bytes unpacked, bytes packed, kept as it is) of every file in the app."""
+    found = []
+    with zipfile.ZipFile(path) as apk:
+        for item in apk.infolist():
+            if not item.is_dir():
+                data = apk.read(item)
+                found.append((item.filename, item.compress_size, item.file_size, len(zlib.compress(data, 9)),
+                              item.compress_type == zipfile.ZIP_STORED))
+    return found
+
+
+def group(name: str) -> str:
+    for abi in ABIS:
+        if name.startswith(f"lib/{abi}/"):
+            return f"lib/{abi}"
+    if name.startswith(PYTHON):
+        for abi in ABIS:
+            if abi in name:
+                return f"{PYTHON}* for {abi}"
+        return f"{PYTHON}* for every phone"
+    return "assets/repo.zip" if name == "assets/repo.zip" else "everything else"
+
+
+def line(name: str, inside: int, unpacked: int, packed: int, note: str = "") -> None:
+    print(f"{name[:62]:62} {inside:>12,} {unpacked:>12,} {packed:>12,}  {note}".rstrip())
+
+
+def inside_archive(path: str, name: str, most: int) -> None:
+    """What one of Chaquopy's archives holds, by its top folders: which package costs what."""
+    with zipfile.ZipFile(path) as apk, zipfile.ZipFile(io.BytesIO(apk.read(name))) as inner:
+        tops = defaultdict(lambda: [0, 0, 0])
+        for item in inner.infolist():
+            if not item.is_dir():
+                top = tops[item.filename.split("/")[0]]
+                top[0] += 1
+                top[1] += item.compress_size
+                top[2] += item.file_size
+    ordered = sorted(tops.items(), key=lambda pair: -pair[1][1])
+    print(f"   inside {name}: {sum(top[0] for top in tops.values())} files in {len(tops)} top entries")
+    for top, (count, packed, unpacked) in ordered[:most]:
+        print(f"      {top[:40]:40} {count:>5} files {packed:>11,} packed {unpacked:>11,} unpacked")
+    if len(ordered) > most:
+        rest = ordered[most:]
+        print(f"      {'(the other ' + str(len(rest)) + ')':40} {sum(top[0] for _, top in rest):>5} files "
+              f"{sum(top[1] for _, top in rest):>11,} packed {sum(top[2] for _, top in rest):>11,} unpacked")
+
+
+def show(path: str) -> dict:
+    found = files(path)
+    groups = defaultdict(lambda: [0, 0, 0, 0])
+    for name, inside, unpacked, packed, _kept in found:
+        total = groups[group(name)]
+        total[0] += 1
+        total[1] += inside
+        total[2] += unpacked
+        total[3] += packed
+    print(f"== {path}: {Path(path).stat().st_size:,} bytes, {len(found)} files")
+    print(f"{'file':62} {'in the app':>12} {'unpacked':>12} {'packed':>12}")
+    for name, inside, unpacked, packed, kept in sorted(found, key=lambda row: (group(row[0]), row[0])):
+        if group(name) != "everything else" or unpacked >= 20_000:
+            line(name, inside, unpacked, packed, "kept as it is" if kept else "")
+    small = [row for row in found if group(row[0]) == "everything else" and row[2] < 20_000]
+    if small:
+        line(f"({len(small)} other files under 20,000 bytes each)", sum(row[1] for row in small),
+             sum(row[2] for row in small), sum(row[3] for row in small))
+    print("-- sums")
+    for name in sorted(groups):
+        count, inside, unpacked, packed = groups[name]
+        line(f"{name} ({count} files)", inside, unpacked, packed)
+    line("all files", *(sum(total[i] for total in groups.values()) for i in (1, 2, 3)))
+    for name, *_ in sorted(found):
+        if name.startswith(PYTHON) and name.endswith(".imy") and not any(abi in name for abi in ABIS):
+            inside_archive(path, name, 12 if "stdlib" in name else 40)
+    return groups
+
+
+def main() -> None:
+    groups = show(sys.argv[1])
+    zero = [0, 0, 0, 0]
+    phone = [f"lib/{PHONE}", f"{PYTHON}* for {PHONE}", f"{PYTHON}* for every phone"]
+    if any(name in groups for name in phone):
+        inside, unpacked, packed = (sum(groups.get(name, zero)[i] for name in phone) for i in (1, 2, 3))
+        print(f"-- what Python adds for a real phone ({PHONE} libraries, and Chaquopy's files without those of"
+              " other processors)")
+        print(f"   download: {packed:,} bytes packed ({packed / 1e6:.1f} MB); {inside:,} bytes in the app's file"
+              f" ({inside / 1e6:.1f} MB)")
+        print(f"   installed: {unpacked:,} bytes unpacked ({unpacked / 1e6:.1f} MB)")
+        every = phone + [name for name in groups if name.startswith(PYTHON) and name not in phone]
+        inside, unpacked, packed = (sum(groups.get(name, zero)[i] for name in every) for i in (1, 2, 3))
+        print(f"   counting Chaquopy's files of every processor in this app too: {packed:,} packed, {inside:,} in the"
+              f" app's file, {unpacked:,} unpacked")
+    if len(sys.argv) > 2:
+        plain = show(sys.argv[2])
+        rest, base = groups.get("everything else", zero), plain.get("everything else", zero)
+        print("-- the rest of the app (code of Kotlin and Java, the app's own description), with Python and without")
+        line("with Python", *rest[1:])
+        line("without Python", *base[1:])
+        line("the difference (Chaquopy's part in Java, the probe's screen)", *(rest[i] - base[i] for i in (1, 2, 3)))
+        with_python, without = Path(sys.argv[1]).stat().st_size, Path(sys.argv[2]).stat().st_size
+        print(f"   the whole file: {with_python:,} bytes with Python (both processors, the copy of the repository),"
+              f" {without:,} bytes without")
+
+
+if __name__ == "__main__":
+    main()
