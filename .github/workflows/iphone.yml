@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - ios/**
+      - phone/**
       - boxscan/scan/**
       - harness/phone_cases.py
       - tests/test_phone.py

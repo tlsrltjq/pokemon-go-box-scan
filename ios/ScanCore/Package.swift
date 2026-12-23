@@ -8,7 +8,6 @@ let package = Package(
     platforms: [.macOS(.v14), .iOS(.v17)],
     targets: [
         .target(name: "ScanCore", swiftSettings: [.swiftLanguageMode(.v5)]),
-        .testTarget(name: "ScanCoreTests", dependencies: ["ScanCore"], resources: [.copy("cases.json")],
-                    swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "ScanCoreTests", dependencies: ["ScanCore"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

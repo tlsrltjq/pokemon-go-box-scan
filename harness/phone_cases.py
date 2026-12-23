@@ -1,11 +1,12 @@
-"""The made-up screens that keep the iPhone app's reading rules in step with Python's.
+"""The made-up screens that keep the phone apps' reading rules in step with Python's.
 
     python harness/phone_cases.py
 
-ios/ScanCore has a Swift copy of the rules that decide which screens of a Pokémon were read (scan/fields.py,
-grouping.py, ivbars.py, live.py). ios/ScanCore/Tests/ScanCoreTests/cases.json holds screens, scans and bar images,
-each with Python's answer; the Swift tests give the same input to the copy and compare. This command writes Python's
-answers anew after a rule changed; tests/test_phone.py says when that is due. Add a case by adding its input.
+The iPhone app (ios/ScanCore, Swift) and the Android app (android/core, Kotlin) each have a copy of the rules that
+decide which screens of a Pokémon were read (scan/fields.py, grouping.py, ivbars.py, live.py). phone/cases.json holds
+screens, scans and bar images, each with Python's answer; both apps' tests give the same input to their copy and
+compare. This command writes Python's answers anew after a rule changed; tests/test_phone.py says when that is due.
+Add a case by adding its input.
 
 Everything in the file is made up or already in this repository's tests, never a real screen."""
 from __future__ import annotations
@@ -15,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CASES = ROOT / "ios" / "ScanCore" / "Tests" / "ScanCoreTests" / "cases.json"
+CASES = ROOT / "phone" / "cases.json"
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 

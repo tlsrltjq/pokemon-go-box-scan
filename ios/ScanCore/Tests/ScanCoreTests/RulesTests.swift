@@ -1,10 +1,13 @@
 import XCTest
 @testable import ScanCore
 
-/// The rules answer the made-up cases of cases.json as Python does (harness/phone_cases.py wrote the answers).
+/// The rules answer the made-up cases of phone/cases.json as Python does (harness/phone_cases.py wrote the answers).
+/// The Android app's copy of the rules answers the same file (android/core).
 final class RulesTests: XCTestCase {
     private static let cases: Cases = {
-        let url = Bundle.module.url(forResource: "cases", withExtension: "json")!
+        var url = URL(fileURLWithPath: #filePath)  // ios/ScanCore/Tests/ScanCoreTests/RulesTests.swift
+        for _ in 0..<5 { url.deleteLastPathComponent() }
+        url.appendPathComponent("phone/cases.json")
         return try! JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
     }()
 

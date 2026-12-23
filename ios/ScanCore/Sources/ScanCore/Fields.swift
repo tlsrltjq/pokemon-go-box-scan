@@ -40,7 +40,7 @@ struct ScreenReading: Equatable {
 }
 
 /// The rules of boxscan/scan/fields.py that the checklist needs. They are kept in step by made-up screens read by
-/// both: harness/phone_cases.py writes cases.json with Python's answers and ScanCoreTests compares.
+/// both: harness/phone_cases.py writes phone/cases.json with Python's answers and ScanCoreTests compares.
 enum Fields {
     private static let cp = Pattern(#"[cC][pP]\s*(\d{3,4})\b"#)
     private static let hp = Pattern(#"(\d{1,3})\s*/\s*(\d{1,3})\s*[Hh][Pp]"#)
