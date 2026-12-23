@@ -1,0 +1,285 @@
+"""Tries this repository's Python where it is run: inside a phone app, or on a computer for comparison.
+
+Every result is one printed line that begins with PYPROBE and holds one JSON object, short enough for a phone's
+log: what the Python is and which modules it has, how long the first import of the program takes, the result of
+every test file, and how long a made-up raid recommendation takes. Only made-up data is used.
+
+Run from the top folder of the repository:  python spike/pyphone/probe.py
+PYPROBE_BLOCK=fastapi,httpx  pretends that these packages are not installed, as on a phone.
+PYPROBE_SKIP=tests,bench,abilities  leaves parts out.
+"""
+import faulthandler
+import importlib
+import importlib.abc
+import json
+import os
+import platform
+import random
+import re
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path.cwd()
+MODULES = ["sqlite3", "zipfile", "difflib", "hashlib", "ssl", "urllib.request", "asyncio", "threading",
+           "subprocess", "multiprocessing", "concurrent.futures.process", "openpyxl", "anyio", "starlette",
+           "httpx", "pydantic_core", "pydantic", "fastapi", "uvicorn"]
+TYPES = ["NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL",
+         "FIRE", "WATER", "GRASS", "ELECTRIC", "PSYCHIC", "ICE", "DRAGON", "DARK", "FAIRY"]
+
+
+def say(kind: str, **values) -> None:
+    """One line of the result. ASCII only and short, so that no log cuts or garbles it."""
+    print("PYPROBE " + json.dumps({"kind": kind, **values}, ensure_ascii=True, separators=(",", ":")), flush=True)
+
+
+def short(error: BaseException, length: int = 150) -> str:
+    return f"{type(error).__name__}: {error}".replace("\n", " ")[:length]
+
+
+class Blocked(importlib.abc.MetaPathFinder):
+    """Packages that are treated as not installed."""
+
+    def __init__(self, names):
+        self.names = set(names)
+
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in self.names:
+            raise ModuleNotFoundError(f"No module named {name!r} (left out for the probe)", name=name)
+        return None
+
+
+def info() -> None:
+    import sqlite3
+    details = {"python": platform.python_version(), "implementation": sys.implementation.name,
+               "platform": sys.platform, "machine": platform.machine(), "cpus": os.cpu_count(),
+               "sqlite": sqlite3.sqlite_version, "executable": bool(sys.executable),
+               "writes_bytecode": not sys.dont_write_bytecode,
+               "left_out": sorted(os.environ.get("PYPROBE_BLOCK", "").replace(",", " ").split())}
+    for name in ("ios_ver", "android_ver"):
+        reader = getattr(platform, name, None)
+        if reader and sys.platform in ("ios", "android"):
+            try:
+                details["system"] = " ".join(str(part) for part in reader())[:120]
+            except Exception as error:  # the probe goes on without the system's name
+                details["system"] = short(error, 80)
+    say("info", **details)
+
+
+def modules() -> None:
+    for name in MODULES:
+        try:
+            module = importlib.import_module(name)
+            say("has", module=name, ok=True, version=str(getattr(module, "__version__", ""))[:24])
+        except BaseException as error:  # a missing part may fail in any way; all of them mean "not here"
+            say("has", module=name, ok=False, error=short(error))
+
+
+def first_import() -> None:
+    """Imports every module of the program once: with no saved bytecode this is what a first start costs."""
+    names = []
+    for path in sorted((ROOT / "boxscan").rglob("*.py")):
+        parts = path.with_suffix("").relative_to(ROOT).parts
+        if "__pycache__" in parts or parts[-1] == "__main__":
+            continue
+        names.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+    started, failed = time.perf_counter(), 0
+    for name in names:
+        try:
+            importlib.import_module(name)
+        except BaseException as error:
+            failed += 1
+            say("import", module=name, ok=False, error=short(error))
+    say("imports", modules=len(names), failed=failed, seconds=round(time.perf_counter() - started, 3))
+
+
+def where(text: str) -> str:
+    """The deepest place inside the repository that a traceback names."""
+    found = ""
+    for path, line in re.findall(r'File "([^"]+)", line (\d+)', text):
+        path = path.replace("\\", "/")
+        for folder in ("/boxscan/", "/tests/", "/harness/"):
+            if folder in path:
+                found = f"{folder[1:]}{path.rsplit(folder, 1)[1]}:{line}"
+    return found
+
+
+def run_tests() -> None:
+    sys.path.insert(0, str(ROOT / "tests"))
+    faulthandler.dump_traceback_later(1500, repeat=True)  # a test that hangs shows where
+    totals, blocked, began = Counter(), [], time.perf_counter()
+    for path in sorted((ROOT / "tests").glob("test_*.py")):
+        name = path.stem
+        say("start", module=name)
+        loader = unittest.TestLoader()
+        started = time.perf_counter()
+        try:
+            suite = loader.loadTestsFromName(name)
+            problem = loader.errors[-1].strip().splitlines()[-1][:150] if loader.errors else None
+        except BaseException as error:
+            suite, problem = None, short(error)
+        if problem:
+            blocked.append(name)
+            say("module", module=name, blocked=problem)
+            continue
+        result = unittest.TestResult()
+        result.buffer = True
+        try:
+            suite.run(result)
+        except BaseException as error:  # the run itself broke; what was counted so far is still reported
+            say("broken", module=name, error=short(error))
+        bad = len(result.failures) + len(result.errors) + len(result.unexpectedSuccesses)
+        counts = {"ran": result.testsRun, "failed": bad, "skipped": len(result.skipped)}
+        totals.update(counts)
+        say("module", module=name, seconds=round(time.perf_counter() - started, 2), **counts)
+        for what, items in (("failure", result.failures), ("error", result.errors)):
+            for test, text in items:
+                last = text.strip().splitlines()[-1] if text.strip() else ""
+                say("failed", test=str(test.id() if hasattr(test, "id") else test)[-110:], what=what,
+                    last=last[:150], where=where(text))
+    faulthandler.cancel_dump_traceback_later()
+    say("tests", files=len(list((ROOT / "tests").glob("test_*.py"))), blocked=blocked, **totals,
+        passed=totals["ran"] - totals["failed"] - totals["skipped"], seconds=round(time.perf_counter() - began, 1))
+
+
+def made_up(species: int, box: int):
+    """A reference and a box in the shape the raid engine reads, from a fixed seed. No game data."""
+    from boxscan.gamedata.reference import BaseStats, Reference
+    rng = random.Random(20261223)
+    chart = {a: {d: rng.choice((0.625, 1.0, 1.0, 1.0, 1.6)) for d in TYPES} for a in TYPES}
+    moves, names, fast_of, charged_of = {}, {}, {}, {}
+    for kind in TYPES:
+        fast_of[kind], charged_of[kind] = [], []
+        for n in range(2):
+            move = f"{kind}_{n}_FAST"
+            length = rng.choice((500, 1000, 1500))
+            moves[move] = {"type": kind, "power": float(length // 100 + rng.randrange(4)),
+                           "energy": length // 100 + rng.randrange(3), "duration_ms": length,
+                           "damage_start_ms": length - 250}
+            fast_of[kind].append(move)
+        for n, cost in enumerate((-33, -50, -100)):
+            move = f"{kind}_{n}_CHARGED"
+            length = rng.choice((2000, 2500, 3000, 3500))
+            moves[move] = {"type": kind, "power": float(-cost + 20 + rng.randrange(40)), "energy": cost,
+                           "duration_ms": length, "damage_start_ms": length - 600}
+            charged_of[kind].append(move)
+    for number, move in enumerate(moves):
+        names[move] = f"기술{number}"
+    stats, learnsets, types, korean = {}, {}, {}, {}
+    for number in range(1, species + 2):  # the last one is the boss
+        own = rng.sample(TYPES, rng.choice((1, 2)))
+        stats[number] = [BaseStats(number, f"Made{number}", "Normal", rng.randrange(120, 300),
+                                   rng.randrange(100, 250), rng.randrange(120, 300))]
+        types[f"{number}|Normal"] = own
+        other = rng.choice(TYPES)
+        learnsets[f"{number}|Normal"] = {
+            "fast": [rng.choice(fast_of[own[0]]), rng.choice(fast_of[other])],
+            "charged": [rng.choice(charged_of[own[0]]), rng.choice(charged_of[own[-1]]), rng.choice(charged_of[other])]}
+        korean[f"가상몬{number}"] = number
+    cpm = {1 + i / 2: round(0.1 + 0.0137 * i, 6) for i in range(0, 99)}
+    battle = {"sameTypeAttackBonusMultiplier": 1.2, "maximumEnergy": 100, "energyDeltaPerHealthLost": 0.5,
+              "swapDurationMs": 1000, "enemyAttackInterval": 1.5, "bossEnergyRegenerationPerHealthLost": 0.5}
+    reference = Reference("made-up", "", stats, cpm, korean, move_names=names,
+                          move_power={k: v["power"] for k, v in moves.items()}, learnsets=learnsets, types=types,
+                          move_stats=moves, type_chart=chart, weather={"CLEAR": ["FIRE", "GRASS"], "RAINY": ["WATER"]},
+                          battle=battle)
+    entries = []
+    for number in range(box):
+        kind = rng.randrange(1, species + 1)
+        learnset = learnsets[f"{kind}|Normal"]
+        charged = rng.sample(sorted(set(learnset["charged"])), 1)
+        entries.append({
+            "id": f"id{number}", "code": f"PK{number:04d}", "revision": 1, "species": f"가상몬{kind}",
+            "iv": {"attack": rng.randrange(16), "defense": rng.randrange(16), "stamina": rng.randrange(16)},
+            "level": {"value": rng.randrange(40, 101) / 2},
+            "moves": {"fast": {"move_id": rng.choice(learnset["fast"])}, "charged": [{"move_id": c} for c in charged]}})
+    return reference, entries, f"가상몬{species + 1}"
+
+
+def bench() -> None:
+    started, total, table = time.perf_counter(), 0.0, {}
+    for i in range(3_000_000):  # plain arithmetic and a dictionary: how fast this Python itself is
+        total += (i % 7) * 1.5 / (1 + (i & 15))
+        if not i % 1000:
+            table[i] = total
+    say("bench", name="loop", seconds=round(time.perf_counter() - started, 3))
+    try:
+        from boxscan.battle import raid
+        reference, entries, boss = made_up(species=150, box=300)
+        runs = []
+        for _ in range(3):
+            raid.clear_memo()
+            started = time.perf_counter()
+            report = raid.recommend(reference, entries, boss, "5")
+            runs.append(round(time.perf_counter() - started, 3))
+        party = [member.get("code") for member in report.get("party") or []]
+        say("bench", name="raid", seconds=runs, box=len(entries), party=party[:6], won=bool(report.get("result")))
+    except BaseException as error:
+        say("bench", name="raid", error=short(error))
+
+
+def abilities() -> None:
+    """What the program asks of the system besides Python itself. Last, because a phone may answer badly."""
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            import sqlite3
+            with sqlite3.connect(Path(folder) / "t.sqlite3") as db:
+                db.execute("CREATE TABLE t (a INTEGER PRIMARY KEY, b TEXT)")
+                db.executemany("INSERT INTO t (b) VALUES (?)", [("가",), ("나",)])
+                rows = db.execute("SELECT count(*), max(b) FROM t").fetchone()
+            db.close()
+        say("can", what="database file", ok=rows == (2, "나"))
+    except BaseException as error:
+        say("can", what="database file", ok=False, error=short(error))
+    try:
+        seen = []
+        worker = threading.Thread(target=lambda: seen.append(threading.get_ident()))
+        worker.start()
+        worker.join(30)
+        say("can", what="thread", ok=bool(seen) and seen[0] != threading.get_ident())
+    except BaseException as error:
+        say("can", what="thread", ok=False, error=short(error))
+    try:
+        import subprocess
+        done = subprocess.run([sys.executable, "-c", "print(6 * 7)"], capture_output=True, text=True, timeout=60)
+        say("can", what="child process", ok=done.stdout.strip() == "42", error=done.stderr.strip()[-120:])
+    except BaseException as error:
+        say("can", what="child process", ok=False, error=short(error))
+    pool = None
+    try:
+        from concurrent.futures import ProcessPoolExecutor
+        pool = ProcessPoolExecutor(1)
+        say("can", what="process pool", ok=pool.submit(pow, 2, 5).result(timeout=60) == 32)
+    except BaseException as error:
+        say("can", what="process pool", ok=False, error=short(error))
+    finally:
+        if pool:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+
+def main() -> None:
+    began = time.perf_counter()
+    left_out = os.environ.get("PYPROBE_BLOCK", "").replace(",", " ").split()
+    if left_out:
+        sys.meta_path.insert(0, Blocked(left_out))
+    skip = set(os.environ.get("PYPROBE_SKIP", "").replace(",", " ").split())
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    info()
+    first_import()
+    modules()
+    if "tests" not in skip:
+        run_tests()
+    if "bench" not in skip:
+        bench()
+    if "abilities" not in skip:
+        abilities()
+    say("done", seconds=round(time.perf_counter() - began, 1))
+
+
+if __name__ == "__main__":
+    main()

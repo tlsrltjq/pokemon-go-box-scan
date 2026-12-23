@@ -1,0 +1,43 @@
+name: pyphone desktop
+
+# An experiment on a temporary branch: the probe (spike/pyphone/probe.py) on a computer, for comparison with the
+# same probe inside phone apps. Only made-up data.
+on:
+  push:
+    branches: [tmp/pyphone]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The project as it is locked: Python 3.12 with its web packages.
+  locked:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv run --locked python spike/pyphone/probe.py | tee /tmp/probe.txt
+      - run: python3 spike/pyphone/read_log.py /tmp/probe.txt "locked 3.12"
+
+  # Newer Pythons, with the web packages and without them (a phone has none of them).
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14", "3.15"]
+        packages: [web, none]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Run the probe
+        run: |
+          with="--with openpyxl"
+          if [ "${{ matrix.packages }}" = web ]; then
+            with="$with --with fastapi --with uvicorn --with httpx"
+          fi
+          uv run --no-project --python ${{ matrix.python }} $with python spike/pyphone/probe.py | tee /tmp/probe.txt
+      - run: python3 spike/pyphone/read_log.py /tmp/probe.txt "${{ matrix.python }} ${{ matrix.packages }}"
