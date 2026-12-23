@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+
 jobs:
   # The project as it is locked: Python 3.12 with its web packages.
   locked:
@@ -21,7 +24,8 @@ jobs:
       - run: uv run --locked python spike/pyphone/probe.py | tee /tmp/probe.txt
       - run: python3 spike/pyphone/read_log.py /tmp/probe.txt "locked 3.12"
 
-  # Newer Pythons, with the web packages and without them (a phone has none of them).
+  # Newer Pythons: with the web packages, and with what a phone can have (no FastAPI: pydantic's compiled core
+  # has no builds for phones; Starlette is plain Python).
   versions:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -29,15 +33,33 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.12", "3.13", "3.14", "3.15"]
-        packages: [web, none]
+        packages: [web, phone]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.3.3
       - name: Run the probe
         run: |
-          with="--with openpyxl"
+          with="--with openpyxl --with starlette"
           if [ "${{ matrix.packages }}" = web ]; then
             with="$with --with fastapi --with uvicorn --with httpx"
           fi
           uv run --no-project --python ${{ matrix.python }} $with python spike/pyphone/probe.py | tee /tmp/probe.txt
       - run: python3 spike/pyphone/read_log.py /tmp/probe.txt "${{ matrix.python }} ${{ matrix.packages }}"
+
+  # Speed of the four versions on one machine (runners differ from job to job), each measured twice.
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: lscpu | grep -iE "model name|^CPU\(s\)|MHz" || true
+      - name: Benchmarks only
+        run: |
+          for round in 1 2; do
+            for version in 3.12 3.13 3.14 3.15; do
+              PYPROBE_SKIP=tests,abilities uv run --no-project --python $version --with openpyxl \
+                python spike/pyphone/probe.py > /tmp/speed-$version-$round.txt
+              python3 spike/pyphone/read_log.py /tmp/speed-$version-$round.txt "speed $version round $round"
+            done
+          done
