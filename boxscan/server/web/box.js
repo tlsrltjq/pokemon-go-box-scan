@@ -6,16 +6,6 @@ const CHANGES = { created: "새로 저장", updated: "갱신", deleted: "박스�
 let entries = [];
 let candies = {};
 
-function moveLine(label, move) {
-  if (!move) return null;
-  return element("div", { class: "move" },
-    element("span", { class: "move-role" }, label),
-    element("strong", {}, move.name, move.marker ? element("span", { class: "marker", title: move.reason }, move.marker) : null),
-    element("span", {}, ""),
-    move.marker ? element("span", { class: "move-reason neutral" }, `* ${move.reason}`) : null,
-  );
-}
-
 function revisionItem(revision) {
   const source = revision.source;
   const manual = source?.kind === "manual_edit";
@@ -194,40 +184,37 @@ function editForm(entry, onDone) {
   return form;
 }
 
-// The box as a table: one row per Pokémon, sortable by column. Clicking a row opens its details
-// (edit form, history, notes) in a row right below.
+// The columns of the table: [sort key, heading, numbers at the right].
 const COLUMNS = [
-  ["species", "종·번호"], ["cp", "CP"], ["iv", "IV"], ["level", "레벨"], ["hp", "최대 HP"],
-  ["fast", "노말어택"], ["charged", "스페셜어택"], ["candy", "사탕 / XL"], ["state", "상태"], ["nickname", "별명"], ["recent", "갱신"], [null, ""],
+  ["species", "포켓몬"], ["cp", "CP", true], [null, "공/방/HP", true], ["iv", "IV", true], ["level", "Lv", true], ["hp", "HP", true],
+  [null, "노말어택"], [null, "스페셜어택"], ["candy", "사탕/XL", true], ["recent", "갱신", true],
 ];
+const wide = matchMedia("(min-width: 900px)");  // the box as a table, else a list
+const roomy = matchMedia("(min-width: 1240px)");  // and the chosen Pokémon beside it, else in a sheet
 
-function ivPill(iv) {
-  if (!iv) return element("span", { class: "muted" }, "-");
-  const percent = ivPercent(iv);
-  return element("span", {}, `${iv.attack}/${iv.defense}/${iv.stamina}`,
-    element("span", { class: `iv-pill${percent === 100 ? " top" : percent >= 90 ? " high" : ""}` }, `${percent}%`));
+const ivClass = iv => (percent => percent === 100 ? "iv-full" : percent >= 90 ? "iv-high" : "")(iv ? ivPercent(iv) : 0);
+const ivText = iv => iv ? `${iv.attack}/${iv.defense}/${iv.stamina}` : "–";
+const percentText = iv => iv ? `${ivPercent(iv)}%` : "–";
+const fullName = entry => `${entry.species ?? "종 미확인"}${entry.form_name ? ` (${entry.form_name})` : ""}`;
+// "31?" when the values fit more than one level; the details name them.
+const shortLevel = level => level?.value != null ? String(level.value) : level?.candidates?.length ? `${level.candidates[0]}?` : "–";
+
+// What a Pokémon is, in words: 이로치, 그림자, 메가 2, 다이맥스, 반짝, 배경. The details also say what it could be.
+function tags(entry, all = false) {
+  const names = [entry.shiny === true && "이로치", entry.shadow === true && "그림자",
+    entry.mega && (entry.mega.evolved || all) && megaChip(entry.mega).replace("Lv.", ""),
+    entry.max_state && formatMaxState(entry.max_state), entry.lucky === true && "반짝", entry.background === true && "배경",
+    all && entry.fusion?.length && (entry.fusion.some(f => f.type === "FUSE") ? "합체" : "모습 변화")].filter(Boolean);
+  return names.map(name => element("span", { class: "tag" }, name));
 }
 
-function stateChips(entry) {
-  const chips = [];
-  if (entry.max_state) chips.push([formatMaxState(entry.max_state), "max"]);
-  if (entry.shadow) chips.push(["그림자", "shadow"]);
-  if (entry.mega) chips.push([megaChip(entry.mega), entry.mega.evolved ? "mega" : "plain",
-    (entry.mega.forms ?? []).map(f => `${f.name} CP ${f.cp}`).join(" · ")]);
-  if (entry.fusion?.length) chips.push([entry.fusion.some(f => f.type === "FUSE") ? "합체" : "모습 변화", "plain"]);
-  return chips.length ? element("span", { class: "badges" }, ...chips.map(([text, kind, title]) =>
-    element("span", { class: `badge state ${kind}`, title: title || null }, text)))
-    : element("span", { class: "muted" }, "");
-}
-
-// 메가리자몽X  CP 2673 · 최대 HP 130 · 불꽃/드래곤 — the moves it fights with once mega evolved; 자속 when
-// the mega's types boost the move (a move can gain or lose it: 드래곤클로 on 메가리자몽X but not Y).
+// 메가리자몽X  CP 2673 · HP 130 · 불꽃 드래곤 — the moves it fights with once mega evolved; 자속 when the mega's
+// types boost the move (a move can gain or lose it: 드래곤클로 on 메가리자몽X but not Y).
 function megaForm(form) {
-  return element("div", { class: "mega-form" },
-    element("p", {}, element("strong", {}, form.name), ` CP ${form.cp.toLocaleString()} · 최대 HP ${form.max_hp} · ${form.types.join("/")} `,
-      element("span", { class: `badge state ${form.evolved ? "mega" : "plain"}` }, form.evolved ? "해 봄" : "안 해 봄")),
-    form.moves.length ? element("p", { class: "muted" }, form.moves.map(m =>
-      `${m.role === "메가진화 추가" ? "＋" : ""}${m.name}(${m.type ?? "?"}${m.power != null ? ` ${m.power}` : ""}${m.stab ? " · 자속" : ""})`).join("  ")) : null);
+  return fact(form.name, `CP ${form.cp.toLocaleString()} · HP ${form.max_hp} · ${form.evolved ? "해 봄" : "안 해 봄"}`,
+    element("small", {}, typeChips(form.types)),
+    form.moves.length ? element("small", {}, form.moves.map(m =>
+      `${m.role === "메가진화 추가" ? "＋" : ""}${m.name}(${m.type ?? "?"}${m.power != null ? ` ${m.power}` : ""}${m.stab ? " · 자속" : ""})`).join(" ")) : null);
 }
 
 // 메가리자몽X from the preview when there is one, else the kind's generic name (메가진화 X).
@@ -244,45 +231,69 @@ function megaChip(mega) {
   return "메가진화해 봄";
 }
 
-function moveName(move) {
-  return move ? element("span", { title: move.reason ?? "" }, move.name, move.marker ? element("span", { class: "marker" }, move.marker) : null)
-    : element("span", { class: "muted" }, "-");
-}
+const fastText = entry => entry.moves?.fast ? formatMove(entry.moves.fast) : "–";
+const chargedText = entry => (entry.moves?.charged ?? []).map(formatMove).join(", ") || "–";
 
-// One Pokémon opens in a panel over the list (a sheet from the bottom on a phone) instead of a row
-// squeezed between table rows. The panel shows everything the narrow phone list leaves out.
+// The chosen Pokémon: beside the table when the screen has room, else in a sheet over the list. Editing and
+// adding always open the sheet.
 const dialog = document.querySelector("#entry-dialog");
-let shownId = null;
+const side = document.querySelector("#entry-side");
+let shownId = null;  // the Pokémon the user opened
+let sideEntry = null;  // the one drawn beside the table (the first of the list until one is opened)
 
-function panelHead(title, sub) {
+function panelHead(title) {
   const close = element("button", { type: "button", class: "secondary icon-button", "aria-label": "닫기" }, "✕");
   close.addEventListener("click", () => closePanel());
-  return element("div", { class: "sheet-head" }, title, sub, close);
+  return element("div", { class: "sheet-head" }, title, close);
+}
+
+function markRow(id) {
+  list.querySelectorAll("[aria-current]").forEach(row => row.removeAttribute("aria-current"));
+  if (id) document.getElementById(id)?.setAttribute("aria-current", "true");
+}
+
+function fillSide(entry) {
+  if (entry !== sideEntry) {
+    side.replaceChildren(...(entry ? [entryPanel(entry)] : []));
+    side.scrollTop = 0;
+  }
+  sideEntry = entry;
+  side.hidden = !entry;
+  markRow(entry?.id);
 }
 
 function openEntry(entry) {
   shownId = entry.id;
-  dialog.replaceChildren(panelHead(
-    element("span", { class: "name-cell" },
-      avatar({ dex: entry.dex, form: entry.form, shiny: entry.shiny === true, types: entry.types, name: entry.species }, "md"),
-      element("strong", {}, displayName(entry)), element("span", { class: "code-chip" }, entry.code ?? "-")),
-    stateChips(entry)), entryPanel(entry));
+  history.replaceState(null, "", `#${entry.id}`);
+  drawUntil(entry.id);
+  if (roomy.matches) {
+    fillSide(entry);
+    return;
+  }
+  dialog.replaceChildren(entryPanel(entry));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
-  history.replaceState(null, "", `#${entry.id}`);
-  document.querySelectorAll("tr.entry.highlight").forEach(row => row.classList.remove("highlight"));
-  drawUntil(entry.id);
-  document.getElementById(entry.id)?.classList.add("highlight");
+  markRow(entry.id);
+}
+
+function openEdit(entry) {
+  dialog.replaceChildren(panelHead(element("strong", {}, "포켓몬 수정")), editForm(entry, async (saved, added, changedSpecies) => {
+    if (roomy.matches) closePanel(true);
+    else openEntry(entry);  // back to the details; load() puts the saved values in
+    if (saved) await load({ species: changedSpecies });
+  }));
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
 }
 
 function openAdd() {
-  shownId = null;
-  dialog.replaceChildren(panelHead(element("strong", {}, "포켓몬 직접 추가"), null), editForm(null, async (saved, added) => {
+  dialog.replaceChildren(panelHead(element("strong", {}, "포켓몬 직접 추가")), editForm(null, async (saved, added) => {
     closePanel(true);
     if (saved && added) {
       const others = (added.numbered ?? []).filter(item => item.id !== added.id);
       status.textContent = (added.code ? `${added.species} ${added.code}번으로 추가했습니다.` : `${added.species}을(를) 번호 없이 추가했습니다.`) +
         (others.length ? ` 같은 종이 둘이 되어 ${others.map(item => `${item.species} ${item.code}번`).join(", ")}에도 번호가 붙었습니다. 게임 별명도 바꿔 주세요.` : "");
+      shownId = null;
       await load({ species: [added.species] });
       const fresh = entries.find(entry => entry.id === added.id);
       if (fresh) openEntry(fresh);
@@ -305,13 +316,37 @@ dialog.addEventListener("cancel", event => {
 });
 dialog.addEventListener("click", event => { if (event.target === dialog) closePanel(); });
 dialog.addEventListener("close", () => {
-  shownId = null;
   dialog.replaceChildren();
+  if (roomy.matches) return;  // the side panel keeps the chosen one
+  shownId = null;
+  markRow(null);
   history.replaceState(null, "", location.pathname + location.search);
 });
 
-function fact(label, value) {
-  return element("div", { class: "fact" }, element("span", {}, label), element("strong", {}, value));
+function fact(label, ...value) {
+  return [element("dt", {}, label), element("dd", {}, ...value)];
+}
+
+function moveFact(label, move) {
+  return fact(label, move ? formatMove(move) : "–", move?.marker && move.reason ? element("small", {}, `* ${move.reason}`) : null);
+}
+
+// Every individual of the same species and form, the best IV first: who to raise is a choice between these.
+function sameSpecies(entry) {
+  const found = entries.filter(other => other.species === entry.species && (other.form ?? null) === (entry.form ?? null)).sort(SORTS.iv);
+  if (found.length < 2) return [];
+  const rows = found.map(other => {
+    const marks = tags(other).map(tag => tag.textContent).join("·");
+    const row = element("tr", { "aria-current": other.id === entry.id ? "true" : null },
+      element("td", {}, element("button", { type: "button" }, other.code ?? "–", marks ? element("span", { class: "muted" }, ` ${marks}`) : null)),
+      element("td", { class: "right" }, ivText(other.iv)), element("td", { class: `right ${ivClass(other.iv)}` }, percentText(other.iv)),
+      element("td", { class: "right" }, String(other.cp ?? "–")), element("td", { class: "right" }, shortLevel(other.level)));
+    row.addEventListener("click", () => openEntry(other));
+    return row;
+  });
+  return [element("h3", {}, `같은 종 ${found.length}마리`), element("table", { class: "same-species" },
+    element("thead", {}, element("tr", {}, ...["번호", "IV", "", "CP", "Lv"].map((label, i) => element("th", { class: i ? "right" : "" }, label)))),
+    element("tbody", {}, ...rows))];
 }
 
 function entryPanel(entry) {
@@ -319,19 +354,9 @@ function entryPanel(entry) {
   const toggle = element("button", { type: "button", class: "secondary" }, "이력 보기");
   const remove = element("button", { type: "button", class: "danger" }, "박스에서 제거");
   const editButton = element("button", { type: "button" }, "수정");
-  const editArea = element("div", {});
-  const view = element("div", { class: "detail-view" });
-  // While editing, the details and these buttons are hidden: the form shows the same values with its own
-  // save and cancel (a second "수정" button above the form read like a save button but closed it).
-  editButton.addEventListener("click", () => {
-    view.hidden = true;
-    editArea.replaceChildren(editForm(entry, async (saved, added, changedSpecies) => {
-      editArea.replaceChildren();
-      view.hidden = false;
-      if (saved) await load({ species: changedSpecies });  // load() shows the saved values in this panel
-    }));
-    dialog.scrollTop = 0;
-  });
+  const close = element("button", { type: "button", class: "secondary icon-button", "aria-label": "닫기" }, "✕");
+  close.addEventListener("click", () => closePanel());
+  editButton.addEventListener("click", () => openEdit(entry));
   toggle.addEventListener("click", async () => {
     if (!history.hidden) {
       history.hidden = true;
@@ -342,6 +367,7 @@ function entryPanel(entry) {
     history.replaceChildren(...detail.revisions.map(revisionItem));
     history.hidden = false;
     toggle.textContent = "이력 닫기";
+    history.scrollIntoView({ block: "nearest" });
   });
   remove.addEventListener("click", async () => {
     const name = `${displayName(entry)} ${entry.code ?? ""}`.trim();
@@ -350,37 +376,46 @@ function entryPanel(entry) {
       await jsonResponse(await fetch(`api/pokemon/${entry.id}?revision=${entry.revision}`, { method: "DELETE" }));
       closePanel(true);
       await load({ species: [entry.species] });
+      status.textContent = `${name}을(를) 박스에서 제거했습니다.`;
     } catch (error) {
       status.textContent = error.message;
     }
   });
   const moves = entry.moves ?? {};
+  const mega = entry.mega;
   const temp = entry.temp_observation;
-  const codeForm = codeChanger(entry);
-  const facts = element("div", { class: "facts" },
-    fact("CP", String(entry.cp ?? "-")), fact("IV", entry.iv ? `${entry.iv.attack}/${entry.iv.defense}/${entry.iv.stamina} · ${ivPercent(entry.iv)}%` : "-"),
-    fact("레벨", formatLevel(entry.level)), fact("최대 HP", String(entry.max_hp ?? "-")),
-    fact("사탕 / XL", candyCell(entry)), fact("별명", entry.nickname || "-"));
-  const notes = [
-    hasCode(entry) || !entry.code ? null : element("p", {}, element("span", { class: "hint-chip" },
-      `추천 별명 ${entry.species ?? ""}${entry.code}`), " 게임 별명을 이렇게 바꾸면 다음 스캔 때 자동으로 고릅니다."),
-    element("div", { class: "moves" },
-      moveLine("노말어택", moves.fast),
-      ...(moves.charged ?? []).map((move, i, all) => moveLine(all.length > 1 ? `스페셜어택 ${i + 1}` : "스페셜어택", move))),
-    entry.mega ? element("p", {}, element("span", { class: "muted" }, `${entry.mega.kinds.join("·")} `), megaChip(entry.mega),
-      entry.mega.plus_moves.length ? element("span", { class: "muted" }, ` · 추가 기술 ${entry.mega.plus_moves.join("·")} ` +
-        (entry.mega.plus_off ? "(안 씀)" : entry.mega.plus_confirmed ? "(화면에서 확인)" : "(쓸 수 있다고 가정)")) : null)
-      : entry.mega_move ? element("p", {}, element("span", { class: "muted" }, "메가진화 추가 "), entry.mega_move.name) : null,
-    ...(entry.mega?.forms ?? []).map(megaForm),
-    entry.max_moves?.length ? element("p", {}, element("span", { class: "muted" }, "맥스기술 "),
-      entry.max_moves.map(m => `${m.name} ${m.level ? `레벨 ${m.level}` : m.locked ? "잠김" : ""}`.trim()).join(", ")) : null,
-    entry.cp_source === "calculated" ? element("p", { class: "muted" }, "CP·최대 HP는 메가진화 중 기록과 레벨로 계산한 기본 모습 값입니다.") : null,
-    temp ? element("p", { class: "muted" }, `${temp.temp_name} 중 기록: CP ${temp.cp ?? "-"}, 최대 HP ${temp.max_hp ?? "-"}`) : null,
-    element("p", { class: "muted" }, `처음 저장 ${new Date(entry.created_at).toLocaleString("ko-KR")} · 마지막 갱신 ${new Date(entry.updated_at).toLocaleString("ko-KR")}`),
+  const when = text => new Date(text).toLocaleString("ko-KR", { year: "2-digit", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const facts = [
+    fact("IV", element("b", { class: ivClass(entry.iv) }, percentText(entry.iv))),
+    fact("레벨", formatLevel(entry.level)),
+    fact("최대 HP", String(entry.max_hp ?? "–")),
+    moveFact("노말어택", moves.fast),
+    ...(moves.charged?.length ? moves.charged.map((move, i, all) => moveFact(all.length > 1 ? `스페셜 ${i + 1}` : "스페셜어택", move))
+      : [fact("스페셜어택", "–")]),
+    fact("사탕/XL", candyText(entry), entry.candy_family && entry.candy_family !== entry.species ? element("small", {}, `${entry.candy_family}의 사탕`) : null),
+    mega ? fact(mega.kinds.join("·"), megaChip(mega), mega.plus_moves.length ? element("small", {}, `추가 기술 ${mega.plus_moves.join("·")} ` +
+      (mega.plus_off ? "(안 씀)" : mega.plus_confirmed ? "(화면에서 확인)" : "(쓸 수 있다고 가정)")) : null)
+      : entry.mega_move ? fact("메가 추가", entry.mega_move.name) : [],
+    ...(mega?.forms ?? []).map(megaForm),
+    entry.max_moves?.length ? fact("맥스기술",
+      entry.max_moves.map(m => `${m.name} ${m.level ? `레벨 ${m.level}` : m.locked ? "잠김" : ""}`.trim()).join(", ")) : [],
+    fact("별명", entry.nickname || "–", hasCode(entry) || !entry.code ? null
+      : element("small", {}, `추천 별명 ${entry.species ?? ""}${entry.code} — 게임에서 이렇게 바꾸면 다음 스캔 때 자동으로 고릅니다`)),
+    fact("갱신", when(entry.updated_at), element("small", {}, `처음 저장 ${when(entry.created_at)}`)),
+    entry.cp_source === "calculated" ? fact("참고", "CP·최대 HP는 메가진화 중 기록과 레벨로 계산한 기본 모습 값입니다.") : [],
+    temp ? fact("메가 중 기록", `${temp.temp_name} CP ${temp.cp ?? "–"}, 최대 HP ${temp.max_hp ?? "–"}`) : [],
   ];
-  view.append(element("div", { class: "actions sheet-actions" }, editButton, toggle, remove), facts,
-    element("div", { class: "detail-grid" }, ...notes.filter(Boolean)), codeForm, history);
-  return element("div", { class: "entry-panel" }, view, editArea);
+  const ivs = entry.iv ? element("div", { class: "entry-ivs" }, ...[["공격", entry.iv.attack], ["방어", entry.iv.defense], ["HP", entry.iv.stamina]]
+    .flatMap(([label, value]) => [element("span", { class: "muted" }, label),
+      element("span", { class: "bar", style: `--fill:${(value / 15) * 100}%`, role: "img", "aria-label": `${value}/15` }), element("b", {}, String(value))])) : null;
+  return element("div", { class: "entry-panel" },
+    element("div", { class: "entry-head" },
+      avatar({ dex: entry.dex, form: entry.form, shiny: entry.shiny === true, types: entry.types, name: entry.species }, "lg"),
+      element("div", {}, element("h2", {}, fullName(entry), entry.code ? element("span", {}, ` ${entry.code}`) : null),
+        element("p", { class: "cp" }, element("small", {}, "CP "), entry.cp?.toLocaleString() ?? "–"),
+        typeChips(entry.types), element("div", { class: "tags" }, ...tags(entry, true))), close),
+    element("div", { class: "entry-actions" }, editButton, toggle, remove),
+    ivs, element("dl", { class: "facts" }, ...facts.flat()), ...sameSpecies(entry), codeChanger(entry), history);
 }
 
 // Change the management number within the species; a number in use can be swapped after a confirm.
@@ -432,48 +467,57 @@ function codeChanger(entry) {
   return form;
 }
 
-function entryRows(entry) {
-  const moves = entry.moves ?? {};
-  const row = element("tr", { class: `entry${entry.id === shownId ? " highlight" : ""}`, id: entry.id, tabindex: "0",
-    "aria-haspopup": "dialog" },
-    element("td", { class: "sticky-col c-name" }, element("span", { class: "name-cell" },
-      avatar({ dex: entry.dex, form: entry.form, shiny: entry.shiny === true, types: entry.types, name: entry.species }, "sm"),
-      element("span", { class: "name" }, displayName(entry)),
-      element("span", { class: "code-chip" }, entry.code ? `${entry.code}` : "-"))),
-    element("td", { class: "num c-cp" }, String(entry.cp ?? "-")),
-    element("td", { class: "num c-iv" }, ivPill(entry.iv)),
-    element("td", { class: "num c-level" }, formatLevel(entry.level)),
-    element("td", { class: "num c-hp" }, String(entry.max_hp ?? "-")),
-    element("td", { class: "c-fast" }, moveName(moves.fast)),
-    element("td", { class: "c-charged" }, ...(moves.charged?.length ? moves.charged.flatMap((move, i) => [i ? ", " : null, moveName(move)]).filter(Boolean)
-      : [element("span", { class: "muted" }, "-")])),
-    element("td", { class: "num c-candy", title: entry.candy_family ? `${entry.candy_family}의 사탕` : "" }, candyCell(entry)),
-    element("td", { class: "c-state" }, stateChips(entry)),
-    element("td", { class: "c-nick" }, entry.nickname ?? "", hasCode(entry) || !entry.code ? null
-      : element("span", { class: "muted", title: "추천 별명" }, ` → ${entry.species ?? ""}${entry.code}`)),
-    element("td", { class: "muted c-recent" }, new Date(entry.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })),
-    element("td", { class: "c-open" }, element("span", { class: "muted" }, "›")));
+// One Pokémon as three short lines on a phone.
+function listRow(entry) {
+  const button = element("button", { type: "button" }, rowAvatar(entry),
+    element("span", {}, element("span", { class: "title" }, element("b", {}, fullName(entry)),
+      entry.code ? element("span", { class: "muted" }, entry.code) : null, ...tags(entry)),
+      element("small", { class: "moves-line" }, `${fastText(entry)} / ${chargedText(entry)}`),
+      element("small", {}, `Lv ${shortLevel(entry.level)} · HP ${entry.max_hp ?? "–"} · 사탕 ${candyText(entry)}`)),
+    element("span", { class: "right" }, element("span", { class: "cp" }, element("small", {}, "CP "), String(entry.cp ?? "–")),
+      element("small", {}, ivText(entry.iv)), element("span", { class: `percent ${ivClass(entry.iv)}` }, percentText(entry.iv))));
+  button.addEventListener("click", () => openEntry(entry));
+  return element("li", { id: entry.id }, button);
+}
+
+// And as a table row on wide screens: the whole row opens it, the name is the button for the keyboard.
+function tableRow(entry) {
+  const right = (text, extra = "") => element("td", { class: `right ${extra}` }, text);
+  const move = text => element("td", { class: "move-cell", title: text }, text);
+  const row = element("tr", { id: entry.id },
+    element("td", {}, element("button", { type: "button", class: "pick" }, rowAvatar(entry), element("b", {}, fullName(entry)),
+      entry.code ? element("span", { class: "muted" }, entry.code) : null, ...tags(entry))),
+    right(element("b", {}, String(entry.cp ?? "–"))), right(ivText(entry.iv), "muted"),
+    right(element("b", {}, percentText(entry.iv)), ivClass(entry.iv)), right(shortLevel(entry.level)), right(String(entry.max_hp ?? "–")),
+    move(fastText(entry)), move(chargedText(entry)), right(candyText(entry)),
+    right(new Date(entry.updated_at).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" }), "muted"));
   row.addEventListener("click", () => openEntry(entry));
-  row.addEventListener("keydown", event => { if (event.key === "Enter") openEntry(entry); });
-  return [row];
+  return row;
 }
 
-function candyCell(entry) {
+const rowAvatar = entry => avatar({ dex: entry.dex, form: entry.form, shiny: entry.shiny === true, types: entry.types, name: entry.species }, "sm");
+
+function candyText(entry) {
   const found = candies[entry.candy_family];
-  if (!found || (found.candy == null && found.xl == null)) return element("span", { class: "muted" }, "-");
-  return `${found.candy ?? "-"} / ${found.xl ?? "-"}`;
+  return !found || (found.candy == null && found.xl == null) ? "–" : `${found.candy ?? "–"}/${found.xl ?? "–"}`;
 }
 
+// A press on a heading sorts by it, a second press turns the order around.
 function tableHead() {
-  return element("thead", {}, element("tr", {}, ...COLUMNS.map(([key, label], i) => {
-    if (!key || !SORTS[key]) return element("th", { scope: "col", class: i === 0 ? "sticky-col" : null }, label);
+  return element("thead", {}, element("tr", {}, ...COLUMNS.map(([key, label, right]) => {
     const active = sort.value === key;
-    const th = element("th", { scope: "col", class: i === 0 ? "sticky-col" : null,
-      "aria-sort": active ? (key === "species" ? "ascending" : "descending") : null },
-      element("button", { type: "button" }, label));
-    th.querySelector("button").addEventListener("click", () => {
-      sort.value = key;
-      sort.dispatchEvent(new Event("change"));
+    const ascending = (key === "species") !== reversed;
+    const th = element("th", { scope: "col", class: right ? "right" : "", "aria-sort": active ? (ascending ? "ascending" : "descending") : null },
+      key ? element("button", { type: "button" }, label, active ? (ascending ? " ↑" : " ↓") : "") : element("span", {}, label));
+    th.querySelector("button")?.addEventListener("click", () => {
+      if (active) {
+        reversed = !reversed;
+        render();
+      } else {
+        sort.value = key;
+        sort.dispatchEvent(new Event("change"));
+      }
+      [...list.querySelectorAll("th button")].find(button => button.textContent.startsWith(label))?.focus();
     });
     return th;
   })));
@@ -506,6 +550,7 @@ function ivPercent(iv) {
   return Math.round(((iv.attack + iv.defense + iv.stamina) / 45) * 100);
 }
 
+let reversed = false;  // the order of the chosen sort turned around (a second press on its heading)
 const levelValue = entry => entry.level?.value ?? entry.level?.candidates?.[0] ?? -1;
 const SORTS = {
   recent: (a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""),
@@ -517,34 +562,48 @@ const SORTS = {
   species: (a, b) => (a.species ?? "").localeCompare(b.species ?? "", "ko") || (a.code ?? "").localeCompare(b.code ?? "", "ko", { numeric: true }),
 };
 
-// Quick filters: every chip that is on must match (다이맥스 + IV 90% 이상 = both).
+// Quick filters: every chip that is on must match (다이맥스 + IV 90% 이상 = both), with the type and the search.
 const FILTERS = [
-  ["max", "다이맥스", entry => Boolean(entry.max_state)],
-  ["shadow", "그림자", entry => entry.shadow === true],
-  ["mega", "메가 가능", entry => Boolean(entry.mega)],
-  ["mega_evolved", "메가진화해 봄", entry => entry.mega?.evolved === true],
-  ["shiny", "이로치", entry => entry.shiny === true],
-  ["lucky", "반짝반짝", entry => entry.lucky === true],
   ["perfect", "IV 100%", entry => Boolean(entry.iv) && ivPercent(entry.iv) === 100],
   ["high", "IV 90% 이상", entry => Boolean(entry.iv) && ivPercent(entry.iv) >= 90],
+  ["mega", "메가 가능", entry => Boolean(entry.mega)],
+  ["mega_evolved", "메가진화해 봄", entry => entry.mega?.evolved === true],
+  ["max", "다이맥스", entry => Boolean(entry.max_state)],
+  ["shadow", "그림자", entry => entry.shadow === true],
+  ["shiny", "이로치", entry => entry.shiny === true],
+  ["lucky", "반짝반짝", entry => entry.lucky === true],
   ["unsure", "레벨 미확정", entry => entry.level?.value == null],
   ["nocode", "별명에 번호 없음", entry => Boolean(entry.code) && !hasCode(entry)],
 ];
 const activeFilters = new Set();
 
+const typeFilter = element("select", { class: "filter-chip", "aria-label": "타입" });
+typeFilter.addEventListener("change", () => render());
+const hasType = (entry, type) => (entry.types ?? []).some(own => typeCode(own) === type);
+
 function renderFilters() {
   const holder = document.querySelector("#filters");
-  holder.replaceChildren(...FILTERS.map(([key, label, test]) => {
+  const left = holder.scrollLeft;
+  const focused = holder.contains(document.activeElement) ? document.activeElement : null;
+  const type = typeFilter.value;
+  typeFilter.replaceChildren(element("option", { value: "" }, "타입 전체"), ...Object.entries(TYPE_NAMES_KO).map(([code, name]) =>
+    element("option", { value: code }, `${name} ${entries.filter(entry => hasType(entry, code)).length}`)));
+  typeFilter.value = type;
+  typeFilter.classList.toggle("on", Boolean(type));
+  holder.replaceChildren(typeFilter, ...FILTERS.map(([key, label, test]) => {
     const count = entries.filter(test).length;
-    const chip = element("button", { type: "button", class: "filter-chip", "aria-pressed": String(activeFilters.has(key)) },
-      `${label} ${count}`);
+    if (!count && !activeFilters.has(key)) return null;
+    const chip = element("button", { type: "button", class: "filter-chip", "data-key": key, "aria-pressed": String(activeFilters.has(key)) },
+      label, element("span", { class: "tab-count" }, String(count)));
     chip.addEventListener("click", () => {
       if (activeFilters.has(key)) activeFilters.delete(key);
       else activeFilters.add(key);
       render();
     });
     return chip;
-  }));
+  }).filter(Boolean));
+  holder.scrollLeft = left;
+  if (focused) (focused === typeFilter ? typeFilter : holder.querySelector(`[data-key="${focused.dataset.key}"]`))?.focus({ preventScroll: true });
 }
 
 // Search, filters and sorting work on the whole box; only the rows are drawn in steps (2026-12-09: drawing all
@@ -554,22 +613,20 @@ const FIRST_ROWS = 60;
 const MORE_ROWS = 120;
 let shown = [];
 let drawn = 0;
-let tbody = null;
+let rows = null;  // the table's body or the phone's list
+const rowsEnd = element("div", { class: "rows-end", "aria-hidden": "true" });
 const moreRows = new IntersectionObserver(found => {
   if (!found.some(item => item.isIntersecting)) return;
   drawRows(drawn + MORE_ROWS);
   moreRows.unobserve(rowsEnd);  // observing again reports at once if the marker is still near the screen
-  if (rowsEnd.isConnected) moreRows.observe(rowsEnd);
+  if (drawn < shown.length) moreRows.observe(rowsEnd);
 }, { rootMargin: "1200px 0px" });
-const rowsEnd = element("tr", { class: "rows-end", "aria-hidden": "true" }, element("td", { colspan: "99" }));
 
 function drawRows(upTo) {
-  if (!tbody || drawn >= shown.length) return;
+  if (!rows || drawn >= shown.length) return;
   const end = Math.min(upTo, shown.length);
-  tbody.append(...shown.slice(drawn, end).flatMap(entryRows));
+  rows.append(...shown.slice(drawn, end).map(wide.matches ? tableRow : listRow));
   drawn = end;
-  if (drawn < shown.length) tbody.append(rowsEnd);  // keep the marker last
-  else rowsEnd.remove();
 }
 
 function drawUntil(id) {
@@ -577,23 +634,50 @@ function drawUntil(id) {
   if (index >= drawn) drawRows(index + 1);
 }
 
+// "123마리 · 조건 지우기" while something narrows the list; the whole count is in the heading.
+function listNote(narrowed) {
+  if (!narrowed) return [];
+  const clear = element("button", { type: "button", class: "link-button" }, "조건 지우기");
+  clear.addEventListener("click", () => {
+    search.value = "";
+    typeFilter.value = "";
+    activeFilters.clear();
+    render();
+    search.focus();
+  });
+  return [element("p", { class: "list-note", role: "status" }, element("span", {}, `${shown.length.toLocaleString()}마리`), clear)];
+}
+
 function render() {
   renderFilters();
+  document.querySelector("#box-count").textContent = entries.length ? entries.length.toLocaleString() : "";
   const words = search.value.trim().split(/\s+/).filter(Boolean);
   const tests = FILTERS.filter(([key]) => activeFilters.has(key)).map(([, , test]) => test);
-  shown = entries.filter(entry => words.every(word => matches(entry, word)) && tests.every(test => test(entry)))
-    .sort(SORTS[sort.value] ?? SORTS.recent);
-  status.textContent = entries.length
-    ? `${entries.length}개체 중 ${shown.length}개체를 보여줍니다.`
-    : "아직 저장한 개체가 없습니다. 스캔 화면의 판독 카드에서 저장하세요.";
+  const type = typeFilter.value;
+  const compare = SORTS[sort.value] ?? SORTS.recent;
+  shown = entries.filter(entry => words.every(word => matches(entry, word)) && (!type || hasType(entry, type)) && tests.every(test => test(entry)))
+    .sort(reversed ? (a, b) => compare(b, a) : compare);
+  const narrowed = Boolean(words.length || type || tests.length);
   // A redraw after a save keeps as many rows as were drawn, so the list does not jump while scrolled down.
   const keep = Math.max(FIRST_ROWS, drawn);
   drawn = 0;
-  tbody = shown.length ? element("tbody", {}) : null;
-  list.replaceChildren(...(tbody ? [element("table", { class: "box-table" }, tableHead(), tbody)] : []));
+  rows = !shown.length ? null : wide.matches ? element("tbody", {}) : element("ul", { class: "entry-list" });
+  list.replaceChildren(...listNote(narrowed), !rows
+    ? element("p", { class: "empty" }, entries.length ? "맞는 포켓몬이 없습니다." : "아직 저장한 포켓몬이 없습니다. 스캔 화면의 판독 카드에서 저장하세요.")
+    : wide.matches ? element("table", { class: "entry-table" }, tableHead(), rows) : rows, rowsEnd);
   drawRows(keep);
   moreRows.disconnect();
-  moreRows.observe(rowsEnd);
+  if (drawn < shown.length) moreRows.observe(rowsEnd);
+  if (roomy.matches) fillSide(shown.find(entry => entry.id === shownId) ?? shown[0] ?? null);
+}
+
+for (const query of [wide, roomy]) {
+  query.addEventListener("change", () => {
+    if (!roomy.matches && !dialog.open) shownId = null;  // the side panel is gone and no sheet took its place
+    if (dialog.open && !dialog.querySelector(".edit-form")) dialog.close();
+    sideEntry = null;
+    render();
+  });
 }
 
 spriteDownloader(document.querySelector("#sprite-tools"));
@@ -626,16 +710,19 @@ async function load({ species = null } = {}) {
   candies = resources.candies;
   showCandies(resources);
   showItems(resources);
+  sideEntry = null;  // drawn again with the fresh values and candies
   render();
   // The open panel shows the fresh values (after a save or a number change), or closes when removed.
   // A link with #id (from other pages) opens that Pokémon.
-  const id = shownId ?? (dialog.open ? null : location.hash.slice(1));
-  const opened = id ? entries.find(entry => entry.id === id) : null;
+  const linked = shownId || dialog.open ? null : location.hash.slice(1);
+  const opened = shownId || linked ? entries.find(entry => entry.id === (shownId ?? linked)) : null;
   if (opened && !dialog.querySelector(".edit-form")) {
-    openEntry(opened);
-    document.getElementById(id)?.scrollIntoView({ block: "center" });
+    if (linked || dialog.open) openEntry(opened);
+    if (linked) document.getElementById(linked)?.scrollIntoView({ block: "center" });
   } else if (shownId && !opened) {
     closePanel(true);
+    shownId = null;
+    history.replaceState(null, "", location.pathname + location.search);
   }
 }
 
@@ -754,7 +841,7 @@ candySearch.addEventListener("input", filterCandies);
 const fab = document.querySelector("#tools-fab");
 const toolsMenu = document.querySelector("#tools-menu");
 const toolsDialog = document.querySelector("#tools-dialog");
-const TOOL_TITLES = { candy: "사탕·에너지", items: "강화 아이템", files: "내보내기·포켓몬 이미지", backup: "백업과 복원" };
+const TOOL_TITLES = { candy: "사탕·에너지", items: "강화 아이템", files: "내보내기·포켓몬 이미지", backup: "백업과 복원", marks: "번호와 기호 뜻" };
 
 function showMenu(open) {
   toolsMenu.hidden = !open;
@@ -871,10 +958,11 @@ restoreInput.addEventListener("change", async () => {
 });
 
 loadBackups().catch(error => { backupStatus.textContent = error.message; });
-search.addEventListener("input", render);
+search.addEventListener("input", () => render());
 try { sort.value = localStorage.getItem("boxscan-box-sort") || "recent"; } catch { /* storage blocked */ }
 sort.addEventListener("change", () => {
   try { localStorage.setItem("boxscan-box-sort", sort.value); } catch { /* storage blocked */ }
+  reversed = false;
   render();
 });
-load().catch(error => { status.textContent = error.message; });
+load().then(() => { status.textContent = ""; }).catch(error => { status.textContent = error.message; });

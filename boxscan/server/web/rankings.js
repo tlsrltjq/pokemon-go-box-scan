@@ -95,15 +95,6 @@ function rankRow(item, number, top) {
     box.childElementCount ? box : element("div", { class: "rank-box empty" }));
 }
 
-// The switches stick under the app bar, whose height changes with the width (its menu wraps).
-function rankStick() {
-  const bar = document.querySelector(".appbar");
-  if (!bar) return;
-  const set = () => document.documentElement.style.setProperty("--appbar-height", `${bar.offsetHeight}px`);
-  set();
-  new ResizeObserver(set).observe(bar);
-}
-
 function rankItems() {
   const raid = rank.kind === "raid";
   const lists = rank.data.lists;
@@ -167,7 +158,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   rank.mega = params.get("mega") !== "0";
   rank.mine = params.get("mine") === "1";
   const status = document.getElementById("status");
-  rankStick();
   try {
     rank.data = await fetch("api/rankings").then(jsonResponse);
     if (!rank.data.kinds[rank.kind]) rank.kind = "raid";

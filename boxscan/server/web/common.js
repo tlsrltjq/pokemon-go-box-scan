@@ -264,7 +264,6 @@ function avatar(info, size = "md") {
   const box = element("span", { class: `avatar ${size} t-${typeCode((info.types ?? [])[0])}`, "aria-hidden": "true" }, letter);
   if (info.dex) {
     const img = element("img", { src: spriteUrl(info), alt: "", loading: "lazy", decoding: "async" });
-    img.addEventListener("load", () => box.classList.add("has-img"));
     img.addEventListener("error", () => img.remove());
     box.prepend(img);
   }
@@ -603,6 +602,10 @@ function navIcon(id) {
     + `stroke-linejoin="round">${NAV_ICONS[id]}</svg>`;
   return holder;
 }
+
+// Table headings, side panels and switches stick under the app bar, whose height changes with the width.
+new ResizeObserver(found => document.documentElement.style.setProperty("--appbar-height", `${found[0].target.offsetHeight}px`))
+  .observe(document.querySelector(".appbar") ?? document.body);
 
 (function buildMenu() {
   const nav = document.querySelector(".appbar nav");

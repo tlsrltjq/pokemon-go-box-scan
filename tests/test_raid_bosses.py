@@ -244,6 +244,16 @@ class CalendarCheckTests(unittest.TestCase):
         self.assertEqual(listing["raids"], sorted(listing["raids"], key=bosses.order_key))
         self.assertIn("메가풀몬", [m["name"] for m in listing["calendar_check"]["missing"]])
 
+    def test_a_calendar_boss_keeps_its_form(self):
+        """2026-12-30: 영물폼 토네로스·볼트로스·랜드로스 would have been the regular form until the source updated."""
+        self.data.stats[2].append(BaseStats(2, "Wave", "Therian", 260, 150, 160))
+        listing = boss_calendar.with_calendar(self.listing, calendar([
+            rotation("five", "Wave (Therian Forme) in 5-star Raid Battles", ["Wave (Therian)"],
+                     "2026-11-29T06:00:00.000", "2026-12-05T22:00:00.000")]), self.data, now=self.now, tz=KST)
+        boss = next(b for b in listing["raids"] if b["source"]["level"] == "calendar")
+        self.assertEqual((boss["label"], boss["form"], boss["form_name"], boss["tier"]),
+                         ("물몬 (영물폼)", "Therian", "영물폼", "5"))
+
     def test_event_page_bosses_replace_a_list_from_before_the_event(self):
         """2026-12-08 in Seoul: the event's page listed 한카리아스·고릴타 in 3-star raids from 10:00, the
         source list still had 해무기 alone. A tier whose page bosses the list has none of is replaced; a
@@ -253,14 +263,15 @@ class CalendarCheckTests(unittest.TestCase):
                          "start": "2026-11-29T10:00:00.000", "end": "2026-12-05T20:00:00.000"},
                         {"eventID": "later", "name": "Later Event", "eventType": "event",
                          "start": "2026-12-01T10:00:00.000", "end": "2026-12-05T20:00:00.000"}])
-        cal["page_raids"] = {"fest": {"1": ["Mr. Leaf", "Wave"], "3": ["Wave", "Unknownmon"]},
+        # The costumed one is the same boss, so it is not added a second time.
+        cal["page_raids"] = {"fest": {"1": ["Mr. Leaf", "Wave", "Winter Attire Wave"], "3": ["Wave", "Unknownmon"]},
                              "later": {"3": ["Mr. Leaf"]}}  # not on yet
         check = boss_calendar.calendar_check(self.listing, cal, self.data, now=self.now, tz=KST)
         self.assertEqual([(r["label"], r["event"], r["start"]) for r in check["replaced"]],
                          [("불꽃몬 (알로라의 모습)", "Celebration Event", "2026-11-29T10:00")])
         self.assertEqual([(m["name"], m["tier"]) for m in check["missing"]], [("물몬", "1")])  # one boss, first tier
         self.assertEqual(check["unmapped"], ["Unknownmon"])
-        self.assertEqual(check["started_after_fetch"][0]["bosses"], ["풀몬", "물몬", "물몬"])
+        self.assertEqual(check["started_after_fetch"][0]["bosses"], ["풀몬", "물몬", "물몬 (의상)", "물몬"])
 
         listing = boss_calendar.with_calendar(self.listing, cal, self.data, now=self.now, tz=KST)
         labels = [(b["label"], b["tier"]) for b in listing["raids"] if b["status"] == "ok" and not b["shadow"]]
@@ -541,6 +552,9 @@ class RecommendCacheTests(unittest.TestCase):
         self.assertNotIn("style", party["options"])
         self.assertEqual(party["summary"]["style"], "party")
         self.assertLessEqual(len(party["summary"]["loop_comparison"]["party"]), 2)  # every card has the loop too
+        for member in party["summary"]["loop_comparison"]["members"]:  # an open card shows them like its own party
+            self.assertTrue(member["level"] and member["fast"] and member["charged"])
+            self.assertEqual(set(member["iv"]), {"attack", "defense", "stamina"})
         loop = boss_recommend.recommend(self.data_dir, self.data, self.box.list(), boss,
                                         {"rejoin_delay_s": 10, "style": "loop", "mega": "evolved"})
         self.assertFalse(loop["cached"])
@@ -747,7 +761,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         raid_page = self.client.get("/raid")  # the current bosses by tier; the manual form in a panel
         self.assertEqual(raid_page.status_code, 200)
         for text in ("/assets/raids.js", "/assets/calendar.js", "/assets/raid.js", 'id="refresh"', 'id="tier-tabs"',
-                     'id="boss-list"', 'id="boss-dialog"', 'id="manual-dialog"', 'id="raid-form"'):
+                     'id="boss-list"', 'id="manual-dialog"', 'id="raid-form"'):
             self.assertIn(text, raid_page.text)
         self.assertLess(raid_page.text.index('id="boss-list"'), raid_page.text.index('id="raid-form"'))
         self.assertLess(raid_page.text.index('id="manual-dialog"'), raid_page.text.index('id="raid-form"'))

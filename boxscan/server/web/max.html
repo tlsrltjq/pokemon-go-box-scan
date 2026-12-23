@@ -16,18 +16,20 @@
   </div></div>
   <main>
     <header class="page-head raid-head">
-      <div>
-        <h1>맥스배틀 추천</h1>
-        <p>지금·곧 열리는 맥스배틀 보스마다 내 박스의 다이맥스·거다이맥스 개체 중 혼자 가장 빨리 쓰러뜨릴 3마리를 출전 순서대로 고릅니다. 보스를 누르면 자세히 봅니다. 레이드는 <a href="raid">레이드 추천</a>에 있습니다.</p>
-      </div>
+      <h1>맥스배틀 추천</h1>
       <button type="button" id="manual-open" class="secondary">다른 보스 계산</button>
     </header>
-    <!-- Settings for every current boss (recalculates on change), then the bosses. -->
+    <div id="tier-tabs" class="tier-tabs" role="group" aria-label="맥스배틀" hidden></div>
+    <!-- Settings for every current boss, folded under a line that says the current ones (recalculates on
+         change), then the bosses. -->
+    <details class="raid-settings">
+      <summary><span id="options-now">조건을 불러오는 중입니다.</span><span class="summary-action">조건 바꾸기</span></summary>
     <form id="raids-form" class="raid-bar">
       <label class="field"><span>날씨</span><select name="weather"></select></label>
       <label class="field"><span>함께하는 트레이너</span><select name="trainers">
         <option value="1">혼자</option><option value="2">2명</option><option value="3">3명</option><option value="4">4명</option></select></label>
     </form>
+    </details>
     <div class="source-line">
       <span id="source">보스 목록을 불러오는 중입니다.</span>
       <button type="button" id="list-check-toggle" class="check-badge" hidden aria-expanded="false" aria-controls="list-check"></button>
@@ -35,15 +37,14 @@
     </div>
     <div id="list-check" class="list-check" hidden></div>
     <p id="raids-status" role="status"></p>
-    <div id="tier-tabs" class="tier-tabs" role="tablist" aria-label="맥스배틀" hidden></div>
     <div id="boss-list" class="boss-list"><p class="muted">보스 목록을 불러오는 중입니다.</p></div>
     <details class="tools">
-      <summary>보스 목록과 이미지 <span class="summary-meta">출처 · 등급 · 포켓몬 이미지 받기</span></summary>
+      <summary>보스 목록과 이미지 <span class="summary-meta">이 화면 설명 · 출처 · 등급 · 포켓몬 이미지 받기</span></summary>
+      <p>지금·곧 열리는 맥스배틀 보스마다 내 박스의 다이맥스·거다이맥스 개체 중 혼자 가장 빨리 쓰러뜨릴 3마리를 출전 순서대로 고릅니다. 보스를 누르면 그 자리에서 자세히 펼쳐집니다.</p>
       <p id="source-detail" class="muted"></p>
       <div class="sprite-tools" id="sprite-tools"></div>
       <p class="muted">보스는 출처의 현재 맥스배틀 목록과, 이벤트 달력의 맥스배틀 데이·맥스 먼데이(진행 중이거나 7일 안에 시작)에서 가져옵니다. 등급은 게임에서 직접 고른 값, 이벤트 페이지(LeekDuck)에 적힌 값, 거다이맥스 순으로 쓰고, 없으면 3성으로 짐작합니다. 평소 파워스폿 보스는 공개된 목록이 없어 '다른 보스 계산'으로 계산합니다. 같은 박스·설정의 결과는 저장해 두었다가 바로 보여 주고, 박스가 바뀌면 다시 계산합니다. 맥스배틀은 최대 4명입니다.</p>
     </details>
-    <dialog id="boss-dialog" class="sheet" aria-label="보스 추천 자세히"></dialog>
     <dialog id="manual-dialog" class="sheet" aria-label="보스 직접 계산">
       <div class="sheet-head"><strong>보스 직접 계산</strong><button type="button" class="secondary icon-button" id="manual-close" aria-label="닫기">✕</button></div>
       <div class="sheet-body">

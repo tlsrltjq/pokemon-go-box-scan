@@ -16,8 +16,9 @@ from .bosses import root
 
 KEEP_CACHE = 300
 # Bump when summary() gains fields or names change, so saved results are computed again
-# (3: 테오키스 (어택폼), 4: mega parties, 5: rejoins, 6: 1~2마리 반복, 7: stronger twins take the seat).
-SUMMARY_VERSION = 7
+# (3: 테오키스 (어택폼), 4: mega parties, 5: rejoins, 6: 1~2마리 반복, 7: stronger twins take the seat,
+# 8: levels and moves in the other parties).
+SUMMARY_VERSION = 8
 
 # Fields that never change a recommendation: editing only these keeps the saved results.
 UNUSED_FIELDS = ("revision", "created_at", "updated_at", "cp_source", "background", "lucky", "candy_family")

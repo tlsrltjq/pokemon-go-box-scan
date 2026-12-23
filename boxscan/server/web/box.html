@@ -14,40 +14,46 @@
   </div></div>
   <main class="wide">
     <header class="page-head box-head">
-      <h1>내 박스</h1>
-      <button type="button" id="add-button" class="secondary">+ 직접 추가</button>
+      <h1>내 박스 <small id="box-count"></small></h1>
+      <div class="head-actions">
+        <button type="button" id="add-button" class="secondary">+ 직접 추가</button>
+        <!-- 도구 (2026-12-09): a round button at the bottom right (in the heading on wide screens) opens a short menu; each tool opens in a panel
+             like a Pokémon's details, instead of folded sections under the long list. -->
+        <div class="fab-wrap">
+          <div id="tools-menu" class="fab-menu" role="menu" aria-label="도구" hidden>
+            <button type="button" role="menuitem" data-tool="add">+ 직접 추가</button>
+            <button type="button" role="menuitem" data-tool="candy">사탕·에너지 <span class="menu-meta" data-meta="candy"></span></button>
+            <button type="button" role="menuitem" data-tool="items">강화 아이템 <span class="menu-meta" data-meta="items"></span></button>
+            <button type="button" role="menuitem" data-tool="files">내보내기·포켓몬 이미지</button>
+            <button type="button" role="menuitem" data-tool="backup">백업과 복원</button>
+            <button type="button" role="menuitem" data-tool="marks">번호와 기호 뜻</button>
+          </div>
+          <button type="button" id="tools-fab" class="fab" aria-haspopup="menu" aria-expanded="false" aria-controls="tools-menu">도구</button>
+        </div>
+      </div>
     </header>
-    <!-- The list comes first: search, sort and filters right above it. Candy, items, exports, images and
-         backups are in 도구 (the round button). -->
-    <div class="toolbar box-toolbar">
-      <label class="field search" for="search"><span>찾기</span>
-        <input id="search" type="search" autocomplete="off" placeholder="종·번호·별명 (예: 마기라스 02 · ㅁㄱㄹㅅ)"></label>
-      <label class="field sort" for="sort"><span>정렬</span>
-        <select id="sort">
+    <!-- The list comes first: search, sort and filters right above it. Candy, items, exports, images, backups and
+         the meaning of the marks are in 도구 (the round button). -->
+    <div class="box-toolbar">
+      <div class="field search"><input id="search" type="search" autocomplete="off" aria-label="포켓몬 찾기" placeholder="이름·번호·별명" title="초성으로도 찾습니다 (ㅁㄱㄹㅅ)"></div>
+      <div class="field sort"><select id="sort" aria-label="정렬">
           <option value="recent">최근 갱신순</option>
           <option value="cp">CP 높은순</option>
           <option value="iv">IV 높은순</option>
           <option value="level">레벨 높은순</option>
-          <option value="hp">최대 HP 높은순</option>
-          <option value="species">종 이름순</option>
-        </select></label>
+          <option value="hp">HP 높은순</option>
+          <option value="candy">사탕 많은순</option>
+          <option value="species">이름순</option>
+        </select></div>
     </div>
-    <div class="filters" id="filters" role="group" aria-label="상태로 거르기"></div>
+    <div class="filters" id="filters" role="group" aria-label="타입과 상태로 거르기"></div>
     <p id="status" role="status">불러오는 중입니다.</p>
-    <div id="pokemon" class="table-wrap"></div>
-    <dialog id="entry-dialog" class="sheet" aria-label="포켓몬 상세"></dialog>
-    <!-- 도구 (2026-12-09): a round button at the bottom right opens a short menu; each tool opens in a panel
-         like a Pokémon's details, instead of folded sections under the long list. -->
-    <div class="fab-wrap">
-      <div id="tools-menu" class="fab-menu" role="menu" aria-label="도구" hidden>
-        <button type="button" role="menuitem" data-tool="add">+ 직접 추가</button>
-        <button type="button" role="menuitem" data-tool="candy">사탕·에너지 <span class="menu-meta" data-meta="candy"></span></button>
-        <button type="button" role="menuitem" data-tool="items">강화 아이템 <span class="menu-meta" data-meta="items"></span></button>
-        <button type="button" role="menuitem" data-tool="files">내보내기·포켓몬 이미지</button>
-        <button type="button" role="menuitem" data-tool="backup">백업과 복원</button>
-      </div>
-      <button type="button" id="tools-fab" class="fab" aria-haspopup="menu" aria-expanded="false" aria-controls="tools-menu">도구</button>
+    <!-- A table on wide screens (the chosen Pokémon beside it when there is room), a list on a phone. -->
+    <div class="box-columns">
+      <div id="pokemon"></div>
+      <aside id="entry-side" class="entry-side" aria-label="고른 포켓몬"></aside>
     </div>
+    <dialog id="entry-dialog" class="sheet" aria-label="포켓몬 상세"></dialog>
     <dialog id="tools-dialog" class="sheet" aria-labelledby="tools-title">
       <div class="sheet-head"><strong id="tools-title"></strong>
         <button type="button" class="secondary icon-button" id="tools-close" aria-label="닫기">✕</button></div>
@@ -89,6 +95,17 @@
         <label class="field" for="restore-file"><span>백업 zip 선택 (먼저 검사하고, 확인한 뒤에 복원합니다)</span>
           <input id="restore-file" type="file" accept=".zip,application/zip"></label>
         <div id="restore-preview" role="status"></div>
+      </section>
+      <section class="sheet-body tool marks-help" data-tool="marks" hidden>
+        <dl>
+          <dt>망나뇽 01</dt><dd>같은 종이 여러 마리일 때 구분하는 관리 번호</dd>
+          <dt>역린*</dt><dd>지금은 그냥 배울 수 없는 특별한 기술 (포켓몬을 누르면 이유가 나옵니다)</dd>
+          <dt>120/30</dt><dd>사탕/XL: 가진 사탕과 사탕XL</dd>
+          <dt>메가 2</dt><dd>메가진화해 본 개체와 메가 레벨</dd>
+          <dt>망나뇽*</dt><dd>이로치 (목록 밖의 화면과 Excel에서 씀)</dd>
+          <dt>망나뇽♣</dt><dd>반짝반짝 포켓몬 (목록 밖의 화면과 Excel에서 씀)</dd>
+          <dt>망나뇽◆</dt><dd>배경이 있는 포켓몬 (목록 밖의 화면과 Excel에서 씀)</dd>
+        </dl>
       </section>
     </dialog>
   </main>

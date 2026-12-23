@@ -717,7 +717,8 @@ def _brief(report: dict | None) -> dict | None:
             "party": [m["name"] for m in report["party"]],
             # Enough of each member to show the party itself (with and without a mega side by side).
             "members": [{"order": m.get("order"), "name": m["name"], "code": m.get("code"), "dex": m.get("dex"),
-                         "form": m.get("form"), "shiny": m.get("shiny"), "temp": (m.get("mega") or {}).get("kind")}
+                         "form": m.get("form"), "shiny": m.get("shiny"), "temp": (m.get("mega") or {}).get("kind"),
+                         "level": m.get("level"), "iv": m.get("iv"), "fast": m.get("fast"), "charged": m.get("charged")}
                         for m in report["party"]]}
 
 
