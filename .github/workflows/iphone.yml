@@ -29,8 +29,10 @@ jobs:
 
   # Made-up screens are drawn, scanned and saved as a scan file, which the computer's program then opens. Apple Vision
   # cannot read on GitHub's virtual Macs, so a stand-in hands over the text and Vision's own test is skipped there.
-  # Then the app is built with the computer's Python inside it (boxscan/, docs/phone-apps.md 8.7) and started in a
-  # simulator, where it times a recommendation and lets a web screen calculate one, with a made-up box.
+  # Then the app is built with the computer's Python inside it (boxscan/, docs/phone-apps.md 8.7), as Xcode's Run
+  # button builds it plus the app's own test, and started in a simulator. There it times a recommendation, lets a web
+  # screen calculate one, follows a moved address and has a download refused, all with a made-up box. A second build
+  # with another box checks that the app shows the data it was built with.
   # The app needs Xcode 27; a phone is needed for everything about the screen capture and for the speed of a phone.
   app:
     runs-on: xcode-27

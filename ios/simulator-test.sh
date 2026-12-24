@@ -30,15 +30,19 @@ SECONDS=0
 xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 echo "simulator: $SIM_NAME, iOS $SIM_IOS ($SIM_BUILD), ready after $SECONDS s"
 
-SECONDS=0
-if ! xcodebuild -project "$HERE/BoxScan.xcodeproj" -scheme BoxScan -configuration Release \
-    -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$OUT/derived" \
-    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SELFTEST' build > "$OUT/build.txt" 2>&1; then
-    grep -n -E "error:|error |\*\* BUILD" "$OUT/build.txt" | cut -c 1-600 | tail -40 || true
-    tail -30 "$OUT/build.txt" | cut -c 1-400
-    exit 1
-fi
-echo "building for the simulator took $SECONDS s"
+build() {  # LOG: the app for that simulator; a second build only puts Python and the data in again
+    SECONDS=0
+    if ! xcodebuild -project "$HERE/BoxScan.xcodeproj" -scheme BoxScan -configuration Release \
+        -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$OUT/derived" \
+        'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SELFTEST' build > "$1" 2>&1; then
+        grep -n -E "error:|error |\*\* BUILD" "$1" | cut -c 1-600 | tail -40 || true
+        tail -30 "$1" | cut -c 1-400
+        exit 1
+    fi
+    echo "building for the simulator took $SECONDS s"
+}
+
+build "$OUT/build.txt"
 grep -E "warning: " "$OUT/build.txt" | grep -E "Engine|WebScreen|TrialView|PythonHost" | cut -c 1-300 | sort -u \
     | head -20 || true
 
@@ -100,4 +104,16 @@ for round in 2 3; do
     echo "== start $round: only until Python is ready"
     launch start "$OUT/start-$round.txt"
 done
+
+# An app built with other data (sh ios/python.sh --data ...) must show that data, not what an earlier build left on
+# the phone. Here the other data is a smaller made-up box.
+echo "== the app built again with another box (120), installed over the first"
+uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" --box 120
+build "$OUT/build-again.txt"
+xcrun simctl install "$SIM_UDID" "$APP"
+launch start "$OUT/start-other.txt"
+if ! grep -a -q "^SELFTEST python .* box 120 made-up true" "$OUT/start-other.txt"; then
+    echo "The app kept the data of the build before." >&2
+    exit 1
+fi
 ls -l "$OUT"/*.png || true

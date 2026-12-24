@@ -177,6 +177,33 @@ final class Trial: ObservableObject {
         _ = try? await web?.evaluateJavaScript(
             "(() => { document.querySelector('#party').scrollIntoView({ block: 'center' }); return 'ok'; })()")
         await picture("party")
+
+        // An address that the server moves, twice (/raids, to the profile's, to its raid page): a web view follows
+        // no redirect of a scheme like this one, so each answer is a small page that goes on. The page it ends on
+        // is the one that is open now, without the boss in its address.
+        var arrived = ""
+        if let web, let old = URL(string: Pages.origin + "/raids") {
+            web.load(URLRequest(url: old))
+            for _ in 0..<60 where arrived.isEmpty {
+                try? await Task.sleep(for: .milliseconds(500))
+                arrived = (try? await web.evaluateJavaScript(
+                    "document.querySelector('#boss-list') && !location.search ? location.pathname : ''")
+                    as? String) ?? ""
+            }
+        }
+        say("moved /raids -> \(arrived)")
+        guard arrived == started.info.home + "raid" else { fail("a moved address did not arrive") }
+
+        // What that page's button for today's bosses asks for: the app's Python goes to no other computer.
+        var refused = "?"
+        if let web {
+            let ask = "const answer = await fetch('api/raids/current/refresh', { method: 'POST' });"
+                + " return answer.status + ' ' + (await answer.json()).detail;"
+            refused = (try? await web.callAsyncJavaScript(ask, arguments: [:], in: nil, contentWorld: .page)
+                as? String) ?? "?"
+        }
+        say("refresh \(refused)")
+        guard refused.hasPrefix("502 "), refused.contains("받지 않습니다") else { fail("a download was not refused") }
         say("DONE")
         exit(0)
     }
