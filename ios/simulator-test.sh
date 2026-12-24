@@ -115,9 +115,18 @@ done
 # at the end, so that a build after this script carries the same data as one before it.
 trap 'cd "$REPO" && uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" || true' EXIT
 echo "== the app built again with another box (120), installed over the first"
+cp "$HERE/python-build/seed/seed.json" "$OUT/first-seed.json"
 uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" --box 120
 build "$OUT/build-again.txt"
 xcrun simctl install "$SIM_UDID" "$APP"
+# The first build's data must still be on the simulator here, or the start below would not show that the app
+# replaces it.
+LEFT="$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)/Library/Application Support/data/seed.json"
+if ! cmp -s "$OUT/first-seed.json" "$LEFT"; then
+    echo "The first build's data is gone from the simulator: nothing would show that the app replaces it." >&2
+    exit 1
+fi
+echo "the first build's data is still on the simulator"
 launch start "$OUT/start-other.txt"
 if ! grep -a -q "^SELFTEST python .* box 120 made-up true" "$OUT/start-other.txt"; then
     echo "The app kept the data of the build before." >&2

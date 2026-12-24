@@ -52,7 +52,9 @@ class PrewarmerTests(unittest.TestCase):
 
     def test_started_it_runs_after_start_up_and_again_after_a_quiet_change(self):
         done = []
-        warmer = Prewarmer(lambda: [lambda: done.append(1)], quiet=0.05, period=60)
+        # The quiet time is far longer than the pause between two changes: with 0.05 s a loaded machine that stood
+        # still between two of them made a round of its own there (GitHub's Mac, 2026-12-24: 3 rounds, not 2).
+        warmer = Prewarmer(lambda: [lambda: done.append(1)], quiet=0.5, period=60)
         warmer.start()
         self.addCleanup(warmer.stop)
         self.assertTrue(_until(lambda: warmer.rounds == 1))
@@ -60,7 +62,7 @@ class PrewarmerTests(unittest.TestCase):
             warmer.nudge()
             time.sleep(0.01)
         self.assertTrue(_until(lambda: warmer.rounds == 2))
-        time.sleep(0.2)
+        time.sleep(0.8)  # longer than the quiet time: a round that one more change had asked for would be over
         self.assertEqual(warmer.rounds, 2)
         warmer.stop()
         self.assertFalse(warmer._thread.is_alive())
