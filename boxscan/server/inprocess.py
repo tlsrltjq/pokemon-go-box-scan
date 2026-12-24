@@ -153,6 +153,11 @@ class Server:
         return Answer(status, [(name.decode("latin-1"), value.decode("latin-1")) for name, value in head],
                       b"" if method == "HEAD" else b"".join(chunks))
 
+    def wait_idle(self, timeout: float | None = None) -> bool:
+        """Waits until no request is being answered; False when `timeout` seconds passed first."""
+        with self._idle:
+            return self._idle.wait_for(lambda: self._running == 0, timeout)
+
     def close(self) -> None:
         """Take no more requests, wait for those still running, then stop the app's background jobs and the loop."""
         with self._idle:
