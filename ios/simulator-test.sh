@@ -7,10 +7,10 @@
 # Builds the app for an iPhone simulator as Xcode's Run button builds it (Release), with one addition: the
 # SELFTEST condition, which compiles the app's own test in (ios/BoxScan/TrialView.swift). Then it starts the app
 # with BOXSCAN_SELFTEST set: the app starts Python, times a recommendation, lets the battle screen calculate one by
-# itself, follows an address that the server moved and has a download refused. Last it builds the app again with
-# another made-up box and checks that the app shows that one. OUT gets what the app said, the builds' logs and a
-# picture of each screen that the app asked a picture of. GitHub keeps those, so this runs with the made-up data
-# only.
+# itself, follows an address that the server moved, and has a download and a body that is too large refused. Last
+# it builds the app again with another made-up box and checks that the app shows that one. OUT gets what the app
+# said, the builds' logs and a picture of each screen that the app asked a picture of. GitHub keeps those, so this
+# runs with the made-up data only.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +21,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
 if ! grep -q '"made_up": true' "$HERE/python-build/seed/seed.json"; then
-    echo "The trial's data is not the made-up one: run 'sh ios/python.sh' without --data first." >&2
+    echo "The trial's data is not the made-up one: run 'sh ios/python.sh --made-up' first." >&2
     exit 1
 fi
 
