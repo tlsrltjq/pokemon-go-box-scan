@@ -149,7 +149,8 @@ final class Trial: ObservableObject {
         let look = """
             (() => { const result = document.querySelector("#result"), status = document.querySelector("#status");
             return JSON.stringify({ origin: location.origin, shown: !!result && !result.hidden,
-            status: status ? status.textContent : "", members: document.querySelectorAll("#party > *").length }); })()
+            status: status ? status.textContent : "", members: document.querySelectorAll("#party > *").length,
+            problems: (window.boxscanProblems || []).join(" | "), address: location.href }); })()
             """
         var seen: [String: Any] = [:]
         for _ in 0..<240 {  // two minutes
@@ -162,7 +163,8 @@ final class Trial: ObservableObject {
             if found["shown"] as? Bool == true || !(status.isEmpty || status.hasPrefix("계산하고")) { break }
         }
         say("page origin \(seen["origin"] ?? "?") shown \(seen["shown"] ?? "?") members \(seen["members"] ?? "?")"
-            + " status \(seen["status"] ?? "?")")
+            + " status \(seen["status"] ?? "?") address \(seen["address"] ?? "?")"
+            + " problems \(seen["problems"] ?? "?")")
         guard seen["shown"] as? Bool == true, (seen["members"] as? Int ?? 0) > 0,
               seen["origin"] as? String == Pages.origin
         else { fail("the battle screen did not show a party") }

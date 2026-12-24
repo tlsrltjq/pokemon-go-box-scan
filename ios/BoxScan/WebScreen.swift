@@ -48,6 +48,13 @@ final class Pages: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDeleg
         let answer = engine.request(method: request.httpMethod ?? "GET", target: target,
                                     headers: (request.allHTTPHeaderFields ?? [:]).map { ($0.key, $0.value) },
                                     body: body)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil {  // ios/simulator-test.sh reads these
+            let method = request.httpMethod ?? "GET", origin = request.value(forHTTPHeaderField: "Origin") ?? "-"
+            fputs("SELFTEST request \(method) \(target) body \(body.count) origin \(origin)"
+                  + " -> \(answer.status) \(answer.body.count)\n", stderr)
+        }
+        #endif
         var fields: [String: String] = [:]
         for (name, value) in answer.headers {
             fields[name] = fields[name].map { $0 + ", " + value } ?? value
@@ -148,6 +155,16 @@ struct WebScreen: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let settings = WKWebViewConfiguration()
         settings.setURLSchemeHandler(pages, forURLScheme: Pages.scheme)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil {
+            // What goes wrong in a page's script is kept for the app's own test to report.
+            let keep = "window.boxscanProblems = [];"
+                + "addEventListener('error', e => boxscanProblems.push(String(e.message)));"
+                + "addEventListener('unhandledrejection', e => boxscanProblems.push(String(e.reason)));"
+            settings.userContentController.addUserScript(
+                WKUserScript(source: keep, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        #endif
         let view = WKWebView(frame: .zero, configuration: settings)
         view.navigationDelegate = pages
         view.uiDelegate = pages

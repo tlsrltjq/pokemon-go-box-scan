@@ -28,7 +28,7 @@
    open ios/BoxScan.xcodeproj
    ```
 
-   `sh ios/python.sh`는 처음 한 번, 그리고 Xcode가 빌드하다가 다시 실행하라고 할 때만 하면 됩니다. 아이폰용 Python(86 MB)과 패키지를 받아 저장소 안의 두 폴더에 두는데 1~2분쯤 걸립니다. 무엇을 받고 무엇을 만드는지는 8장에 있습니다.
+   `sh ios/python.sh`는 처음 한 번, 그리고 Xcode가 빌드하다가 다시 실행하라고 할 때만 하면 됩니다. 아이폰용 Python(86 MB)과 패키지를 받아 저장소 안의 두 폴더에 둡니다. 무엇을 받고 무엇을 만드는지는 8장에 있습니다. 이 명령을 건너뛰면 Xcode의 빌드가 `There is no XCFramework found at …/ios/Python.xcframework`라는 오류로 멈춥니다.
 
 2. Xcode 메뉴 `Xcode › Settings › Accounts`에서 Apple 계정을 추가합니다(처음 한 번).
 3. 왼쪽 목록 맨 위의 파란 `BoxScan`을 누르고 `Signing & Capabilities` 탭을 엽니다. `TARGETS`의 **BoxScan과 BoxScanLive 두 곳 모두** `Team`에서 본인 이름을 고릅니다.
