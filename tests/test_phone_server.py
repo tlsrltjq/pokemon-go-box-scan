@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "harness"))
 import phone_seed  # noqa: E402
 
 ORIGIN = "boxscan://localhost"  # the address an app's web view gives the app's own pages
+WEB = Path(__file__).parents[1] / "boxscan" / "server" / "web"
 
 
 def ask(method: str, target: str, headers=(), body: bytes = b"") -> tuple[int, dict, bytes]:
@@ -93,7 +94,27 @@ class PhoneServerTests(unittest.TestCase):
         self.assertIn("JSONDecodeError", log.getvalue())  # the error itself goes to the log
 
     def test_a_recommendation_is_timed(self):
-        timed = call(phone.measure, species=self.seed["boss"], tier=self.seed["tier"], runs=2)
+        server, did = phone._server, []
+        answer, wait = server.request, server.wait_idle
+
+        def request(method, *rest):
+            did.append((method, json.loads(rest[2]) if method == "POST" else None))
+            return answer(method, *rest)
+
+        def wait_idle(*limit):
+            did.append(("idle", None))
+            return wait(*limit)
+
+        with mock.patch.object(server, "request", request), mock.patch.object(server, "wait_idle", wait_idle):
+            timed = call(phone.measure, species=self.seed["boss"], tier=self.seed["tier"], runs=2)
+        # What is timed is what the battle screen asks for as it opens, and each run begins when nothing else is
+        # being answered. The screen's own settings: back in after 10 s (raid.html), which makes the battle longer.
+        page = (WEB / "raid.html").read_text(encoding="utf-8")
+        self.assertRegex(page, r'<input type="checkbox" name="rejoin" checked>')
+        self.assertRegex(page, r'<input name="rejoin_delay_s"[^>]* value="10">')
+        asked = {"species": self.seed["boss"], "tier": self.seed["tier"], "weather": "", "trainers": 1, "mega": "off",
+                 "rejoin_delay_s": 10}
+        self.assertEqual(did[:4], [("idle", None), ("POST", asked)] * 2)
         self.assertEqual([run["status"] for run in timed["runs"]], [200, 200])
         self.assertTrue(all(run["seconds"] > 0 for run in timed["runs"]))
         self.assertEqual((timed["box"], timed["detail"]), (24, None))

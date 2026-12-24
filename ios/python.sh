@@ -4,6 +4,7 @@
 #
 #   sh ios/python.sh                the official Python for iPhone, the packages of uv.lock, and a made-up box
 #   sh ios/python.sh --data DATA    the same with the boxes and the game data of DATA (this computer's data folder)
+#   sh ios/python.sh --made-up      back to the made-up box after --data (without it the script asks which is meant)
 #
 # It downloads Python for iOS from python.org (86 MB, checked against the SHA-256 below) and the program's
 # plain-Python packages from PyPI (checked against the hashes in uv.lock) into two folders that git ignores:
@@ -37,6 +38,7 @@ if [ "${1:-}" = "--key" ]; then
 fi
 
 DATA=""
+MADE_UP="no"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --data)
@@ -47,12 +49,29 @@ while [ "$#" -gt 0 ]; do
             DATA="$(cd "$2" && pwd)"
             shift 2
             ;;
+        --made-up)
+            MADE_UP="yes"
+            shift
+            ;;
         *)
-            echo "쓰는 법: sh ios/python.sh [--data 데이터폴더]" >&2
+            echo "쓰는 법: sh ios/python.sh [--data 데이터폴더 | --made-up]" >&2
             exit 2
             ;;
     esac
 done
+if [ -n "$DATA" ] && [ "$MADE_UP" = "yes" ]; then
+    echo "--data와 --made-up 가운데 하나만 적어 주세요." >&2
+    exit 2
+fi
+# The build tells to run this script again when uv.lock changed. Typed without --data then, it must not swap a box
+# of the owner's for the made-up one unnoticed: the app would time the made-up box.
+if [ -z "$DATA" ] && [ "$MADE_UP" = "no" ] && [ -f "$BUILD/seed/seed.json" ] \
+    && ! grep -q '"made_up": true' "$BUILD/seed/seed.json"; then
+    echo "지금 준비된 시험 데이터는 내 박스의 사본입니다. 어느 쪽으로 다시 준비할지 적어 주세요." >&2
+    echo "  내 박스로:      sh ios/python.sh --data 데이터폴더" >&2
+    echo "  지어낸 박스로:  sh ios/python.sh --made-up" >&2
+    exit 2
+fi
 
 if ! command -v uv > /dev/null; then
     echo "uv가 없습니다. README의 안내대로 uv를 설치한 뒤 다시 실행하세요." >&2
@@ -98,9 +117,11 @@ if [ ! -d "$FRAMEWORK" ] || [ "$(cat "$BUILD/python.from" 2> /dev/null || true)"
     echo "$STAMP" > "$BUILD/python.from"
 fi
 
-# 2. The data that the trial starts with. The program's own Python on this Mac writes it.
+# 2. The data that the trial starts with. The program's own Python on this Mac writes it. What an earlier run left
+# goes first, also when that run was stopped half-way: the tool does not write into a folder it does not know.
 cd "$REPO"
 echo "== 시험 데이터를 만듭니다"
+rm -rf "$BUILD/seed"
 if [ -n "$DATA" ]; then
     uv run --quiet --locked python harness/phone_seed.py copy "$DATA" "$BUILD/seed"
     echo "   이 폴더에는 내 박스가 들어 있습니다. 이 Mac에서 빌드한 앱에만 들어가고 git에는 올라가지 않습니다."

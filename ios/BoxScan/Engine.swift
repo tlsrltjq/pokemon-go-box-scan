@@ -113,6 +113,8 @@ final class Engine: @unchecked Sendable {
         clock = Date()
         let asked = try JSONSerialization.data(withJSONObject: ["data": data.path, "origin": Pages.origin])
         let info = try JSONDecoder().decode(Info.self, from: PythonHost.call("start", with: asked))
+        // Only now are the compiled modules this install's: a start that was cut short begins anew next time.
+        try? app.path.write(to: cache.appendingPathComponent("owner.txt"), atomically: true, encoding: .utf8)
         return Started(info: info, seed: seed, loading: loading, preparing: Date().timeIntervalSince(clock),
                        compiled: compiled)
     }
@@ -136,18 +138,22 @@ final class Engine: @unchecked Sendable {
             if files.fileExists(atPath: data.path) { try files.removeItem(at: data) }
             try files.moveItem(at: partial, to: data)
         }
+        // A copy of what the app carries, so the phone's backups (iCloud, a computer) need not hold it too.
+        var kept = data, values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? kept.setResourceValues(values)
         return try JSONDecoder().decode(Seed.self, from: stamp)
     }
 
     /// Where Python keeps the modules it has compiled, so that the next start need not compile them again. Their
     /// names hold the app's place on the phone, which changes with every install, so what an earlier install
-    /// left is removed. True when this install's are there.
+    /// left is removed. True when this install's are there: owner.txt says whose they are, and begin() writes it
+    /// once Python has started.
     private func keep(_ cache: URL, of app: URL) -> Bool {
         let files = FileManager.default, owner = cache.appendingPathComponent("owner.txt")
         if (try? String(contentsOf: owner, encoding: .utf8)) == app.path { return true }
         try? files.removeItem(at: cache)
         try? files.createDirectory(at: cache, withIntermediateDirectories: true)
-        try? app.path.write(to: owner, atomically: true, encoding: .utf8)
         return false
     }
 

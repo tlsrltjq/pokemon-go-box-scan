@@ -172,6 +172,19 @@ class OneAppKeptRunning(unittest.TestCase):
         self.assertEqual(events[-1], "stopped")
         asking.join(5)
 
+    def test_waiting_until_no_request_is_being_answered(self):
+        events, answers = [], []
+        with inprocess.Server(self.app(events)) as server:
+            self.assertTrue(server.wait_idle(0))
+            asking = threading.Thread(target=lambda: answers.append(server.request("GET", "/slow").body))
+            asking.start()
+            while "slow began" not in events:
+                time.sleep(0.01)
+            self.assertFalse(server.wait_idle(0.01))  # the slow one is still being answered
+            self.assertTrue(server.wait_idle(5))
+            asking.join(5)
+            self.assertEqual(answers, [b"slow"])
+
     def test_a_handlers_error_is_a_500_and_the_next_request_is_answered(self):
         log = io.StringIO()
         with inprocess.Server(self.app([])) as server:

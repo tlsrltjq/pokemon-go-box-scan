@@ -11,6 +11,10 @@ final class Pages: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDeleg
     /// Where the pages come from, as the web view names it. Python takes requests from here as its own pages'.
     nonisolated static let origin = "boxscan://localhost"
 
+    /// The most that a page may send with a request. A screen recording is far more, and nothing in the app reads
+    /// one: it would only fill the phone's memory.
+    nonisolated static let limit = 16 * 1024 * 1024
+
     private let engine: Engine
     /// The requests that the web view still waits for.
     private var waiting = Set<ObjectIdentifier>()
@@ -23,8 +27,15 @@ final class Pages: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let request = urlSchemeTask.request, id = ObjectIdentifier(urlSchemeTask), engine = engine
+        guard let body = Self.sent(with: request) else {
+            let said = Data(#"{"detail":"휴대폰 앱의 시험판은 이렇게 큰 파일을 받지 않습니다."}"#.utf8)
+            urlSchemeTask.didReceive(Self.response(to: request.url ?? URL(string: Self.origin + "/")!, 413,
+                                                   ["content-type": "application/json"]))
+            urlSchemeTask.didReceive(said)
+            urlSchemeTask.didFinish()
+            return
+        }
         waiting.insert(id)
-        let body = request.httpBody ?? request.httpBodyStream.map(Self.whole) ?? Data()
         Task {
             let (response, data) = await away { Self.answer(to: request, body: body, from: engine) }
             guard self.waiting.remove(id) != nil else { return }  // the web view gave it up meanwhile
@@ -81,8 +92,16 @@ final class Pages: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDeleg
         return URLResponse(url: url, mimeType: nil, expectedContentLength: -1, textEncodingName: nil)
     }
 
-    /// A request's body that comes as a stream (a file that a page sends), read to its end.
-    nonisolated private static func whole(_ stream: InputStream) -> Data {
+    /// What a page sent with its request; nil when that is more than the app takes.
+    nonisolated private static func sent(with request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body.count > limit ? nil : body }
+        if let stream = request.httpBodyStream { return whole(stream) }
+        return Data()
+    }
+
+    /// A request's body that comes as a stream (a file that a page sends), read to its end; nil as soon as it is
+    /// more than the app takes.
+    nonisolated private static func whole(_ stream: InputStream) -> Data? {
         var data = Data(), buffer = [UInt8](repeating: 0, count: 65_536)
         stream.open()
         defer { stream.close() }
@@ -90,6 +109,7 @@ final class Pages: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDeleg
             let count = stream.read(&buffer, maxLength: buffer.count)
             guard count > 0 else { break }
             data.append(buffer, count: count)
+            if data.count > limit { return nil }
         }
         return data
     }

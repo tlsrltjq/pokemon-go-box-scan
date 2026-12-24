@@ -30,6 +30,7 @@ from ..gamedata import reference
 from . import inprocess
 
 JSON = [("content-type", "application/json")]
+IDLE_WAIT_SECONDS = 600  # how long a timed run waits for requests that are still being answered
 _guard = threading.Lock()
 _server: inprocess.Server | None = None
 _folder: Path | None = None
@@ -116,21 +117,26 @@ def request(packed: bytes) -> bytes:
 
 def measure(packed: bytes) -> bytes:
     """Times a raid recommendation the way a screen asks for one: the request of 다른 보스 계산 on the 레이드 page
-    for the first profile's box, `runs` times (b'{"species": "그란돈", "tier": "5", "runs": 3}'). The engine forgets
-    the simulations it remembers before each run, so every run calculates everything. For the trial on a real
-    phone (docs/phone-apps.md 8.5, stage 2)."""
-    from ..battle import raid  # the engine is loaded when it is first asked for, as by the pages
+    with the settings that the page opens with (boss_recommend.DEFAULT_OPTIONS: alone, no weather, no mega, back in
+    after 10 s when all six have fainted), for the first profile's box, `runs` times
+    (b'{"species": "그란돈", "tier": "5", "runs": 3}'). The engine forgets the simulations it remembers before each
+    run, so every run calculates everything. A run begins when no other request is being answered: a calculation
+    that a page began and the user left goes on to its end, and would share the processor with the run. For the
+    trial on a real phone (docs/phone-apps.md 8.5, stage 2)."""
+    from ..battle import boss_recommend, raid  # the engine is loaded when it is first asked for, as by the pages
     server, folder = _server, _folder
     if server is None:
         return _text({"detail": "앱의 Python이 아직 켜지지 않았습니다."})
     asked = json.loads(packed)
     species, tier = str(asked.get("species") or ""), str(asked.get("tier") or "5")
     home = _home(folder)
+    wanted = _text({"species": species, "tier": tier, **boss_recommend.DEFAULT_OPTIONS["raid"]})
     runs, answer = [], None
     for _ in range(max(1, min(int(asked.get("runs") or 1), 10))):
+        server.wait_idle(IDLE_WAIT_SECONDS)
         raid.clear_memo()
         began = time.perf_counter()
-        answer = server.request("POST", f"{home}api/raid/recommend", JSON, _text({"species": species, "tier": tier}))
+        answer = server.request("POST", f"{home}api/raid/recommend", JSON, wanted)
         runs.append({"seconds": round(time.perf_counter() - began, 3), "status": answer.status})
     found = json.loads(answer.body)
     box = json.loads(server.request("GET", f"{home}api/pokemon").body)

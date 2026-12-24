@@ -22,10 +22,24 @@ final class Trial: ObservableObject {
     @Published private(set) var party: [String] = []
     @Published private(set) var timing = false
     @Published private(set) var problem: String?
+    /// The app went behind another one while a run was being timed. iOS stops the app there, so that run's time
+    /// holds the wait as well.
+    @Published private(set) var behind = false
     private var heat: [String] = []
 
     let pages = Pages(engine: .shared)
     weak var web: WKWebView?
+
+    init() {
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wentBehind() }
+        }
+    }
+
+    private func wentBehind() {
+        if timing { behind = true }
+    }
 
     func start() {
         guard case .off = python else { return }
@@ -41,7 +55,7 @@ final class Trial: ObservableObject {
     /// Calculates the seed's boss a few times, one after another, and keeps how long each took.
     func time() {
         guard case .on(let started) = python, !timing else { return }
-        (timing, runs, party, problem) = (true, [], [], nil)
+        (timing, runs, party, problem, behind) = (true, [], [], nil, false)
         heat = [ProcessInfo.processInfo.thermalState.name]
         UIApplication.shared.isIdleTimerDisabled = true  // a screen that locks would stop the calculation
         let seed = started.seed
@@ -88,6 +102,7 @@ final class Trial: ObservableObject {
             lines.append("추천 계산(\(started.seed.boss) \(started.seed.tier)성): " + times.joined(separator: " · ")
                          + (party.isEmpty ? "" : " · 파티 \(party.count)마리"))
         }
+        if behind { lines.append("재는 동안 앱이 뒤로 갔음: 위 시간에 멈춰 있던 시간이 들어 있음") }
         if let problem { lines.append("오류: \(problem)") }
         if !heat.isEmpty { lines.append("발열: " + heat.joined(separator: " → ")) }
         if ProcessInfo.processInfo.isLowPowerModeEnabled { lines.append("저전력 모드 켜짐") }
@@ -209,6 +224,18 @@ final class Trial: ObservableObject {
         }
         say("refresh \(refused)")
         guard refused.hasPrefix("502 "), refused.contains("받지 않습니다") else { fail("a download was not refused") }
+
+        // More than a page may send (a screen recording is): refused before the app reads it.
+        var large = "?"
+        if let web {
+            let ask = "const answer = await fetch('api/raid/recommend', { method: 'POST',"
+                + " headers: { 'Content-Type': 'application/json' }, body: 'x'.repeat(17 * 1024 * 1024) });"
+                + " return answer.status + ' ' + (await answer.json()).detail;"
+            large = (try? await web.callAsyncJavaScript(ask, arguments: [:], in: nil, contentWorld: .page)
+                as? String) ?? "?"
+        }
+        say("large \(large)")
+        guard large.hasPrefix("413 ") else { fail("a body that is too large was not refused") }
         say("DONE")
         exit(0)
     }
@@ -291,6 +318,7 @@ struct TrialView: View {
                 Fact("\(index + 1)번째", run.status == 200 ? "\(run.seconds.plain)초" : "실패(\(run.status))")
             }
             if let problem = trial.problem { Notice(text: problem) }
+            if trial.behind { Notice(text: "재는 동안 앱이 뒤로 갔습니다. 멈춰 있던 시간이 들어가 길게 나왔으니 다시 재 주세요.") }
             Button(buttonName) { trial.time() }
                 .buttonStyle(MainButton())
                 .disabled(trial.timing)
@@ -310,12 +338,15 @@ struct TrialView: View {
     private func screens(_ started: Engine.Started) -> some View {
         Card(title: "화면") {
             Text("컴퓨터의 배틀 화면을 이 아이폰 안의 Python이 그립니다.").font(.subheadline)
+            // Not while a run is timed: a screen's own calculation would share the processor with it.
             Button("배틀 화면 열기") { trial.page = started.info.home + "raid" }
                 .font(.body.weight(.semibold))
+                .disabled(trial.timing)
             Button("\(started.seed.boss) 추천을 화면에서 계산하기") {
                 trial.page = started.info.home + Trial.raid(started.seed)
             }
             .font(.body.weight(.semibold))
+            .disabled(trial.timing)
             Text("이 시험에서는 배틀 화면만 봅니다. 스캔 올리기와 새 자료 받기는 아직 아이폰 안에서 되지 않습니다.")
                 .font(.footnote)
                 .foregroundStyle(Color.quiet)
