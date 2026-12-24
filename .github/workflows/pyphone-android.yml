@@ -1,0 +1,220 @@
+name: pyphone android
+
+# An experiment on a temporary branch: does this repository's Python run inside an Android app, and what does it
+# cost? The app (spike/pyphone/android) carries Python through Chaquopy and runs the probe (spike/pyphone/probe.py)
+# on an emulator. Only made-up data: the copy of the repository in the app has no data/ folder.
+on:
+  push:
+    branches: [tmp/pyphone-android]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pyphone-android
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash  # with this, a step also fails when the first command of a pipe fails
+
+jobs:
+  app:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    continue-on-error: ${{ matrix.may-fail }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Python this repository is written for, and the newest.
+          - name: Python 3.12
+            id: py312
+            python: "3.12"
+            packages: openpyxl starlette
+            may-fail: false
+          - name: Python 3.15
+            id: py315
+            python: "3.15"
+            packages: openpyxl starlette
+            may-fail: false
+          # FastAPI needs pydantic, whose compiled core has no builds for Android. Asked for FastAPI without a
+          # version, pip goes back to the last FastAPI that takes the old pydantic made of plain Python. The probe
+          # runs with what pip chose, and with the other two web packages that the program and its tests use.
+          - name: Python 3.12 with the FastAPI that pip chooses (may fail)
+            id: py312-fastapi
+            python: "3.12"
+            packages: openpyxl starlette fastapi uvicorn httpx
+            may-fail: true
+          - name: Python 3.15 with the FastAPI that pip chooses (may fail)
+            id: py315-fastapi
+            python: "3.15"
+            packages: openpyxl starlette fastapi uvicorn httpx
+            may-fail: true
+          # The web packages in the versions that this repository locks (uv.lock). pip is expected to stop the build.
+          - name: Python 3.12 with the locked FastAPI (expected to fail)
+            id: py312-locked
+            python: "3.12"
+            packages: openpyxl
+            locked: fastapi pydantic starlette uvicorn httpx
+            may-fail: true
+          - name: Python 3.15 with the locked FastAPI (expected to fail)
+            id: py315-locked
+            python: "3.15"
+            packages: openpyxl
+            locked: fastapi pydantic starlette uvicorn httpx
+            may-fail: true
+    env:
+      PROBE_PYTHON: ${{ matrix.python }}
+      APP: spike/pyphone/android
+      OUT: /tmp/pyprobe
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: This machine
+        run: |
+          lscpu | grep -i 'model name'
+          echo "processors: $(nproc)"
+          free -m | sed -n 1,2p
+          # The build strips the app's libraries only with the NDK version it expects.
+          echo "NDK versions here: $(ls "$ANDROID_HOME/ndk" 2>/dev/null | tr '\n' ' ')"
+          mkdir -p "$OUT"
+      - name: The packages of the app
+        run: |
+          packages="${{ matrix.packages }}"
+          for name in ${{ matrix.locked }}; do
+            version=$(sed -n "/^name = \"$name\"\$/{n;s/^version = \"\(.*\)\"\$/\1/p}" uv.lock)
+            if [ -z "$version" ]; then
+              echo "::error::uv.lock has no $name"
+              exit 1
+            fi
+            packages="$packages $name==$version"
+          done
+          echo "$packages"
+          echo "PROBE_PACKAGES=$packages" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v10.3.3
+      # Chaquopy prepares the app's Python files with a Python of the same version on the build machine.
+      - name: The Python of the build machine
+        run: |
+          uv python install "$PROBE_PYTHON"
+          python=$(uv python find "$PROBE_PYTHON")
+          echo "$python"
+          "$python" -VV
+          echo "BUILD_PYTHON=$python" >> "$GITHUB_ENV"
+      # The starter of the probe becomes the app's own Python code. The repository travels as a file that the
+      # starter unpacks on the phone: the program, its tests and the folders the tests read. Never data/.
+      - name: What the app carries
+        run: |
+          main=$APP/app/src/main
+          mkdir -p $main/python $main/assets
+          cp spike/pyphone/boot.py $main/python/boot.py
+          git archive --format=zip -o $main/assets/repo.zip HEAD \
+            boxscan tests harness phone android ios spike/pyphone/probe.py
+          unzip -Z1 $main/assets/repo.zip > "$OUT/carried.txt"
+          cut -d/ -f1 "$OUT/carried.txt" | sort | uniq -c
+          if grep -qE '^(data|docs)/' "$OUT/carried.txt"; then
+            echo "::error::the copy of the repository holds data/ or docs/"
+            exit 1
+          fi
+          ls -l $main/assets/repo.zip
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          gradle-version: 9.9.4
+      - name: Build the app, and the same app without Python
+        id: build
+        working-directory: spike/pyphone/android
+        run: |
+          build() {
+            gradle --console=plain :app:assembleDebug :plain:assembleDebug -PpythonVersion="$PROBE_PYTHON" \
+              -PbuildPython="$BUILD_PYTHON" -Ppackages="$PROBE_PACKAGES" 2>&1 | tee "$OUT/build.txt"
+          }
+          if ! build; then
+            # A machine now and then fails to fetch a part of the build. What pip says is not such a failure.
+            if grep -qE "could not resolve plugin artifact|Could not (resolve|GET|HEAD) " "$OUT/build.txt"; then
+              echo "::warning::the build could not fetch something; once more"
+              cp "$OUT/build.txt" "$OUT/build-first-try.txt"
+              sleep 30
+              build
+            else
+              exit 1
+            fi
+          fi
+          # The versions that pip put into the app, for the same run on this machine's own Python further down.
+          pins=$(grep -m1 "^Successfully installed " "$OUT/build.txt" | sed 's/^Successfully installed //' \
+            | tr ' ' '\n' | sed -nE 's/^(.+)-([^-]+)$/\1==\2/p' | tr '\n' ' ' || true)
+          echo "in the app: $pins"
+          echo "APP_PINS=$pins" >> "$GITHUB_ENV"
+      - name: Where the bytes of the app are
+        run: |
+          python3 $APP/apk_sizes.py $APP/app/build/outputs/apk/debug/app-debug.apk \
+            $APP/plain/build/outputs/apk/debug/plain-debug.apk | tee "$OUT/sizes.txt"
+      - name: The built app has no permission to use the internet
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump permissions $APP/app/build/outputs/apk/debug/app-debug.apk | tee "$OUT/permissions.txt"
+          if grep -q "android.permission.INTERNET" "$OUT/permissions.txt"; then
+            echo "::error::the app asks for the internet"
+            exit 1
+          fi
+      # GitHub's machines differ a lot from one job to the next, so the emulator's times are compared with times
+      # of the same Python version on the same machine, taken before the emulator starts and after it has gone.
+      - name: The benchmarks on this machine's own Python, before the emulator
+        run: |
+          PYPROBE_SKIP=tests,abilities uv run --no-project --python "$PROBE_PYTHON" --with openpyxl \
+            python spike/pyphone/probe.py | tee "$OUT/native-before.txt"
+          python3 spike/pyphone/read_log.py "$OUT/native-before.txt" "this machine, Python $PROBE_PYTHON, before"
+          # Three short pieces of work that the app does too (bridge.py calibrate).
+          uv run --no-project --python "$PROBE_PYTHON" python $APP/app/src/main/python/bridge.py \
+            | tee -a "$OUT/native-before.txt"
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # Three of the machine's four processors and 4 GB of memory: with the emulator's own 2.5 GB, Android took
+      # memory from the app while the probe ran.
+      - uses: ReactiveCircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          profile: pixel_7
+          cores: 3
+          ram-size: 4096M
+          script: bash spike/pyphone/android/emulator-run.sh /tmp/pyprobe android-${{ matrix.python }}
+      - name: The benchmarks on this machine's own Python, after the emulator
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: |
+          # Without the compiled files that the run before the emulator left, so that this is a first import too.
+          find boxscan tests harness spike -name __pycache__ -type d -prune -exec rm -rf {} +
+          PYPROBE_SKIP=tests,abilities uv run --no-project --python "$PROBE_PYTHON" --with openpyxl \
+            python spike/pyphone/probe.py | tee "$OUT/native-after.txt"
+          python3 spike/pyphone/read_log.py "$OUT/native-after.txt" "this machine, Python $PROBE_PYTHON, after"
+          uv run --no-project --python "$PROBE_PYTHON" python $APP/app/src/main/python/bridge.py \
+            | tee -a "$OUT/native-after.txt"
+      - name: The app's times next to this machine's
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: |
+          python3 $APP/ratios.py "this machine, before=$OUT/native-before.txt" \
+            "this machine, after=$OUT/native-after.txt" "app, first start=$OUT/first.txt" \
+            "app, second start=$OUT/second.txt" "app, third start=$OUT/third.txt" \
+            "app, start for the page=$OUT/page.txt"
+      # The whole probe from the very file the app carries, with the very versions of the packages that pip put
+      # into the app: what differs from the app's result is the phone's doing, not the copy's or a package's.
+      - name: The whole probe on this machine's own Python, from the app's copy of the repository
+        if: (success() || failure()) && steps.build.outcome == 'success'
+        run: |
+          echo "with: ${APP_PINS:-$PROBE_PACKAGES}"
+          uv run --no-project --python "$PROBE_PYTHON" $(printf -- '--with %s ' ${APP_PINS:-$PROBE_PACKAGES}) \
+            python spike/pyphone/boot.py "$PWD/$APP/app/src/main/assets/repo.zip" | tee "$OUT/native-whole.txt"
+          python3 spike/pyphone/read_log.py "$OUT/native-whole.txt" "this machine, Python $PROBE_PYTHON, whole probe"
+      # The logs of the build, of the emulator and of this machine's runs. They hold only made-up data.
+      - uses: actions/upload-artifact@v7.0.2
+        if: success() || failure()
+        with:
+          name: pyprobe-android-${{ matrix.id }}
+          path: /tmp/pyprobe
+          retention-days: 14

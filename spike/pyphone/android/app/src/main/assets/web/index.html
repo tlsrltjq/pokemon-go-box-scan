@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PyProbe</title>
+</head>
+<body>
+<pre id="out">asking Python...</pre>
+<script>
+// A page of the app asks the app's Python, with no socket in between. The app (MainActivity.kt) hands every
+// question to bridge.py. The answers stay in window.pyprobe, where the app reads them.
+const results = {};
+window.pyprobe = results;
+const QUESTION = "질문 " + Date.now();  // not plain ASCII, to see that the text arrives whole
+const ROUNDS = 20;
+
+function took(started) {
+  return Math.round((performance.now() - started) * 10) / 10;
+}
+
+async function attempt(name, body) {
+  const started = performance.now();
+  try {
+    results[name] = Object.assign({}, await body(), {ms: took(started)});
+  } catch (error) {
+    results[name] = {ok: false, error: String(error).slice(0, 200), ms: took(started)};
+  }
+}
+
+async function run() {
+  // 1. A JavaScript interface: the call returns Python's answer at once.
+  await attempt("interface", async () => {
+    let started = performance.now();
+    const answer = JSON.parse(pyprobeInterface.ask(QUESTION));  // Python imports the raid rules here
+    const first = took(started);
+    started = performance.now();
+    for (let round = 0; round < ROUNDS; round++) {
+      pyprobeInterface.ask(QUESTION);
+    }
+    return {ok: answer.echo === QUESTION && typeof answer.ruleset === "string", ruleset: answer.ruleset,
+            python: answer.python, error: answer.error, first_ms: first,
+            ms_each: Math.round((performance.now() - started) / ROUNDS * 100) / 100};
+  });
+  // 2. Messages: the page posts the question, the app posts Python's answer back.
+  await attempt("messages", () => new Promise((resolve, reject) => {
+    if (typeof pyprobeMessages === "undefined") {
+      reject(new Error("this WebView has no message port for the page"));
+      return;
+    }
+    const timer = setTimeout(() => reject(new Error("no answer in 10 s")), 10000);
+    pyprobeMessages.onmessage = (event) => {
+      clearTimeout(timer);
+      const answer = JSON.parse(event.data);
+      resolve({ok: answer.echo === QUESTION && typeof answer.ruleset === "string", ruleset: answer.ruleset,
+               error: answer.error});
+    };
+    pyprobeMessages.postMessage(QUESTION);
+  }));
+  // 3. fetch(): a GET that the app answers from Python before it could leave the app.
+  await attempt("fetch", async () => {
+    const address = "/api/ruleset?echo=" + encodeURIComponent(QUESTION);
+    let started = performance.now();
+    const response = await fetch(address);
+    const answer = await response.json();
+    const first = took(started);
+    started = performance.now();
+    for (let round = 0; round < ROUNDS; round++) {
+      await (await fetch(address)).json();
+    }
+    return {ok: response.status === 200 && answer.echo === QUESTION && typeof answer.ruleset === "string",
+            status: response.status, ruleset: answer.ruleset, error: answer.error, first_ms: first,
+            ms_each: Math.round((performance.now() - started) / ROUNDS * 100) / 100};
+  });
+  // 4. The same GET answered by a Starlette app inside Python (its ASGI interface, no server).
+  await attempt("starlette", async () => {
+    const response = await fetch("/api/starlette/ruleset?echo=" + encodeURIComponent(QUESTION));
+    const answer = await response.json();
+    return {ok: response.status === 200 && answer.echo === QUESTION && answer.name === "ruleset",
+            status: response.status, version: answer.starlette, error: answer.error};
+  });
+  // 5. A POST with a body: the app is told of the request and its headers, but Android does not give it the body.
+  await attempt("post", async () => {
+    const response = await fetch("/api/seen", {method: "POST", headers: {"Content-Type": "application/json"},
+                                               body: JSON.stringify({question: QUESTION})});
+    const answer = await response.json();
+    return {ok: response.status === 200 && answer.method === "POST", status: response.status,
+            method: answer.method, body_arrived: answer.body !== null && answer.body !== undefined};
+  });
+  // 6. A path that Python does not know: the status it answers with reaches the page.
+  await attempt("missing", async () => {
+    const response = await fetch("/api/nothing");
+    return {ok: response.status === 404, status: response.status};
+  });
+  results.done = true;
+  document.getElementById("out").textContent = JSON.stringify(results, null, 1);
+  pyprobeInterface.done();
+}
+
+run();
+</script>
+</body>
+</html>
