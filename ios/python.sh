@@ -63,7 +63,7 @@ rm -f "$BUILD/ready"
 
 # 1. Python itself, as python.org built it for iPhones and for the simulator.
 if [ ! -f "$BUILD/$ARCHIVE" ] || [ "$(sum_of "$BUILD/$ARCHIVE")" != "$SHA256" ]; then
-    echo "== 아이폰용 Python $VERSION을 python.org에서 받습니다 (86 MB)"
+    echo "== 아이폰용 Python ${VERSION}을 python.org에서 받습니다 (86 MB)"
     curl --fail --location --retry 3 --silent --show-error --output "$BUILD/$ARCHIVE.partial" "$URL"
     if [ "$(sum_of "$BUILD/$ARCHIVE.partial")" != "$SHA256" ]; then
         echo "받은 파일이 python.org가 밝힌 것과 다릅니다. 쓰지 않고 멈춥니다: $BUILD/$ARCHIVE.partial" >&2
@@ -74,7 +74,7 @@ fi
 
 STAMP="$SHA256 trimmed/$TRIMMED"
 if [ ! -d "$FRAMEWORK" ] || [ "$(cat "$BUILD/python.from" 2> /dev/null || true)" != "$STAMP" ]; then
-    echo "== Python $VERSION을 풉니다"
+    echo "== Python ${VERSION}을 풉니다"
     rm -rf "$BUILD/unpacked" "$FRAMEWORK" "$BUILD/python.from"
     mkdir -p "$BUILD/unpacked"
     tar -xzf "$BUILD/$ARCHIVE" -C "$BUILD/unpacked"
