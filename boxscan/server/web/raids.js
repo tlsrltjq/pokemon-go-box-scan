@@ -525,6 +525,10 @@ async function recommendAll() {
   const options = readOptions();
   results.clear();
   renderList();
+  if (!listing.version) {  // no list of bosses is stored yet: there is nothing to ask the server for
+    status.textContent = "";
+    return;
+  }
   const tabTest = TABS.find(([id]) => id === activeTab)?.[2] ?? (() => false);
   let firsts = groups().map(g => g[0]).sort((a, b) => tabTest(b) - tabTest(a));
   // Saved results (also those the server calculated ahead) all at once; only the rest one by one.
