@@ -107,8 +107,8 @@ final class Trial: ObservableObject {
     /// Only in a build with the SELFTEST condition, which ios/simulator-test.sh asks for; the app that Xcode
     /// builds has none of it. With BOXSCAN_SELFTEST set: starts Python, times a recommendation, lets the battle
     /// screen calculate one by itself, says each result in a line that begins with SELFTEST, and ends the app.
-    /// "SELFTEST SHOT name" asks for a picture of the screen, and the app waits a little for it. Set to "start",
-    /// it ends as soon as Python is ready.
+    /// "SELFTEST SHOT name" asks for a picture of the screen; the app goes on when the file "shot-name" appears in
+    /// its temporary folder, or after a minute. Set to "start", it ends as soon as Python is ready.
     func selfTestIfAsked() async {
         guard ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil else { return }
         func say(_ words: String) { fputs("SELFTEST \(words)\n", stderr) }
@@ -117,8 +117,13 @@ final class Trial: ObservableObject {
             exit(1)
         }
         func picture(_ name: String) async {
+            // A picture of a simulator can take many seconds on a busy Mac, so the screen stays until it is taken.
+            let taken = FileManager.default.temporaryDirectory.appendingPathComponent("shot-\(name)")
+            try? FileManager.default.removeItem(at: taken)
             say("SHOT \(name)")
-            try? await Task.sleep(for: .seconds(4))
+            for _ in 0..<240 where !FileManager.default.fileExists(atPath: taken.path) {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
         }
 
         open = true

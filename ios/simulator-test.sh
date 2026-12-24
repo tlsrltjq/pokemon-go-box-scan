@@ -60,7 +60,8 @@ if [ -e "$PACKAGES/uvicorn" ]; then
 fi
 xcrun simctl install "$SIM_UDID" "$APP"
 
-launch() {  # KIND LOG: one start of the app, until it says that it is done or six minutes have passed
+launch() {  # KIND LOG: one start of the app, until it says that it is done or six minutes have passed. The app
+    # waits after "SELFTEST SHOT name" until the file shot-name appears in its temporary folder.
     local kind="$1" log="$2" run taken=" " name
     : > "$log"
     SIMCTL_CHILD_BOXSCAN_SELFTEST="$kind" xcrun simctl launch --console-pty --terminate-running-process \
@@ -73,6 +74,8 @@ launch() {  # KIND LOG: one start of the app, until it says that it is done or s
                 *)
                     xcrun simctl io "$SIM_UDID" screenshot "$OUT/$name.png" > /dev/null 2>&1 \
                         || echo "no picture of $name"
+                    touch "$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)/tmp/shot-$name" \
+                        || echo "the app was not told that the picture of $name is taken"
                     taken="$taken$name "
                     ;;
             esac
