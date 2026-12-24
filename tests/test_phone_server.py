@@ -193,9 +193,13 @@ class SeedTests(unittest.TestCase):
         (data / "0b3d915d-scan").mkdir()
         (data / "0b3d915d-scan" / "frame-001.jpg").write_bytes(b"jpg")
         (data / "scans.sqlite3").write_bytes(b"")
+        with contextlib.closing(sqlite3.connect(next((data / "profiles").glob("*/box.sqlite3")))) as db, db:
+            db.execute("UPDATE pokemon SET deleted_at = '2026-12-24T00:00:00+00:00' "
+                       "WHERE id = (SELECT id FROM pokemon LIMIT 1)")
 
         info = phone_seed.copy(data, self.root / "seed")
-        self.assertEqual((info["made_up"], info["box"], info["reference"]), (False, 10, "made-up"))
+        # The box is counted as it is listed: the removed entry comes along in the file but is not one of the box.
+        self.assertEqual((info["made_up"], info["box"], info["reference"]), (False, 9, "made-up"))
         self.assertEqual(info["boss"], "가상몬1")  # the made-up game data has no 그란돈: the first species by name
         copied = sorted(path.relative_to(self.root / "seed").as_posix()
                         for path in (self.root / "seed").rglob("*") if path.is_file())

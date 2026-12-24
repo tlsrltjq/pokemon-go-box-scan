@@ -159,7 +159,8 @@ def copy(data_dir: Path, out: Path) -> dict:
         with closing(sqlite3.connect(f"{source.as_uri()}?mode=ro", uri=True)) as old, \
                 closing(sqlite3.connect(target)) as new:
             old.backup(new)
-            counts.append(new.execute("SELECT count(*) FROM pokemon").fetchone()[0])
+            # As the box lists them: an entry that was removed stays in the file for the history, not in the box.
+            counts.append(new.execute("SELECT count(*) FROM pokemon WHERE deleted_at IS NULL").fetchone()[0])
     folder = reference.root(out) / version
     folder.mkdir(parents=True)
     for name in (reference.DERIVED, "manifest.json"):
