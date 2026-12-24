@@ -140,7 +140,15 @@ class OneAppKeptRunning(unittest.TestCase):
             time.sleep(0.3)
             return PlainTextResponse("slow")
 
-        return Starlette(routes=[Route("/", hello), Route("/broken", broken), Route("/slow", slow)], lifespan=lifespan)
+        def held(_request):  # answered when the test lets it go, so that no test depends on how long it takes
+            events.append("held began")
+            self.let_go.wait(10)
+            return PlainTextResponse("held")
+
+        self.let_go = threading.Event()
+        self.addCleanup(self.let_go.set)
+        routes = [Route("/", hello), Route("/broken", broken), Route("/slow", slow), Route("/held", held)]
+        return Starlette(routes=routes, lifespan=lifespan)
 
     def test_the_app_is_started_once_and_stopped_on_close(self):
         events = []
@@ -176,14 +184,15 @@ class OneAppKeptRunning(unittest.TestCase):
         events, answers = [], []
         with inprocess.Server(self.app(events)) as server:
             self.assertTrue(server.wait_idle(0))
-            asking = threading.Thread(target=lambda: answers.append(server.request("GET", "/slow").body))
+            asking = threading.Thread(target=lambda: answers.append(server.request("GET", "/held").body))
             asking.start()
-            while "slow began" not in events:
+            while "held began" not in events:
                 time.sleep(0.01)
-            self.assertFalse(server.wait_idle(0.01))  # the slow one is still being answered
-            self.assertTrue(server.wait_idle(5))
-            asking.join(5)
-            self.assertEqual(answers, [b"slow"])
+            self.assertFalse(server.wait_idle(0.01))  # still being answered
+            self.let_go.set()
+            self.assertTrue(server.wait_idle(10))
+            asking.join(10)
+            self.assertEqual(answers, [b"held"])
 
     def test_a_handlers_error_is_a_500_and_the_next_request_is_answered(self):
         log = io.StringIO()
