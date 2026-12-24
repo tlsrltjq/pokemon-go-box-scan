@@ -46,6 +46,8 @@ PACKAGES="$(ls -d "$APP"/python/lib/python3.*/site-packages)"
 echo "== the app as built (KB): whole, Python's library and packages, the program's code, the trial's data"
 du -sk "$APP" "$APP/python" "$APP/app" "$APP/seed" "$APP/Frameworks" | sed "s|$APP|BoxScan.app|"
 echo "frameworks: $(ls "$APP/Frameworks" | wc -l | tr -d ' ') (Python itself and one for each binary module)"
+echo "== the largest parts of Python's library (KB)"
+du -sk "$APP"/python/lib/python3.*/* | sort -rn | head -12 | sed "s|$APP/||"
 echo "packages: $(cd "$PACKAGES" && ls -d ./*.dist-info | sed -e 's|^\./||' -e 's|\.dist-info$||' | tr '\n' ' ')"
 if [ -e "$PACKAGES/uvicorn" ]; then
     echo "The app must not carry a socket server (uvicorn)." >&2

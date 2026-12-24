@@ -76,18 +76,6 @@ static NSString *Raised(void) {
         status = PyConfig_SetBytesString(&config, &config.pycache_prefix, cache.fileSystemRepresentation);
     }
     if (!PyStatus_Exception(status)) {
-        status = PyConfig_Read(&config);
-    }
-    if (!PyStatus_Exception(status)) {
-        wchar_t *path = Py_DecodeLocale(code.fileSystemRepresentation, NULL);
-        if (path == NULL) {
-            status = PyStatus_Error("the path of the app's code cannot be read");
-        } else {
-            status = PyWideStringList_Insert(&config.module_search_paths, 0, path);
-            PyMem_RawFree(path);
-        }
-    }
-    if (!PyStatus_Exception(status)) {
         status = Py_InitializeFromConfig(&config);
     }
     PyConfig_Clear(&config);
@@ -97,8 +85,21 @@ static NSString *Raised(void) {
     }
 
     // This thread holds the GIL now. It is given up at the end, and each call takes it for itself.
-    phone = PyImport_ImportModule("boxscan.server.phone");
-    NSString *failed = phone ? nil : Raised();
+    //
+    // The app's own code goes first on sys.path, now that Python has worked its own paths out. (A path put into
+    // the configuration before that is thrown away: since Python 3.11 the paths are worked out only when Python
+    // starts, and a list that is not marked as complete is replaced. Seen in the simulator, 2026-12-24.)
+    NSString *failed = nil;
+    PyObject *paths = PySys_GetObject("path");  // borrowed
+    PyObject *own = PyUnicode_DecodeFSDefault(code.fileSystemRepresentation);
+    if (paths == NULL || own == NULL || PyList_Insert(paths, 0, own) < 0) {
+        failed = PyErr_Occurred() ? Raised() : @"Python의 sys.path를 찾지 못했습니다.";
+    }
+    Py_XDECREF(own);
+    if (failed == nil) {
+        phone = PyImport_ImportModule("boxscan.server.phone");
+        failed = phone ? nil : Raised();
+    }
     PyEval_SaveThread();
     if (failed != nil) {
         Fail(error, failed);

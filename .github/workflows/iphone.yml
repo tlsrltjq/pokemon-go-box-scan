@@ -56,8 +56,14 @@ jobs:
             ${{ runner.temp }}/python-in-app/*.txt
             ${{ runner.temp }}/python-in-app/*.png
           if-no-files-found: ignore
-      - name: Build for an iPhone, unsigned
+      - name: Build for an iPhone, unsigned, and the size of that app
         if: success() || failure()
-        run: >-
-          xcodebuild -project ios/BoxScan.xcodeproj -scheme BoxScan -quiet -destination generic/platform=iOS
-          CODE_SIGNING_ALLOWED=NO build
+        run: |
+          xcodebuild -project ios/BoxScan.xcodeproj -scheme BoxScan -quiet -destination generic/platform=iOS \
+            -derivedDataPath "$RUNNER_TEMP/for-a-phone" CODE_SIGNING_ALLOWED=NO build
+          cd "$RUNNER_TEMP"/for-a-phone/Build/Products/*-iphoneos
+          echo "built as $(basename "$PWD"). KB: the app, Python's library and packages, the frameworks, boxscan/"
+          du -sk BoxScan.app BoxScan.app/python BoxScan.app/Frameworks BoxScan.app/app
+          echo "frameworks: $(ls BoxScan.app/Frameworks | wc -l | tr -d ' ')"
+          ditto -c -k --keepParent BoxScan.app "$RUNNER_TEMP/app.zip"
+          echo "zipped: $(du -k "$RUNNER_TEMP/app.zip" | cut -f 1) KB"
