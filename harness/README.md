@@ -6,7 +6,7 @@ uv run --locked python -m unittest discover -s tests -v
 git diff --check
 ```
 
-테스트는 임시 데이터 디렉터리와 합성 영상을 사용합니다. FFmpeg를 설치하면 실제 인코딩, 업로드, 프레임 생성, 조회까지 검사합니다. FFmpeg가 없으면 이 테스트만 건너뜁니다. CI는 FFmpeg를 설치해 전체 테스트를 실행합니다. Apple Vision 도구 테스트는 macOS의 `swiftc`가 있을 때만 실행하며, 합성 빈 이미지로 컴파일과 결과 형식만 확인합니다. 실제 게임 화면의 OCR·IV 정확도는 `analyze` 결과를 원본 프레임과 비교해 따로 기록합니다.
+테스트는 임시 데이터 디렉터리와 합성 영상을 사용합니다. FFmpeg를 설치하면 실제 인코딩, 업로드, 프레임 생성, 조회까지 검사합니다. FFmpeg가 없으면 이 테스트만 건너뜁니다. CI는 FFmpeg를 설치해 전체 테스트를 실행합니다. Mac에서 Python 3.12로 돌리고, 같은 테스트를 Linux에서 Python 3.13·3.14·3.15로도 돌립니다. 휴대폰 앱에 넣는 Python이 컴퓨터의 것보다 새 버전일 수 있어서입니다([휴대폰 앱의 구조](../docs/phone-apps.md) 8장). Apple Vision 도구 테스트는 macOS의 `swiftc`가 있을 때만 실행하며, 합성 빈 이미지로 컴파일과 결과 형식만 확인합니다. 실제 게임 화면의 OCR·IV 정확도는 `analyze` 결과를 원본 프레임과 비교해 따로 기록합니다.
 
 휴대폰 앱 둘(아이폰 `ios/`, 안드로이드 `android/`)은 판독 규칙의 사본을 하나씩 갖고 있고, 둘 다 합성 사례 `phone/cases.json`으로 Python과 맞춥니다([휴대폰 앱의 구조](../docs/phone-apps.md) 3장). `python harness/phone_cases.py`는 그 사례의 답을 Python 규칙으로 새로 씁니다. 규칙을 고친 뒤 `tests/test_phone.py`가 요구하면 실행하고, 두 앱의 사본도 함께 고칩니다.
 
