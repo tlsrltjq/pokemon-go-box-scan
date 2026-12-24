@@ -5,9 +5,12 @@ on:
     paths:
       - ios/**
       - phone/**
-      - boxscan/scan/**
+      - boxscan/**
       - harness/phone_cases.py
+      - harness/phone_seed.py
       - tests/test_phone.py
+      - tests/test_phone_server.py
+      - uv.lock
       - .github/workflows/iphone.yml
   workflow_dispatch:
 
@@ -26,10 +29,14 @@ jobs:
 
   # Made-up screens are drawn, scanned and saved as a scan file, which the computer's program then opens. Apple Vision
   # cannot read on GitHub's virtual Macs, so a stand-in hands over the text and Vision's own test is skipped there.
-  # The app needs Xcode 27; a phone is needed for everything about the screen capture.
+  # Then the app is built with the computer's Python inside it (boxscan/, docs/phone-apps.md 8.7), as Xcode's Run
+  # button builds it plus the app's own test, and started in a simulator. There it times a recommendation, lets a web
+  # screen calculate one, follows a moved address and has a download and a too large body refused, all with a
+  # made-up box. A second build with another box checks that the app shows the data it was built with.
+  # The app needs Xcode 27; a phone is needed for everything about the screen capture and for the speed of a phone.
   app:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       BOXSCAN_PHONE_FILE: /tmp/made-up.boxscan
     steps:
@@ -37,9 +44,28 @@ jobs:
       - run: swift test
         working-directory: ios/ScanCore
       - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv run --locked python -m unittest discover -s tests -p "test_phone.py" -v
-      - name: Build for an iPhone, unsigned
+      - run: uv run --locked python -m unittest discover -s tests -p "test_phone*.py" -v
+      - name: Python for the app, the packages and a made-up box
+        run: sh ios/python.sh
+      - name: Python inside the app, in a simulator
+        run: bash ios/simulator-test.sh "$RUNNER_TEMP/python-in-app"
+      - name: Keep what the app said and the pictures of its screens
         if: success() || failure()
-        run: >-
-          xcodebuild -project ios/BoxScan.xcodeproj -scheme BoxScan -quiet -destination generic/platform=iOS
-          CODE_SIGNING_ALLOWED=NO build
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-in-app
+          path: |
+            ${{ runner.temp }}/python-in-app/*.txt
+            ${{ runner.temp }}/python-in-app/*.png
+          if-no-files-found: ignore
+      - name: Build for an iPhone, unsigned, and the size of that app
+        if: success() || failure()
+        run: |
+          xcodebuild -project ios/BoxScan.xcodeproj -scheme BoxScan -quiet -destination generic/platform=iOS \
+            -derivedDataPath "$RUNNER_TEMP/for-a-phone" CODE_SIGNING_ALLOWED=NO build
+          cd "$RUNNER_TEMP"/for-a-phone/Build/Products/*-iphoneos
+          echo "built as $(basename "$PWD"). KB: the app, Python's library and packages, the frameworks, boxscan/"
+          du -sk BoxScan.app BoxScan.app/python BoxScan.app/Frameworks BoxScan.app/app
+          echo "frameworks: $(ls BoxScan.app/Frameworks | wc -l | tr -d ' ')"
+          ditto -c -k --keepParent BoxScan.app "$RUNNER_TEMP/app.zip"
+          echo "zipped: $(du -k "$RUNNER_TEMP/app.zip" | cut -f 1) KB"
