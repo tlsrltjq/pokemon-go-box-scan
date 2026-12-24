@@ -7,7 +7,7 @@
 - 원본: [v1.1 기획서](archive/spec-v1.1.md)
 - 원본 SHA-256: `2ef5daba85184aa9b1cf7eb006e1eb8fbfbed3a5d6578a9bf204dfc643ba8362`
 - 변경 근거: 2026-11-11 사용자 대화에서 확정한 집 안 사용, Mac 전용, 외부 AI 금지, 시간 고려 화력 추천, 일반·그림자·맥스배틀 지원 및 수동 승인 정책.
-- 부분 개정: 2026-11-27 자동 저장(4장). 2026-11-30 실행 환경을 Mac 또는 Windows로 넓힘, 한 사용자의 여러 게임 계정 프로필, 기기 안에서 처리하는 휴대폰 앱을 후속 범위로 둠(1·3·15장). 설계는 [windows-scan.md](windows-scan.md), [profiles.md](profiles.md), [box-transfer.md](box-transfer.md)다. Windows 녹화 업로드 판독과 프로필은 구현했고(2026-11-30~12-03), Windows 실시간 캡처와 휴대폰 박스 파일 가져오기는 구현 전이다.
+- 부분 개정: 2026-11-27 자동 저장(4장). 2026-11-30 실행 환경을 Mac 또는 Windows로 넓힘, 한 사용자의 여러 게임 계정 프로필, 기기 안에서 처리하는 휴대폰 앱을 후속 범위로 둠(1·3·15장). 설계는 [windows-scan.md](windows-scan.md), [profiles.md](profiles.md), [box-transfer.md](box-transfer.md)다. Windows 녹화 업로드 판독과 프로필은 구현했고(2026-11-30~12-03), Windows 실시간 캡처와 휴대폰 박스 파일 가져오기는 구현 전이다. 2026-12-24 휴대폰 앱이 박스와 추천을 맡을 때는 컴퓨터의 Python을 앱 안에 넣기로 함(1·15장, [phone-apps.md](phone-apps.md) 8장). 같은 날 그 준비로 컴퓨터의 웹 계층을 FastAPI에서 Starlette로 옮김(3장). 두 앱에는 아직 넣지 않음.
 
 이 문서는 v1.1의 중복·충돌 내용을 통합한 대체 기준 문서다. 원본은 개정 이력으로 보존한다. 이 파일을 저장소의 제품 명세로 관리한다. 현재 구현과 실행 절차는 [README](../README.md)를 따른다. 예시·제안·실제 검증 결과를 구분하며, 문서 작성은 기능 구현 완료를 뜻하지 않는다.
 
@@ -18,7 +18,7 @@
 | 사용자·장소 | 본인 1명, 집 안에서만 사용 |
 | 실행 환경 | 사용자 컴퓨터(Mac 또는 Windows)의 로컬 서버·영상 분석, iPhone Safari로 같은 집 네트워크에서 사용. 영상 분석·OCR은 그 컴퓨터 안에서만 한다(휴대폰 앱 시험판은 그 휴대폰 안에서). Mac은 Apple Vision OCR과 실시간 캡처(구현), Windows는 Windows 내장 OCR로 녹화 영상 업로드부터(2026-11-30 결정, 구현 전, [windows-scan.md](windows-scan.md)) |
 | 여러 게임 계정 | 본인의 여러 게임 계정 박스를 로컬 프로필로 나눠 봄(2026-11-30 결정·구현, [profiles.md](profiles.md)). 로그인·사용자 구분·접근 권한 분리는 두지 않음 |
-| 휴대폰 앱 | 아이폰과 안드로이드 시험판을 만드는 중(2026-12-23 결정, [iphone-app.md](iphone-app.md), [android-app.md](android-app.md)). 기종별로 나누지 않고 운영체제마다 앱 하나로 만든다([phone-apps.md](phone-apps.md)). 시험판은 판독까지만 기기 안에서 하고, 사용자가 직접 보낸 스캔 파일을 컴퓨터에서 확인·저장한다. 이후에는 판독·저장·계산을 모두 기기 안에서 하고 로그인·서버·자동 업로드는 두지 않음. 컴퓨터 웹에서는 사용자가 직접 보낸 박스 파일을 가져와 봄(2026-11-30 결정, [box-transfer.md](box-transfer.md), [mobile-architecture.md](mobile-architecture.md)) |
+| 휴대폰 앱 | 아이폰과 안드로이드 시험판을 만드는 중(2026-12-23 결정, [iphone-app.md](iphone-app.md), [android-app.md](android-app.md)). 기종별로 나누지 않고 운영체제마다 앱 하나로 만든다([phone-apps.md](phone-apps.md)). 시험판은 판독까지만 기기 안에서 하고, 사용자가 직접 보낸 스캔 파일을 컴퓨터에서 확인·저장한다. 이후에는 판독·저장·계산을 모두 기기 안에서 하고 로그인·서버·자동 업로드는 두지 않음. 그때 박스 저장과 계산은 새로 짜지 않고 컴퓨터에서 쓰는 Python을 앱 안에 넣는다(2026-12-24 결정, 구현 전, [phone-apps.md](phone-apps.md) 8장). 컴퓨터 웹에서는 사용자가 직접 보낸 박스 파일을 가져와 봄(2026-11-30 결정, [box-transfer.md](box-transfer.md), [mobile-architecture.md](mobile-architecture.md)) |
 | 완성 범위 | 영상 수집·검토·개인 박스·전투 추천까지 구현 |
 | 입력 | 사용자가 직접 조작해 녹화한 iPhone 화면 영상 |
 | AI | 외부 AI API·클라우드 OCR 호출 금지. 기본은 로컬 OCR·이미지 처리 |
@@ -54,7 +54,7 @@
 ```text
 iPhone 화면 녹화
   → Safari 영상 업로드
-  → Mac FastAPI: 파일 저장 + 작업 등록
+  → Mac 웹 서버(Starlette): 파일 저장 + 작업 등록
   → Python 워커 1개: 프레임 추출 / OCR / IV 판독 / 개체 구간 구분
   → 검토 화면: 원본·값·신뢰도·변경 비교
   → 개체별 승인 → SQLite 박스·이력
@@ -65,7 +65,7 @@ iPhone 화면 녹화
 | 영역 | 설계 |
 | --- | --- |
 | 프론트 | React + TypeScript + Vite, 모바일 카드·Mac 표·원본 비교 |
-| API | Python + FastAPI, 프론트 빌드 결과와 API를 같은 출처로 제공 |
+| API | Python + Starlette, 프론트 빌드 결과와 API를 같은 출처로 제공. 2026-12-24에 FastAPI에서 옮겼다. 같은 웹 계층을 휴대폰 앱 안에서도 쓰려는데 FastAPI의 부품(pydantic-core)이 휴대폰에는 설치되지 않기 때문이다([phone-apps.md](phone-apps.md) 8.3, 8.6) |
 | 의존성 | Python uv·잠금 파일, 프론트 잠금 파일, 런타임 버전 명시 |
 | 영상 | FFmpeg/ffprobe + OpenCV, 회전·해상도·코덱·타임스탬프 확인 |
 | OCR | 로컬 전용 어댑터. Mac은 Apple Vision(구현). Windows는 Windows 내장 OCR(2026-11-30 구현, 시험 단계). 엔진마다 같은 출력 형식을 쓰고 결과에 엔진 이름을 남기며, 새 엔진은 같은 실제 프레임으로 기존 엔진과 판독 결과를 비교한 뒤 사용. 휴대폰 앱 시험판은 그 휴대폰의 엔진으로 읽는다(2026-12-23): 아이폰은 Apple Vision, 안드로이드는 Google ML Kit 한국어 모델. ML Kit은 기존 엔진과의 실제 프레임 비교 전이다(15장) |
@@ -502,6 +502,7 @@ Excel `.xlsx` 내보내기는 이번 완성 범위다. 시트는 포켓몬 목�
 | 프로필 "다른 계정 의심" 기준 | 측정 필요 | 실제 두 계정 스캔으로 관리 번호 어긋남 기준 확인([profiles.md](profiles.md) 5장) |
 | ML Kit 판독 정확도(안드로이드 앱) | 기술 실험 | 실제 게임 화면으로는 확인 전(2026-12-23). 실제 안드로이드 휴대폰의 스캔 파일이 생기면 같은 프레임을 컴퓨터의 엔진으로 읽어 비교한다([android-app.md](android-app.md) 6장). 그때까지 휴대폰 앱으로 읽은 값은 자동 저장하지 않음 |
 | 휴대폰 앱 | 실기기 시험 | 아이폰 시험판을 만들고 Mac에서 빌드하기로 함(2026-12-23). 같은 날 안드로이드 시험판도 만듦([android-app.md](android-app.md)). 두 앱 모두 실제 휴대폰에서 게임 뒤 글자 읽기·끊김·발열과 배터리·작은 창을 확인한 뒤 다음을 정함 |
+| 휴대폰 앱 안의 Python | 실기기 시험 | 에뮬레이터와 시뮬레이터에서만 확인함(2026-12-24). 테스트 479개 중 386개 통과, 실패 10개는 다른 프로그램을 띄우는 테스트. 실제 휴대폰의 추천 시간·배터리·발열과 스토어 심사는 확인 전([phone-apps.md](phone-apps.md) 8.4) |
 | 앱 공개 출시 | 사용자 결정 | 개인 설치만 할지 공개 출시할지 결정 |
 
 팀 보너스를 제외한다는 선택만으로 보스 공격·공유 단계·진정 시점이 확정되지는 않는다. 모르는 조건은 시나리오로 표시하는 것이 현재 정책이며 실제 전투의 확정 최대 피해를 보장하지 않는다.
@@ -519,7 +520,7 @@ Excel `.xlsx` 내보내기는 이번 완성 범위다. 시트는 포켓몬 목�
 - [Pokémon GO 공식: 맥스 포켓몬](https://pokemongo.com/en/max-pokemon-battle) — 맥스배틀 기본 안내.
 - [Bulbapedia: Max Battle](https://bulbapedia.bulbagarden.net/wiki/Max_Battle) · [PokéChespin 변경 기록](https://pokechespin.net/whatsnew) · [Matt Simplified: Max Battles](https://mattsimplified.com/guide/max-battles/) — 등급 HP·CP 배율, 게이지 충전식, 보스 공격 간격, 맥스 기술 위력·보호막·회복량(2026-11-17 확인, 커뮤니티 자료).
 - [Apple Vision 텍스트 인식](https://developer.apple.com/documentation/vision/recognizing-text-in-images) — 로컬 OCR 후보; 현재 기기에서 언어·revision 지원 여부 확인 필요.
-- [FastAPI Background Tasks](https://fastapi.tiangolo.com/tutorial/background-tasks/) — 무거운 계산의 별도 처리 고려.
+- [FastAPI Background Tasks](https://fastapi.tiangolo.com/tutorial/background-tasks/) — 무거운 계산의 별도 처리 고려. 처음 설계할 때 본 자료이고, 2026-12-24부터 웹 계층은 Starlette다.
 - [uv 프로젝트 관리](https://docs.astral.sh/uv/guides/projects/) — 환경·잠금 파일.
 - [MDN Service Worker](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API/Using_Service_Workers) — 보안 컨텍스트 제약.
 
