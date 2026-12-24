@@ -4,10 +4,11 @@
 #
 #   bash ios/simulator-test.sh OUT
 #
-# Builds the app for an iPhone simulator and starts it with BOXSCAN_SELFTEST set: the app starts Python, times a
-# recommendation and lets the battle screen calculate one by itself (ios/BoxScan/TrialView.swift). OUT gets what
-# the app said, the build's log and a picture of each screen that the app asked a picture of. GitHub keeps those,
-# so this runs with the made-up data only.
+# Builds the app for an iPhone simulator as Xcode's Run button builds it (Release), with one addition: the
+# SELFTEST condition, which compiles the app's own test in (ios/BoxScan/TrialView.swift). Then it starts the app
+# with BOXSCAN_SELFTEST set: the app starts Python, times a recommendation and lets the battle screen calculate one
+# by itself. OUT gets what the app said, the build's log and a picture of each screen that the app asked a picture
+# of. GitHub keeps those, so this runs with the made-up data only.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -30,9 +31,9 @@ xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 echo "simulator: $SIM_NAME, iOS $SIM_IOS ($SIM_BUILD), ready after $SECONDS s"
 
 SECONDS=0
-if ! xcodebuild -project "$HERE/BoxScan.xcodeproj" -scheme BoxScan -configuration Debug \
-    -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$OUT/derived" build \
-    > "$OUT/build.txt" 2>&1; then
+if ! xcodebuild -project "$HERE/BoxScan.xcodeproj" -scheme BoxScan -configuration Release \
+    -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$OUT/derived" \
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SELFTEST' build > "$OUT/build.txt" 2>&1; then
     grep -n -E "error:|error |\*\* BUILD" "$OUT/build.txt" | cut -c 1-600 | tail -40 || true
     tail -30 "$OUT/build.txt" | cut -c 1-400
     exit 1
@@ -41,7 +42,7 @@ echo "building for the simulator took $SECONDS s"
 grep -E "warning: " "$OUT/build.txt" | grep -E "Engine|WebScreen|TrialView|PythonHost" | cut -c 1-300 | sort -u \
     | head -20 || true
 
-APP="$OUT/derived/Build/Products/Debug-iphonesimulator/BoxScan.app"
+APP="$OUT/derived/Build/Products/Release-iphonesimulator/BoxScan.app"
 PACKAGES="$(ls -d "$APP"/python/lib/python3.*/site-packages)"
 echo "== the app as built (KB): whole, Python's library and packages, the program's code, the trial's data"
 du -sk "$APP" "$APP/python" "$APP/app" "$APP/seed" "$APP/Frameworks" | sed "s|$APP|BoxScan.app|"

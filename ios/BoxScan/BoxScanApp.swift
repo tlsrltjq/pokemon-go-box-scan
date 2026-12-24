@@ -19,6 +19,8 @@ struct BoxScanApp: App {
             .tint(Color.accent)
             #if DEBUG
             .onAppear { Pretend.show(in: model) }
+            #endif
+            #if SELFTEST
             .task { await trial.selfTestIfAsked() }
             #endif
         }

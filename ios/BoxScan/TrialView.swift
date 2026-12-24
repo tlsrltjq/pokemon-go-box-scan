@@ -103,8 +103,9 @@ final class Trial: ObservableObject {
         return withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }()
 
-    #if DEBUG
-    /// With BOXSCAN_SELFTEST set (ios/simulator-test.sh): starts Python, times a recommendation, lets the battle
+    #if SELFTEST
+    /// Only in a build with the SELFTEST condition, which ios/simulator-test.sh asks for; the app that Xcode
+    /// builds has none of it. With BOXSCAN_SELFTEST set: starts Python, times a recommendation, lets the battle
     /// screen calculate one by itself, says each result in a line that begins with SELFTEST, and ends the app.
     /// "SELFTEST SHOT name" asks for a picture of the screen, and the app waits a little for it. Set to "start",
     /// it ends as soon as Python is ready.
@@ -143,13 +144,16 @@ final class Trial: ObservableObject {
         guard runs.count == Self.rounds, runs.allSatisfy({ $0.status == 200 }), !party.isEmpty else {
             fail("measure: not every run gave a party")
         }
+        for line in record.split(separator: "\n") { say("record \(line)") }
         await picture("trial")
 
         page = started.info.home + Self.raid(started.seed)
         let look = """
             (() => { const result = document.querySelector("#result"), status = document.querySelector("#status");
+            const list = document.querySelector("#raids-status");
             return JSON.stringify({ origin: location.origin, shown: !!result && !result.hidden,
             status: status ? status.textContent : "", members: document.querySelectorAll("#party > *").length,
+            list: list ? list.textContent : "?",
             problems: (window.boxscanProblems || []).join(" | "), address: location.href }); })()
             """
         var seen: [String: Any] = [:]
@@ -163,12 +167,16 @@ final class Trial: ObservableObject {
             if found["shown"] as? Bool == true || !(status.isEmpty || status.hasPrefix("계산하고")) { break }
         }
         say("page origin \(seen["origin"] ?? "?") shown \(seen["shown"] ?? "?") members \(seen["members"] ?? "?")"
-            + " status \(seen["status"] ?? "?") address \(seen["address"] ?? "?")"
-            + " problems \(seen["problems"] ?? "?")")
+            + " status [\(seen["status"] ?? "?")] list [\(seen["list"] ?? "?")] address \(seen["address"] ?? "?")"
+            + " problems [\(seen["problems"] ?? "?")]")
         guard seen["shown"] as? Bool == true, (seen["members"] as? Int ?? 0) > 0,
               seen["origin"] as? String == Pages.origin
         else { fail("the battle screen did not show a party") }
         await picture("raid")
+        // The party is further down the page than the first picture reaches.
+        _ = try? await web?.evaluateJavaScript(
+            "(() => { document.querySelector('#party').scrollIntoView({ block: 'center' }); return 'ok'; })()")
+        await picture("party")
         say("DONE")
         exit(0)
     }

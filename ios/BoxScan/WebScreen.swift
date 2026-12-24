@@ -48,7 +48,7 @@ final class Pages: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDeleg
         let answer = engine.request(method: request.httpMethod ?? "GET", target: target,
                                     headers: (request.allHTTPHeaderFields ?? [:]).map { ($0.key, $0.value) },
                                     body: body)
-        #if DEBUG
+        #if SELFTEST
         if ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil {  // ios/simulator-test.sh reads these
             let method = request.httpMethod ?? "GET", origin = request.value(forHTTPHeaderField: "Origin") ?? "-"
             fputs("SELFTEST request \(method) \(target) body \(body.count) origin \(origin)"
@@ -155,7 +155,7 @@ struct WebScreen: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let settings = WKWebViewConfiguration()
         settings.setURLSchemeHandler(pages, forURLScheme: Pages.scheme)
-        #if DEBUG
+        #if SELFTEST
         if ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil {
             // What goes wrong in a page's script is kept for the app's own test to report.
             let keep = "window.boxscanProblems = [];"

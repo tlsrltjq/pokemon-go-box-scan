@@ -17,7 +17,7 @@ VERSION="3.15.3"
 SHA256="0b397be1701f9a82169a0105fb726ec094b42cf0c8e8e53a0a23eb459481278e"  # as python.org lists it (2026-12-24)
 ARCHIVE="python-$VERSION-iOS-XCframework.tar.gz"
 URL="https://www.python.org/ftp/python/$VERSION/$ARCHIVE"
-TRIMMED="1"  # raise it when the list of removed parts below changes, so that Python is unpacked anew
+TRIMMED="2"  # raise it when the list of removed parts below changes, so that Python is unpacked anew
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
@@ -83,13 +83,16 @@ if [ ! -d "$FRAMEWORK" ] || [ "$(cat "$BUILD/python.from" 2> /dev/null || true)"
         exit 1
     fi
     # What an app does not use of the standard library: its own tests, the tools for a desktop, and the binary
-    # modules that exist only for those tests. The trial app of 2026-12-23 ran the same without them and was
-    # 38.5 MB on the phone instead of 81.8 MB (docs/phone-apps.md 8.2).
+    # modules that exist only for those tests.
     for part in test idlelib ensurepip tkinter turtledemo lib2to3 pydoc_data; do
         rm -rf "$BUILD/unpacked/Python.xcframework/lib"/python3.*/"$part"
     done
     find "$BUILD/unpacked/Python.xcframework" -type f -path "*/lib-dynload/*" \
         \( -name "_test*" -o -name "xx*" -o -name "_xx*" \) -delete
+    # Nor the modules that python.org compiled ahead (three files for each module): a signed app cannot be written
+    # into, so the app keeps what it compiles in its cache folder and looks only there (pycache_prefix in
+    # PythonHost.m). The sizes with and without them are in docs/phone-apps.md 8.7.
+    find "$BUILD/unpacked/Python.xcframework" -type d -name "__pycache__" -prune -exec rm -rf {} +
     mv "$BUILD/unpacked/Python.xcframework" "$FRAMEWORK"
     rm -rf "$BUILD/unpacked"
     echo "$STAMP" > "$BUILD/python.from"

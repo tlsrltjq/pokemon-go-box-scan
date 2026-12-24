@@ -18,11 +18,11 @@ if [ "$(cat "$PROJECT_DIR/python-build/ready")" != "$(sh "$PROJECT_DIR/python.sh
     exit 1
 fi
 
-# python.org's script takes the name of a folder from the architecture, so a build is of one architecture. A Debug
-# build is (it builds only the one in use).
+# python.org's script takes the name of a folder from the architecture, so a build is of one architecture. A build
+# for one iPhone or one simulator is (ONLY_ACTIVE_ARCH in the project); one for "any simulator" is of two.
 case "$ARCHS" in
     *" "*)
-        echo "error: 한 번에 한 아키텍처만 빌드합니다($ARCHS). Debug로 빌드하세요."
+        echo "error: 한 번에 한 아키텍처만 빌드합니다($ARCHS). Xcode 위쪽에서 아이폰이나 시뮬레이터 하나를 골라 다시 빌드하세요."
         exit 1
         ;;
 esac
