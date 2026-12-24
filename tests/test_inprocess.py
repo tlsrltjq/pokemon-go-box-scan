@@ -190,7 +190,8 @@ class WithoutChildProcesses(unittest.TestCase):
     @unittest.skipIf(ON_A_PHONE, "starts another Python")
     def test_the_app_loads_where_python_has_no_multiprocessing(self):
         """An iPhone's Python 3.12 has no _multiprocessing, and loading the process pool failed there (2026-12-23).
-        It is loaded only when child processes are asked for."""
+        It is loaded only when child processes are asked for. Asking for them without the module is an error on
+        every version: Python 3.12 fails when the pool is loaded, 3.13 and later when it is made."""
         code = "\n".join([
             "import sys",
             "sys.modules['_multiprocessing'] = None",
@@ -199,7 +200,7 @@ class WithoutChildProcesses(unittest.TestCase):
             "boss_recommend.use_processes(0)",
             "try:",
             "    boss_recommend.use_processes(1)",
-            "except ImportError:",
+            "except (ImportError, NotImplementedError):",
             "    print('loaded without it')",
         ])
         done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
