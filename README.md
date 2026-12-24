@@ -588,7 +588,8 @@ boxscan/           패키지는 한쪽으로만 기댑니다: gamedata ← scan 
   server/          웹
     app.py         웹 서버 만들기: 안전 검사(이 컴퓨터만·집 Wi-Fi 암호·다른 사이트 요청 거절), 경로의 프로필, 자동 백업·추천 미리 계산
     routing.py     경로 등록, 경로·물음표 뒤 값 읽기, JSON 응답 (Starlette 위의 작은 도우미)
-    inprocess.py   소켓 없이 요청 하나에 답하는 입구 (휴대폰 앱이 쓸 것. 컴퓨터에서는 아직 쓰지 않음)
+    inprocess.py   소켓 없이 요청 하나에 답하는 입구 (휴대폰 앱이 씀. 컴퓨터에서는 쓰지 않음)
+    phone.py       휴대폰 앱이 부르는 함수: 켜기, 요청 하나에 답하기, 추천 시간 재기. 인터넷으로 나가지 않음
     routes/        웹 API 경로를 화면 영역별로: context(공유 상태), pages, scans(스캔·실시간 캡처·저장), box(내 박스·내보내기),
                    bosses(지금 보스·갱신·이벤트), battle(직접 입력한 레이드·맥스배틀, 순위), sprites, profiles, backups
     web/           업로드·판독 카드·저장 화면, 내 박스·레이드·맥스배틀·이벤트·순위 화면
@@ -596,7 +597,7 @@ docs/
   spec-v1.2.md     제품·기술 명세
   data-sources.md  외부 자료 출처: 받는 곳·때·저장 위치·이용 조건
   phone-apps.md    휴대폰 앱의 구조: 운영체제마다 앱 하나, 규칙 사본을 맞추는 방법, 스캔 파일 형식, 기종 차이, 박스·추천을 휴대폰으로 옮기는 방식
-  iphone-app.md    아이폰 스캔 앱(시험판): Mac에서 빌드·시험하는 방법, 동작 방식
+  iphone-app.md    아이폰 스캔 앱(시험판): Mac에서 빌드·시험하는 방법, 동작 방식, 앱 안의 Python으로 추천 시간 재기
   android-app.md   안드로이드 스캔 앱(시험판): Android Studio로 빌드·시험하는 방법, 동작 방식, 권한
   iphone-offline-scan.md  Mac 없이 녹화해 두는 경로 확인과 예전 전용 iPhone 앱 설계안
   market-research.md  공개 출시 검토용 시장조사·경쟁 앱·육성 추천 검토 (결정 전)
@@ -605,10 +606,11 @@ docs/
   profiles.md      한 Mac에서 여러 게임 계정 박스를 프로필로 나눠 보는 설계안 (구현 전)
   windows-scan.md  OCR·캡처를 Mac·Windows 모듈로 나눠 Windows에서 스캔하는 설계안 (구현 전·규칙 개정 필요)
   archive/         초기 조사와 개정 이력
-harness/           검증 방법, 도트 그림 그리기(draw_art.py), 휴대폰 앱과 판독 규칙 맞추기(phone_cases.py)
+harness/           검증 방법, 도트 그림 그리기(draw_art.py), 휴대폰 앱과 판독 규칙 맞추기(phone_cases.py),
+                   아이폰 앱의 시험 데이터 만들기(phone_seed.py)
 phone/             두 휴대폰 앱의 규칙 사본을 Python과 맞추는 합성 사례 (cases.json)
-ios/               아이폰 스캔 앱(시험판)
-  BoxScan/         화면·캡처·소리·작은 창
+ios/               아이폰 스캔 앱(시험판). python.sh가 앱에 넣을 Python을 준비한다
+  BoxScan/         화면·캡처·소리·작은 창, 앱 안의 Python과 그 시험 화면
   BoxScanLive/     다이내믹 아일랜드·잠금 화면 표시
   Shared/          두 쪽이 함께 쓰는 것
   ScanCore/        판독 규칙과 스캔 파일. 따로 시험할 수 있는 Swift 패키지
