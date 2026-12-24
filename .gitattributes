@@ -16,6 +16,8 @@ uv.lock text eol=lf
 *.plist text eol=lf
 *.pbxproj text eol=lf
 *.xcscheme text eol=lf
+*.m text eol=lf
+*.h text eol=lf
 ios/.gitignore text eol=lf
 # The Android app's project.
 *.kt text eol=lf

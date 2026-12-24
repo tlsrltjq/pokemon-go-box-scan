@@ -1,2 +1,5 @@
 .build/
 xcuserdata/
+# What ios/python.sh downloads and makes: Python for iPhone, the packages, the trial's data.
+Python.xcframework/
+python-build/
