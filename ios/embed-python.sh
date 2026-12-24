@@ -8,8 +8,13 @@
 # project" in the Python documentation).
 
 if [ ! -f "$PROJECT_DIR/Python.xcframework/build/utils.sh" ] || [ ! -d "$PROJECT_DIR/python-build/packages" ] \
-    || [ ! -f "$PROJECT_DIR/python-build/seed/seed.json" ]; then
+    || [ ! -f "$PROJECT_DIR/python-build/seed/seed.json" ] || [ ! -f "$PROJECT_DIR/python-build/ready" ]; then
     echo "error: Python 준비가 안 됐습니다. 터미널에서 'sh ios/python.sh'를 한 번 실행한 뒤 다시 빌드하세요."
+    exit 1
+fi
+# Prepared from an older commit (another Python, or other packages in uv.lock)?
+if [ "$(cat "$PROJECT_DIR/python-build/ready")" != "$(sh "$PROJECT_DIR/python.sh" --key)" ]; then
+    echo "error: 준비해 둔 Python이나 패키지가 지금 코드와 다릅니다. 터미널에서 'sh ios/python.sh'를 다시 실행한 뒤 빌드하세요."
     exit 1
 fi
 

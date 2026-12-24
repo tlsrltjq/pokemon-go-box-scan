@@ -11,6 +11,10 @@ gives bytes, which Swift and Kotlin both have, so an app's own glue is "call thi
 A request is one line of JSON, a line feed, then the body as it is; an answer has the same shape. The JSON holds
 no line feed (json.dumps writes one as \\n), so the first line feed ends it.
 
+While it runs, this Python does not go to the internet. On the computer three buttons do (new reference data, the
+boss list, the Pokemon images); in an app they answer that it is not done there. How a phone gets new data is
+decided before a release (docs/phone-apps.md 8.5, stage 5).
+
 Nothing on the computer uses this; tests/test_phone_server.py calls it the way an app does."""
 import json
 import platform
@@ -18,6 +22,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
 from pathlib import Path
 
 from ..box import profiles
@@ -44,6 +49,20 @@ def _refused(status: int, detail: str) -> bytes:
     return _packed(status, JSON, _text({"detail": detail}))
 
 
+class _Offline(urllib.request.BaseHandler):
+    """Refuses every address before a connection is made. Everything that downloads here goes through
+    urllib.request.urlopen (tests/test_phone_server.py holds that so), and it asks its handlers this first."""
+
+    def default_open(self, _request):
+        raise OSError("휴대폰 앱의 시험판은 인터넷에서 자료를 받지 않습니다.")
+
+
+def _go_offline() -> None:
+    closed = urllib.request.OpenerDirector()
+    closed.add_handler(_Offline())
+    urllib.request.install_opener(closed)
+
+
 def _home(folder: Path) -> str:
     """Where the first profile's pages are; the pages' own links and requests are relative to it."""
     first = profiles.first(folder)
@@ -61,6 +80,7 @@ def start(packed: bytes) -> bytes:
         if _server is None:
             folder = Path(asked["data"])
             folder.mkdir(parents=True, exist_ok=True)
+            _go_offline()
             _server, _folder, _origin = inprocess.start(folder), folder, str(asked.get("origin") or "")
         folder = _folder
     return _text({"python": platform.python_version(), "system": sys.platform, "data": str(folder),
@@ -121,9 +141,10 @@ def measure(packed: bytes) -> bytes:
 
 
 def stop() -> None:
-    """Closes the server. For tests: an app's Python ends with the app."""
+    """Closes the server and opens the way to the internet again. For tests: an app's Python ends with the app."""
     global _server, _folder, _origin
     with _guard:
         server, _server, _folder, _origin = _server, None, None, ""
     if server is not None:
         server.close()
+        urllib.request.install_opener(None)  # urlopen makes its usual one when it is next asked

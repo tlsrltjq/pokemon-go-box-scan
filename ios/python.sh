@@ -9,6 +9,8 @@
 # plain-Python packages from PyPI (checked against the hashes in uv.lock) into two folders that git ignores:
 # ios/Python.xcframework and ios/python-build. Nothing else on the Mac changes, except that uv brings the
 # repository's own environment (.venv) up to date as `uv sync --locked` does. Needs macOS, curl and uv.
+#
+#   sh ios/python.sh --key          only says what this script would prepare now; the build asks it (embed-python.sh)
 set -eu
 
 VERSION="3.15.3"
@@ -21,6 +23,18 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 BUILD="$HERE/python-build"
 FRAMEWORK="$HERE/Python.xcframework"
+
+sum_of() {
+    shasum -a 256 "$1" | cut -d " " -f 1
+}
+
+# What was prepared, in one line: which Python, what was removed from it, which packages. The build compares it
+# with what this script would prepare now, so an app is never built with a Python or packages of an older commit.
+KEY="python $VERSION $SHA256 trimmed/$TRIMMED packages $(sum_of "$REPO/uv.lock")"
+if [ "${1:-}" = "--key" ]; then
+    echo "$KEY"
+    exit 0
+fi
 
 DATA=""
 while [ "$#" -gt 0 ]; do
@@ -45,10 +59,7 @@ if ! command -v uv > /dev/null; then
     exit 1
 fi
 mkdir -p "$BUILD"
-
-sum_of() {
-    shasum -a 256 "$1" | cut -d " " -f 1
-}
+rm -f "$BUILD/ready"
 
 # 1. Python itself, as python.org built it for iPhones and for the simulator.
 if [ ! -f "$BUILD/$ARCHIVE" ] || [ "$(sum_of "$BUILD/$ARCHIVE")" != "$SHA256" ]; then
@@ -109,6 +120,7 @@ if [ -n "$BINARY" ]; then
     exit 1
 fi
 
+echo "$KEY" > "$BUILD/ready"
 echo "== 준비됐습니다"
 echo "   Python $(du -sh "$FRAMEWORK" | cut -f 1), 패키지 $(du -sh "$BUILD/packages" | cut -f 1)," \
     "시험 데이터 $(du -sh "$BUILD/seed" | cut -f 1)"

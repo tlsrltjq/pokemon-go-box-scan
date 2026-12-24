@@ -249,7 +249,7 @@ struct TrialView: View {
                 Fact("\(index + 1)번째", run.status == 200 ? "\(run.seconds.plain)초" : "실패(\(run.status))")
             }
             if let problem = trial.problem { Notice(text: problem) }
-            Button(buttonName, action: trial.time)
+            Button(buttonName) { trial.time() }
                 .buttonStyle(MainButton())
                 .disabled(trial.timing)
             if !trial.party.isEmpty, !trial.timing {

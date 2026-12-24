@@ -7,8 +7,10 @@ import re
 import sqlite3
 import sys
 import unittest
+import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from boxscan.gamedata import reference
 from boxscan.server import phone
@@ -98,6 +100,52 @@ class PhoneServerTests(unittest.TestCase):
         unknown = call(phone.measure, species="없는보스", runs=1)
         self.assertEqual((unknown["runs"][0]["status"], unknown["party"]), (422, []))
         self.assertTrue(unknown["detail"])
+
+
+    def test_nothing_goes_to_the_internet(self):
+        refused = "휴대폰 앱의 시험판은 인터넷에서 자료를 받지 않습니다."
+        change = [("Origin", ORIGIN)]
+        # A name looked up or a connection made would be the first step out; neither happens.
+        with mock.patch("socket.getaddrinfo") as looked_up, mock.patch("socket.create_connection") as connected:
+            with self.assertRaisesRegex(OSError, refused):
+                urllib.request.urlopen("https://example.com/", timeout=5)
+            # The three buttons that download on the computer: reference data, the boss list, the images.
+            status, _headers, body = ask("POST", "/api/reference/update", change)
+            self.assertEqual(status, 502)
+            self.assertIn(refused, json.loads(body)["detail"])
+            status, _headers, body = ask("POST", f"{self.home}api/raids/current/refresh", change)
+            self.assertEqual(status, 502)
+            self.assertIn(refused, json.loads(body)["detail"])
+            status, _headers, body = ask("POST", f"{self.home}api/sprites/download", change)
+            self.assertEqual((status, json.loads(body)["saved"]), (200, 0))
+        self.assertEqual((looked_up.call_count, connected.call_count), (0, 0))
+        self.assertEqual(self.started["reference"], reference.current_version(self.data))  # what was there stays
+
+    def test_every_download_goes_through_the_way_that_is_closed(self):
+        """The app's Python is kept from the internet at urllib.request.urlopen. A download written another way
+        would get past that: close it in boxscan/server/phone.py too, then name its file here."""
+        code = Path(phone.__file__).parents[1]
+        reaching = {path.relative_to(code).as_posix() for path in code.rglob("*.py")
+                    if re.search(r"\burlopen\b|\bsocket\b|\bhttp\.client\b|\bftplib\b|\bsmtplib\b|\basyncio\.open_",
+                                 path.read_text(encoding="utf-8"))}
+        self.assertEqual(reaching, {"battle/bosses.py", "gamedata/events.py", "gamedata/reference.py",
+                                    "gamedata/releases.py", "gamedata/sprites.py", "server/inprocess.py",
+                                    "server/phone.py"})
+        for name in reaching - {"server/inprocess.py", "server/phone.py"}:  # these two only write about it
+            lines = [line.strip() for line in (code / name).read_text(encoding="utf-8").splitlines()
+                     if re.search(r"\burlopen\b|\bsocket\b", line)]
+            self.assertTrue(all(re.fullmatch(r"with urllib\.request\.urlopen\(request, timeout=\d+\) as response:",
+                                             line) for line in lines), (name, lines))
+
+
+class OpenAgainTests(unittest.TestCase):
+    def test_after_the_stop_the_usual_way_out_is_back(self):
+        with TemporaryDirectory() as folder:
+            phone_seed.made_up(Path(folder) / "data", species=6, box=6)
+            call(phone.start, data=str(Path(folder) / "data"), origin=ORIGIN)
+            self.assertIsNotNone(urllib.request._opener)
+            phone.stop()
+        self.assertIsNone(urllib.request._opener)
 
 
 class SeedTests(unittest.TestCase):
