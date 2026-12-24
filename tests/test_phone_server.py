@@ -76,7 +76,9 @@ class PhoneServerTests(unittest.TestCase):
         setting = (f"{self.home}api/settings", [("Content-Type", "application/json")], b'{"auto_save": false}')
         target, headers, body = setting
         self.assertEqual(ask("PUT", target, [*headers, ("Origin", ORIGIN)], body)[0], 200)
-        self.assertEqual(ask("PUT", target, headers, body)[0], 200)  # the app itself asking, not a page
+        # Without an origin: the app itself asking, and the web view's own pages too (seen in the iPhone
+        # simulator, 2026-12-24: a POST of a page to its own address carries no Origin).
+        self.assertEqual(ask("PUT", target, headers, body)[0], 200)
         status, _headers, answer = ask("PUT", target, [*headers, ("Origin", "https://example.com")], body)
         self.assertEqual((status, json.loads(answer)["detail"]), (403, "다른 사이트의 요청입니다."))
         # The host is the server's own whatever a page says, so no page can be refused for its name.

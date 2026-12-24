@@ -6,9 +6,11 @@
 #
 # Builds the app for an iPhone simulator as Xcode's Run button builds it (Release), with one addition: the
 # SELFTEST condition, which compiles the app's own test in (ios/BoxScan/TrialView.swift). Then it starts the app
-# with BOXSCAN_SELFTEST set: the app starts Python, times a recommendation and lets the battle screen calculate one
-# by itself. OUT gets what the app said, the build's log and a picture of each screen that the app asked a picture
-# of. GitHub keeps those, so this runs with the made-up data only.
+# with BOXSCAN_SELFTEST set: the app starts Python, times a recommendation, lets the battle screen calculate one by
+# itself, follows an address that the server moved and has a download refused. Last it builds the app again with
+# another made-up box and checks that the app shows that one. OUT gets what the app said, the builds' logs and a
+# picture of each screen that the app asked a picture of. GitHub keeps those, so this runs with the made-up data
+# only.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -109,7 +111,9 @@ for round in 2 3; do
 done
 
 # An app built with other data (sh ios/python.sh --data ...) must show that data, not what an earlier build left on
-# the phone. Here the other data is a smaller made-up box.
+# the phone. Here the other data is a smaller made-up box. Whatever happens next, the usual made-up box is put back
+# at the end, so that a build after this script carries the same data as one before it.
+trap 'cd "$REPO" && uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" || true' EXIT
 echo "== the app built again with another box (120), installed over the first"
 uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" --box 120
 build "$OUT/build-again.txt"
