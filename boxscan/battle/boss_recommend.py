@@ -5,8 +5,7 @@ shows. Part of raid_bosses until 2026-12-09.
 import hashlib
 import json
 import threading
-from concurrent.futures import ProcessPoolExecutor
-from concurrent.futures.process import BrokenProcessPool
+from concurrent.futures import BrokenExecutor, Executor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -71,7 +70,7 @@ DEFAULT_OPTIONS = {"raid": {"weather": "", "trainers": 1, "mega": "off", "rejoin
                    "max": {"weather": "", "trainers": 1}}
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
-_pool: ProcessPoolExecutor | None = None
+_pool: Executor | None = None
 _pool_guard = threading.Lock()
 
 
@@ -82,6 +81,10 @@ def use_processes(workers: int) -> None:
     files either way, so the server reads them as before. Each child keeps its own simulation memo
     (raid._remembered)."""
     global _pool
+    if workers > 0:
+        # Loaded only when processes are asked for: a phone's Python may not have multiprocessing (an iPhone's
+        # 3.12 does not, docs/phone-apps.md 8.3), and with 0 this module does not need it.
+        from concurrent.futures import ProcessPoolExecutor
     with _pool_guard:
         old, _pool = _pool, (ProcessPoolExecutor(max_workers=workers) if workers > 0 else None)
     if old is not None:
@@ -98,7 +101,7 @@ def _run(path: Path, reference: Reference, entries: list[dict], boss: dict, kind
     if pool is not None:
         try:
             return pool.submit(_calculate, path, reference, entries, boss, kind, options).result()
-        except (BrokenProcessPool, RuntimeError) as error:  # a child died or the pool is shutting down
+        except (BrokenExecutor, RuntimeError) as error:  # a child died or the pool is shutting down
             print(f"추천을 따로 계산하지 못해 서버에서 계산합니다: {error}", flush=True)
     return _calculate(path, reference, entries, boss, kind, options)
 
@@ -117,7 +120,7 @@ def compute(function, *args, **kwargs):
         else:
             try:
                 return future.result()
-            except BrokenProcessPool as error:  # a child died
+            except BrokenExecutor as error:  # a child died (BrokenProcessPool, by the name that loads nothing)
                 print(f"추천을 따로 계산하지 못해 서버에서 계산합니다: {error}", flush=True)
     return function(*args, **kwargs)
 

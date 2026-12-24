@@ -10,7 +10,6 @@ An assistant runs it before recommending or saving goals: `python -m boxscan com
 """
 import copy
 import math
-from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timedelta
 
 from .battle import raid
@@ -282,6 +281,7 @@ def fight(data, entries: list[dict], groups: list[list[dict]], bosses: list[tupl
             results[boss] = _fight(boss)
             progress(len(results), len(bosses))
         return results
+    from concurrent.futures import ProcessPoolExecutor  # only with workers, as in boss_recommend.use_processes
     with ProcessPoolExecutor(workers, initializer=_share, initargs=(data, entries, groups)) as pool:
         for boss, result in zip(bosses, pool.map(_fight, bosses)):
             results[boss] = result
