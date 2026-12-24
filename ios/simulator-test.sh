@@ -1,0 +1,100 @@
+#!/bin/bash
+# GitHub's check that Python works inside the app (.github/workflows/iphone.yml). It runs on any Mac with Xcode,
+# after ios/python.sh:
+#
+#   bash ios/simulator-test.sh OUT
+#
+# Builds the app for an iPhone simulator and starts it with BOXSCAN_SELFTEST set: the app starts Python, times a
+# recommendation and lets the battle screen calculate one by itself (ios/BoxScan/TrialView.swift). OUT gets what
+# the app said, the build's log and a picture of each screen that the app asked a picture of. GitHub keeps those,
+# so this runs with the made-up data only.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+OUT="${1:?where the logs and the pictures go}"
+BUNDLE="app.boxscan.phone"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+
+if ! grep -q '"made_up": true' "$HERE/python-build/seed/seed.json"; then
+    echo "The trial's data is not the made-up one: run 'sh ios/python.sh' without --data first." >&2
+    exit 1
+fi
+
+cd "$REPO"
+uv run --quiet --locked python "$HERE/simulator.py" "$OUT/simulator.env"
+. "$OUT/simulator.env"
+SECONDS=0
+xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
+echo "simulator: $SIM_NAME, iOS $SIM_IOS ($SIM_BUILD), ready after $SECONDS s"
+
+SECONDS=0
+if ! xcodebuild -project "$HERE/BoxScan.xcodeproj" -scheme BoxScan -configuration Debug \
+    -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$OUT/derived" build \
+    > "$OUT/build.txt" 2>&1; then
+    grep -n -E "error:|error |\*\* BUILD" "$OUT/build.txt" | cut -c 1-600 | tail -40 || true
+    tail -30 "$OUT/build.txt" | cut -c 1-400
+    exit 1
+fi
+echo "building for the simulator took $SECONDS s"
+grep -E "warning: " "$OUT/build.txt" | grep -E "Engine|WebScreen|TrialView|PythonHost" | cut -c 1-300 | sort -u \
+    | head -20 || true
+
+APP="$OUT/derived/Build/Products/Debug-iphonesimulator/BoxScan.app"
+PACKAGES="$(ls -d "$APP"/python/lib/python3.*/site-packages)"
+echo "== the app as built (KB): whole, Python's library and packages, the program's code, the trial's data"
+du -sk "$APP" "$APP/python" "$APP/app" "$APP/seed" "$APP/Frameworks" | sed "s|$APP|BoxScan.app|"
+echo "frameworks: $(ls "$APP/Frameworks" | wc -l | tr -d ' ') (Python itself and one for each binary module)"
+echo "packages: $(cd "$PACKAGES" && ls -d ./*.dist-info | sed -e 's|^\./||' -e 's|\.dist-info$||' | tr '\n' ' ')"
+if [ -e "$PACKAGES/uvicorn" ]; then
+    echo "The app must not carry a socket server (uvicorn)." >&2
+    exit 1
+fi
+xcrun simctl install "$SIM_UDID" "$APP"
+
+launch() {  # KIND LOG: one start of the app, until it says that it is done or six minutes have passed
+    local kind="$1" log="$2" run taken=" " name
+    : > "$log"
+    SIMCTL_CHILD_BOXSCAN_SELFTEST="$kind" xcrun simctl launch --console-pty --terminate-running-process \
+        "$SIM_UDID" "$BUNDLE" > "$log" 2>&1 &
+    run=$!
+    for _ in $(seq 1 720); do
+        for name in $(grep -a "^SELFTEST SHOT " "$log" | tr -d '\r' | awk '{print $3}'); do
+            case "$taken" in
+                *" $name "*) ;;
+                *)
+                    xcrun simctl io "$SIM_UDID" screenshot "$OUT/$name.png" > /dev/null 2>&1 \
+                        || echo "no picture of $name"
+                    taken="$taken$name "
+                    ;;
+            esac
+        done
+        if grep -a -q -E "^SELFTEST (DONE|FAILED)" "$log" || ! kill -0 "$run" 2> /dev/null; then
+            break
+        fi
+        sleep 0.5
+    done
+    kill "$run" 2> /dev/null || true
+    xcrun simctl terminate "$SIM_UDID" "$BUNDLE" > /dev/null 2>&1 || true
+    grep -a "SELFTEST" "$log" | tr -d '\r' | cut -c 1-1500 || true
+    if ! grep -a -q "^SELFTEST DONE" "$log"; then
+        echo "== the app did not reach the end. What else it printed:"
+        grep -a -v "^SELFTEST" "$log" | tr -d '\r' | cut -c 1-400 | tail -60 || true
+        echo "== the system's log about the app"
+        xcrun simctl spawn "$SIM_UDID" log show --last 5m --style compact --predicate 'process == "BoxScan"' \
+            2> /dev/null | cut -c 1-400 | tail -60 || true
+        echo "== reports of a crash"
+        ls -t "$HOME/Library/Logs/DiagnosticReports" 2> /dev/null | grep -i boxscan | head -3 || true
+        return 1
+    fi
+}
+
+echo "== the first start after installing: Python, three recommendations, the battle screen"
+launch all "$OUT/selftest.txt"
+# Python keeps the modules it compiled at the first start, so later starts tell how long a start usually takes.
+for round in 2 3; do
+    echo "== start $round: only until Python is ready"
+    launch start "$OUT/start-$round.txt"
+done
+ls -l "$OUT"/*.png || true

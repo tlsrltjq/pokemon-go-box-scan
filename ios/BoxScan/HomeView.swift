@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var model: ScanModel
+    @EnvironmentObject private var trial: Trial
 
     var body: some View {
         ScrollView {
@@ -20,6 +21,7 @@ struct HomeView: View {
                     if let message = model.message { Notice(text: message) }
                     newScan
                     if !model.saved.isEmpty { savedScans }
+                    recommending
                 }
                 .padding(.horizontal, 16)
             }
@@ -70,6 +72,17 @@ struct HomeView: View {
         case .saving: "남은 화면을 읽고 저장하는 중"
         case .starting: "화면 공유를 기다리는 중"
         case .home, .scanning: "스캔 시작"
+        }
+    }
+
+    /// The way to the trial of the computer's Python inside the app (docs/phone-apps.md 8.7).
+    private var recommending: some View {
+        Card(title: "추천 계산 시험") {
+            Text("컴퓨터에서 쓰는 추천 계산을 이 아이폰 안에서 돌려 보고 걸리는 시간을 잽니다.")
+                .font(.subheadline)
+                .foregroundStyle(Color.quiet)
+            Button("시험 열기") { trial.open = true }
+                .font(.body.weight(.semibold))
         }
     }
 

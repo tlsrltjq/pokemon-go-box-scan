@@ -228,7 +228,7 @@ final class ScanModel: ObservableObject {
         formatter.dateFormat = "yyyy-MM-dd HHmmss"
         return formatter
     }()
-    private static let version: String = {
+    static let version: String = {
         let info = Bundle.main.infoDictionary ?? [:]
         return "\(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))"
     }()
@@ -358,7 +358,7 @@ final class DeviceWatch {
     }
 
     /// What the system counts against this app, in MB.
-    private static func memory() -> Int {
+    static func memory() -> Int {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {

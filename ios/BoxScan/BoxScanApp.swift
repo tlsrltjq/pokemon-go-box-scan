@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct BoxScanApp: App {
     @StateObject private var model = ScanModel()
+    @StateObject private var trial = Trial()
 
     var body: some Scene {
         WindowGroup {
@@ -11,11 +12,14 @@ struct BoxScanApp: App {
                     if model.phase == .scanning { ScanningView() } else { HomeView() }
                 }
                 .navigationDestination(for: SavedScan.self) { SavedScanView(scan: $0) }
+                .navigationDestination(isPresented: $trial.open) { TrialView() }
             }
             .environmentObject(model)
+            .environmentObject(trial)
             .tint(Color.accent)
             #if DEBUG
             .onAppear { Pretend.show(in: model) }
+            .task { await trial.selfTestIfAsked() }
             #endif
         }
     }

@@ -1,0 +1,116 @@
+#!/bin/sh
+# What the app needs to carry Python (docs/iphone-app.md 8). Run it once on the Mac before the first build, and again
+# when uv.lock changed or to change the data that the trial starts with:
+#
+#   sh ios/python.sh                the official Python for iPhone, the packages of uv.lock, and a made-up box
+#   sh ios/python.sh --data DATA    the same with the boxes and the game data of DATA (this computer's data folder)
+#
+# It downloads Python for iOS from python.org (86 MB, checked against the SHA-256 below) and the program's
+# plain-Python packages from PyPI (checked against the hashes in uv.lock) into two folders that git ignores:
+# ios/Python.xcframework and ios/python-build. Nothing else on the Mac changes, except that uv brings the
+# repository's own environment (.venv) up to date as `uv sync --locked` does. Needs macOS, curl and uv.
+set -eu
+
+VERSION="3.15.3"
+SHA256="0b397be1701f9a82169a0105fb726ec094b42cf0c8e8e53a0a23eb459481278e"  # as python.org lists it (2026-12-24)
+ARCHIVE="python-$VERSION-iOS-XCframework.tar.gz"
+URL="https://www.python.org/ftp/python/$VERSION/$ARCHIVE"
+TRIMMED="1"  # raise it when the list of removed parts below changes, so that Python is unpacked anew
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/.." && pwd)"
+BUILD="$HERE/python-build"
+FRAMEWORK="$HERE/Python.xcframework"
+
+DATA=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --data)
+            if [ "$#" -lt 2 ] || [ ! -d "$2" ]; then
+                echo "--data 뒤에 데이터 폴더를 적어 주세요." >&2
+                exit 2
+            fi
+            DATA="$(cd "$2" && pwd)"
+            shift 2
+            ;;
+        *)
+            echo "쓰는 법: sh ios/python.sh [--data 데이터폴더]" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if ! command -v uv > /dev/null; then
+    echo "uv가 없습니다. README의 안내대로 uv를 설치한 뒤 다시 실행하세요." >&2
+    exit 1
+fi
+mkdir -p "$BUILD"
+
+sum_of() {
+    shasum -a 256 "$1" | cut -d " " -f 1
+}
+
+# 1. Python itself, as python.org built it for iPhones and for the simulator.
+if [ ! -f "$BUILD/$ARCHIVE" ] || [ "$(sum_of "$BUILD/$ARCHIVE")" != "$SHA256" ]; then
+    echo "== 아이폰용 Python $VERSION을 python.org에서 받습니다 (86 MB)"
+    curl --fail --location --retry 3 --silent --show-error --output "$BUILD/$ARCHIVE.partial" "$URL"
+    if [ "$(sum_of "$BUILD/$ARCHIVE.partial")" != "$SHA256" ]; then
+        echo "받은 파일이 python.org가 밝힌 것과 다릅니다. 쓰지 않고 멈춥니다: $BUILD/$ARCHIVE.partial" >&2
+        exit 1
+    fi
+    mv "$BUILD/$ARCHIVE.partial" "$BUILD/$ARCHIVE"
+fi
+
+STAMP="$SHA256 trimmed/$TRIMMED"
+if [ ! -d "$FRAMEWORK" ] || [ "$(cat "$BUILD/python.from" 2> /dev/null || true)" != "$STAMP" ]; then
+    echo "== Python $VERSION을 풉니다"
+    rm -rf "$BUILD/unpacked" "$FRAMEWORK" "$BUILD/python.from"
+    mkdir -p "$BUILD/unpacked"
+    tar -xzf "$BUILD/$ARCHIVE" -C "$BUILD/unpacked"
+    if [ ! -f "$BUILD/unpacked/Python.xcframework/build/utils.sh" ]; then
+        echo "묶음의 구성이 예상과 다릅니다: $BUILD/unpacked" >&2
+        exit 1
+    fi
+    # What an app does not use of the standard library: its own tests, the tools for a desktop, and the binary
+    # modules that exist only for those tests. The trial app of 2026-12-23 ran the same without them and was
+    # 38.5 MB on the phone instead of 81.8 MB (docs/phone-apps.md 8.2).
+    for part in test idlelib ensurepip tkinter turtledemo lib2to3 pydoc_data; do
+        rm -rf "$BUILD/unpacked/Python.xcframework/lib"/python3.*/"$part"
+    done
+    find "$BUILD/unpacked/Python.xcframework" -type f -path "*/lib-dynload/*" \
+        \( -name "_test*" -o -name "xx*" -o -name "_xx*" \) -delete
+    mv "$BUILD/unpacked/Python.xcframework" "$FRAMEWORK"
+    rm -rf "$BUILD/unpacked"
+    echo "$STAMP" > "$BUILD/python.from"
+fi
+
+# 2. The data that the trial starts with. The program's own Python on this Mac writes it.
+cd "$REPO"
+echo "== 시험 데이터를 만듭니다"
+if [ -n "$DATA" ]; then
+    uv run --quiet --locked python harness/phone_seed.py copy "$DATA" "$BUILD/seed"
+    echo "   이 폴더에는 내 박스가 들어 있습니다. 이 Mac에서 빌드한 앱에만 들어가고 git에는 올라가지 않습니다."
+else
+    uv run --quiet --locked python harness/phone_seed.py made-up "$BUILD/seed"
+fi
+
+# 3. The packages that the program needs, as uv.lock names them, without the socket server (uvicorn): the app
+# opens no socket. They are plain Python, so one folder serves a phone and the simulator.
+echo "== 프로그램이 쓰는 Python 패키지를 받습니다"
+uv export --quiet --locked --no-dev --no-emit-project --prune uvicorn --output-file "$BUILD/requirements.txt"
+rm -rf "$BUILD/packages"
+uv pip install --quiet --python "$REPO/.venv/bin/python" --target "$BUILD/packages" \
+    --python-platform arm64-apple-ios --python-version "${VERSION%.*}" \
+    --no-deps --no-build --require-hashes -r "$BUILD/requirements.txt"
+rm -rf "$BUILD/packages/bin"
+BINARY="$(find "$BUILD/packages" -type f \( -name "*.so" -o -name "*.dylib" \) | head -3)"
+if [ -n "$BINARY" ]; then
+    echo "패키지에 컴파일된 모듈이 있습니다. 폴더 하나로는 아이폰과 시뮬레이터에 함께 넣을 수 없습니다: $BINARY" >&2
+    exit 1
+fi
+
+echo "== 준비됐습니다"
+echo "   Python $(du -sh "$FRAMEWORK" | cut -f 1), 패키지 $(du -sh "$BUILD/packages" | cut -f 1)," \
+    "시험 데이터 $(du -sh "$BUILD/seed" | cut -f 1)"
+echo "   패키지: $(cd "$BUILD/packages" && ls -d ./*.dist-info | sed -e 's|^\./||' -e 's|\.dist-info$||' | tr '\n' ' ')"
+echo "   이제 Xcode에서 ios/BoxScan.xcodeproj를 열어 실행하세요."

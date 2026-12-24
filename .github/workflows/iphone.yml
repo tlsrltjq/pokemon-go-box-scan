@@ -5,9 +5,12 @@ on:
     paths:
       - ios/**
       - phone/**
-      - boxscan/scan/**
+      - boxscan/**
       - harness/phone_cases.py
+      - harness/phone_seed.py
       - tests/test_phone.py
+      - tests/test_phone_server.py
+      - uv.lock
       - .github/workflows/iphone.yml
   workflow_dispatch:
 
@@ -26,10 +29,12 @@ jobs:
 
   # Made-up screens are drawn, scanned and saved as a scan file, which the computer's program then opens. Apple Vision
   # cannot read on GitHub's virtual Macs, so a stand-in hands over the text and Vision's own test is skipped there.
-  # The app needs Xcode 27; a phone is needed for everything about the screen capture.
+  # Then the app is built with the computer's Python inside it (boxscan/, docs/phone-apps.md 8.7) and started in a
+  # simulator, where it times a recommendation and lets a web screen calculate one, with a made-up box.
+  # The app needs Xcode 27; a phone is needed for everything about the screen capture and for the speed of a phone.
   app:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       BOXSCAN_PHONE_FILE: /tmp/made-up.boxscan
     steps:
@@ -37,7 +42,20 @@ jobs:
       - run: swift test
         working-directory: ios/ScanCore
       - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv run --locked python -m unittest discover -s tests -p "test_phone.py" -v
+      - run: uv run --locked python -m unittest discover -s tests -p "test_phone*.py" -v
+      - name: Python for the app, the packages and a made-up box
+        run: sh ios/python.sh
+      - name: Python inside the app, in a simulator
+        run: bash ios/simulator-test.sh "$RUNNER_TEMP/python-in-app"
+      - name: Keep what the app said and the pictures of its screens
+        if: success() || failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-in-app
+          path: |
+            ${{ runner.temp }}/python-in-app/*.txt
+            ${{ runner.temp }}/python-in-app/*.png
+          if-no-files-found: ignore
       - name: Build for an iPhone, unsigned
         if: success() || failure()
         run: >-
