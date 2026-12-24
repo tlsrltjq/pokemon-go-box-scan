@@ -3,17 +3,18 @@ the scan page). The download is the same as `python -m boxscan reference update`
 import threading
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from starlette.exceptions import HTTPException
 
 from ... import heartbeat
 from ...gamedata import reference
 from .context import Context
+from ..routing import Routes
 
 DEFAULT_DATA = Path("data")  # the command line's default --data-dir
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     store = ctx.store
     downloading = threading.Lock()
     usable: set[str] = set()  # versions already read once: the page asks every few seconds

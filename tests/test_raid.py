@@ -611,7 +611,7 @@ class RaidApiTests(unittest.TestCase):
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from fastapi.testclient import TestClient
+        from starlette.testclient import TestClient
         from boxscan.gamedata import reference as reference_module
         from boxscan.server.app import create_app
         from boxscan.box.box import BoxStore

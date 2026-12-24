@@ -2,18 +2,20 @@
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import FileResponse
 
 from ...box import backup, export
 from .context import Context, json_body
+from ..routing import Routes
 
 
 MAX_BACKUP_UPLOAD_BYTES = 8 * 1024 ** 3
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     # The shared names, read as they were when these routes were inside api.create_app.
     store = ctx.store
     boxes = ctx.boxes

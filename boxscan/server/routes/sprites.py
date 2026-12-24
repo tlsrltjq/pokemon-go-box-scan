@@ -1,14 +1,15 @@
 """The Pokémon images: served from the local copy, downloaded only when the user presses the button."""
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from starlette.exceptions import HTTPException
+from starlette.responses import FileResponse
 
 from ...gamedata import events, reference, research, sprites
 from ...battle import rankings
 from .context import Context
+from ..routing import Routes
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     # The shared names, read as they were when these routes were inside api.create_app.
     store = ctx.store
     box_of = ctx.box_of

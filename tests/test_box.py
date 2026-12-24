@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from boxscan.box import review
 from boxscan.server.app import create_app

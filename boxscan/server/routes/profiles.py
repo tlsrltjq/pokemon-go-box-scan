@@ -1,12 +1,14 @@
 """The profiles (a box per game account; a local name tag, not a login) and the profile's settings."""
-from fastapi import APIRouter, HTTPException, Request
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
 
 from ...box import autosave, profiles
 from .context import Context, json_body
+from ..routing import Routes
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     # The shared names, read as they were when these routes were inside api.create_app.
     store = ctx.store
     capture = ctx.capture

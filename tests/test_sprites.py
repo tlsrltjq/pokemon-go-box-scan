@@ -84,7 +84,7 @@ class SpriteTests(unittest.TestCase):
 class SpriteApiTests(unittest.TestCase):
     def test_images_are_served_only_after_the_user_downloads_them(self):
         import json
-        from fastapi.testclient import TestClient
+        from starlette.testclient import TestClient
         from boxscan.gamedata import reference as reference_module
         from boxscan.server.app import create_app
         from boxscan.box.box import BoxStore

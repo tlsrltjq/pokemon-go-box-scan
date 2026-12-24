@@ -1,18 +1,20 @@
 """내 박스: the saved entries, candies and items, editing, numbers, and the exports."""
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 
 from ...box import ai_export, export, review
 from ...battle import boss_recommend, boxview, max_battle, raid
 from ...gamedata import reference
 from ...box.box import CodeTaken, Conflict
 from .context import Context, json_body
+from ..routing import Routes
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     # The shared names, read as they were when these routes were inside api.create_app.
     store = ctx.store
     box_of = ctx.box_of
@@ -21,8 +23,8 @@ def router(ctx: Context) -> APIRouter:
 
     @routes.get("/api/pokemon")
     def pokemon_list(species: str | None = None):
-        # Already plain JSON values: returned as they are, without FastAPI's encoder walking every value
-        # first (2026-12-09: that walk was most of the 3.3-3.9 s for a box of 13,500). The same bytes.
+        # Already plain JSON values, sent as they are. (2026-12-09: FastAPI's encoder, which walked every value
+        # of a returned dict first, was most of the 3.3-3.9 s for a box of 13,500. routing.Json does not walk.)
         entries = boxview.with_details(box_of().list(species), reference.load_or_none(store.root))
         return JSONResponse({"pokemon": entries})
 

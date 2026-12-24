@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from boxscan.box import growth
 from boxscan.box.box import BoxStore

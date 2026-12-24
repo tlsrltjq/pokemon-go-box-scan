@@ -1,15 +1,17 @@
 """레이드 추천 and 맥스배틀 추천 for a boss the user types, and the type rankings."""
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from ...battle import boss_recommend, max_battle, raid, rankings
 from ...gamedata.forms import display_name
 from ...gamedata.species import TEMP_NAMES
 from .context import Context, json_body
+from ..routing import Routes
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     # The shared names, read as they were when these routes were inside api.create_app.
     box_of = ctx.box_of
     load_reference = ctx.load_reference
@@ -35,7 +37,7 @@ def router(ctx: Context) -> APIRouter:
             manifest = forms["manifest"]
             forms_source = {"credit": manifest["credit"], "fetched_at": manifest["fetched_at"],
                             "released": manifest["counts"]["released"]}
-        # Plain JSON (no FastAPI encoder walk over the ~4,300 lines: about a second, 2026-12-09)
+        # Plain JSON, sent as it is (2026-12-09: FastAPI's encoder walk over the ~4,300 lines took about a second)
         return JSONResponse({"kinds": rankings.KINDS, "limit": rankings.LIMIT, "show": rankings.SHOW,
                              "level": rankings.LEVEL,
                              "releases": source, "availability": forms_source,

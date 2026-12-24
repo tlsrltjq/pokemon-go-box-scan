@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from boxscan.scan import analysis, cleanup, ocr, phone
 from boxscan.scan.fields import HP

@@ -10,10 +10,14 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse, RedirectResponse
+from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
 
 from ..box import autosave, backup, export, profiles
@@ -23,6 +27,7 @@ from ..battle.prewarm import Prewarmer
 from .routes import backups, battle, bosses, box, growth, pages, scans, setup, sprites
 from .routes import profiles as profile_routes
 from .routes.context import CURRENT_PROFILE, Context
+from .routing import http_error
 from ..store import JobStore
 
 AUTO_BACKUP_CHECK_SECONDS = 3600
@@ -78,7 +83,7 @@ def create_app(
     prewarm: bool = False,
     calc_processes: int = 0,
     reference_fetch=None,
-) -> FastAPI:
+) -> Starlette:
     # On the home network a password is asked unless the user opened it without one on purpose
     # (serve --lan-ip … --no-password, 2026-12-09: sharing with people on the same Wi-Fi).
     if host != "127.0.0.1" and not lan_password and not open_lan:
@@ -126,10 +131,12 @@ def create_app(
         stop_backups.set()
         capture.shutdown()  # finish the live scan with what it has read
 
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    routes = [Mount("/assets", app=StaticFiles(directory=WEB), name="assets")]
+    for module in (pages, setup, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
+        routes.extend(module.router(ctx).routes)
+    app = Starlette(routes=routes, lifespan=lifespan, exception_handlers={HTTPException: http_error})
     app.state.warmer = warmer  # tests run a round directly
 
-    @app.middleware("http")
     async def protect_local_data(request: Request, call_next):
         if lan_password is not None:
             scheme, _, value = request.headers.get("authorization", "").partition(" ")
@@ -159,6 +166,9 @@ def create_app(
             warmer.nudge()  # the box, the boss list or a chosen tier may have changed
         return response
 
+    # The middleware added last is the first to see a request: compression, the profile in the path, the host
+    # check, then the checks above.
+    app.add_middleware(BaseHTTPMiddleware, dispatch=protect_local_data)
     app.add_middleware(
         TrustedHostMiddleware,
         allowed_hosts=["127.0.0.1", "localhost"] if host == "127.0.0.1" else [host],
@@ -167,8 +177,4 @@ def create_app(
     # Text and JSON are compressed for a phone on the home Wi-Fi (the box list: 716KB -> about 100KB). Starlette
     # already leaves pictures, video, zips and live event streams as they are.
     app.add_middleware(GZipMiddleware, minimum_size=2048)
-    app.mount("/assets", StaticFiles(directory=WEB), name="assets")
-
-    for routes in (pages, setup, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
-        app.include_router(routes.router(ctx))
     return app

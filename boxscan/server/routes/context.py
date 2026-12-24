@@ -7,8 +7,9 @@ import threading
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
 
 from ...gamedata import availability, reference, releases
 from ...box import profiles

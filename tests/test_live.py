@@ -450,7 +450,7 @@ class PlatformTests(unittest.TestCase):
 class LiveApiTests(Fixture):
     def setUp(self):
         super().setUp()
-        from fastapi.testclient import TestClient
+        from starlette.testclient import TestClient
         from boxscan.server.app import create_app
         self.recognize = fake_recognize({1: DETAIL, 2: DETAIL})
         # Long enough (about 6 s of frames) that the capture is still running when the test stops it: with 200

@@ -1,17 +1,17 @@
 """The pages (HTML, each with its own script under /assets) and the health check."""
 from pathlib import Path
 
-from fastapi import APIRouter
-from fastapi.responses import FileResponse, RedirectResponse
+from starlette.responses import FileResponse, RedirectResponse
 
 from .context import Context
+from ..routing import Routes
 
 
 WEB = Path(__file__).parents[1] / "web"
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
 
     @routes.get("/")
     def index():

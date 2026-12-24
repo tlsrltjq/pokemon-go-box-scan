@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from boxscan.box import backup
 from boxscan.server.app import create_app

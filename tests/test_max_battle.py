@@ -237,7 +237,7 @@ class SoloMaxTests(unittest.TestCase):
 
 class MaxApiTests(unittest.TestCase):
     def setUp(self):
-        from fastapi.testclient import TestClient
+        from starlette.testclient import TestClient
         from boxscan.gamedata import reference as reference_module
         from boxscan.server.app import create_app
         from boxscan.box.box import BoxStore

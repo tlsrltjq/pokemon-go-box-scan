@@ -2,10 +2,10 @@
 name = "pokemon-go-box-scan"
 version = "0.1.0"
 description = "Local Pokémon GO video review and battle planning"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12,<3.16"
 dependencies = [
-    "fastapi>=0.115,<1",
     "openpyxl>=3.1,<4",
+    "starlette>=1.0,<2",
     "uvicorn>=0.34,<1",
 ]
 

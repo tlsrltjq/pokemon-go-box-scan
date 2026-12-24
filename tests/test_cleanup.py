@@ -93,7 +93,7 @@ class CleanupTests(unittest.TestCase):
 
 class CleanupApiTests(unittest.TestCase):
     def setUp(self):
-        from fastapi.testclient import TestClient
+        from starlette.testclient import TestClient
         from boxscan.server.app import create_app
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

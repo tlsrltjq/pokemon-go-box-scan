@@ -2,17 +2,19 @@
 recommendations, the refresh that downloads the outside lists, and the event calendar."""
 import functools
 
-from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
 
 from ...gamedata import events, reference, research
 from ...box import profiles
 from ...battle import boss_calendar, boss_recommend, raid, sources
 from .context import Context, json_body
+from ..routing import Routes
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     # The shared names, read as they were when these routes were inside api.create_app.
     store = ctx.store
     raid_fetch = ctx.raid_fetch

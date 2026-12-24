@@ -4,8 +4,9 @@ import json
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse
 
 from ...box import autosave, boxlist, evolution, profiles, review
 from ...scan import cleanup, live, phone
@@ -14,13 +15,14 @@ from ...scan.analysis import LIVE_FILE, RESULT, detail_frame
 from ...box.box import Conflict
 from ...scan.video import MAX_FRAMES
 from .context import Context, json_body
+from ..routing import Routes
 
 
 MAX_UPLOAD_BYTES = 2 * 1024 ** 3  # an iPhone's original screen recording of up to ten minutes
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
     # The shared names, read as they were when these routes were inside api.create_app.
     store = ctx.store
     capture = ctx.capture

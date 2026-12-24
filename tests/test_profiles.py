@@ -9,7 +9,7 @@ from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
 from boxscan import __main__ as cli
 from boxscan.box import autosave, backup, profiles

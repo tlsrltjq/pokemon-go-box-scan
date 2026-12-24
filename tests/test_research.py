@@ -86,7 +86,7 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(research.view(None, None), {"version": None, "groups": [], "count": 0})
 
     def test_research_page_is_its_own_screen(self):
-        from fastapi.testclient import TestClient
+        from starlette.testclient import TestClient
         from boxscan.server.app import create_app
         with TemporaryDirectory() as folder, TestClient(create_app(Path(folder)), base_url="http://localhost") as client:
             page = client.get("/research")

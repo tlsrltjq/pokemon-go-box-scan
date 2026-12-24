@@ -1,13 +1,15 @@
 """육성 목표: the stored list of what to grow and how far the box has got (box/growth.py)."""
-from fastapi import APIRouter, HTTPException, Request
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
 
 from ...box import growth
 from ...gamedata import reference
 from .context import Context, json_body
+from ..routing import Routes
 
 
-def router(ctx: Context) -> APIRouter:
-    routes = APIRouter()
+def router(ctx: Context) -> Routes:
+    routes = Routes()
 
     def checked() -> dict:
         box = ctx.box_of()

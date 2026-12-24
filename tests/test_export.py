@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from openpyxl import load_workbook
 
 from boxscan.box import export
