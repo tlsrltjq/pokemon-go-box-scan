@@ -1,0 +1,19 @@
+# An experiment, not a product: the smallest Briefcase project whose app runs the probe (../probe.py) inside an
+# iPhone app. The workflow (.github/workflows/pyphone-ios.yml, steps in ci.sh) copies ../boot.py and repo.zip (the
+# repository's code and tests, made-up data only) into src/pyprobe/ before `briefcase create iOS`.
+[tool.briefcase]
+project_name = "pyprobe"
+bundle = "org.example"
+version = "0.0.1"
+license = "LicenseRef-Experiment"
+
+[tool.briefcase.app.pyprobe]
+formal_name = "Pyprobe"
+description = "Runs this repository's Python inside an iPhone app and prints what it measures"
+sources = ["src/pyprobe"]
+test_sources = ["tests"]
+# What the program needs on a phone: its spreadsheet export, and a plain-Python web layer to try in the process.
+requires = [
+    "openpyxl>=3.1,<4",
+    "starlette",
+]
