@@ -115,6 +115,12 @@ def _name(value) -> str:
     return name
 
 
+def _free_color(profiles: list[dict]) -> str:
+    """One that no profile has yet: the colour tells two boxes apart. After the eighth they repeat."""
+    taken = {profile.get("color") for profile in profiles}
+    return next((color for color in COLORS if color not in taken), COLORS[len(profiles) % len(COLORS)])
+
+
 def create(root: Path, name, color: str | None = None) -> dict:
     profiles = _read(root)
     name = _name(name)
@@ -125,7 +131,7 @@ def create(root: Path, name, color: str | None = None) -> dict:
     used = {p["id"] for p in profiles}
     profile_id = next(i for i in (f"p-{secrets.token_hex(3)}" for _ in range(100)) if i not in used)
     profile = {"id": profile_id, "name": name,
-               "color": color if color in COLORS else COLORS[len(profiles) % len(COLORS)]}
+               "color": color if color in COLORS else _free_color(profiles)}
     _write(root, [*profiles, profile])
     folder(root, profile_id)
     return profile

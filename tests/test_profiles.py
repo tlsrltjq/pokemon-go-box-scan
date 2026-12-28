@@ -103,6 +103,15 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaises(profiles.ProfileError):
             profiles.remove(self.root, "default")
 
+    def test_a_new_profile_has_a_colour_of_its_own(self):
+        """2026-12-28: after a profile was removed, the next one got the colour of the one that was left."""
+        first = profiles.create(self.root, "본계")
+        profiles.create(self.root, "부계")
+        profiles.remove(self.root, first["id"])
+        for number in range(len(profiles.COLORS) - 1):
+            profiles.create(self.root, f"계정 {number}")
+        self.assertEqual({profile["color"] for profile in profiles.listing(self.root)}, set(profiles.COLORS))
+
     def test_scans_belong_to_a_profile(self):
         store = JobStore(self.root)
         store.create("a", "기본.mp4")
