@@ -1,0 +1,114 @@
+"""What a press led to is seen on a phone too, and a part a page leaves out does not turn up as the word "null".
+
+2026-12-28, iPhone simulators: a removal the server refused was written behind the open panel, and other reasons several
+screens away from the button that was pressed.
+"""
+import re
+import unittest
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parents[1] / "boxscan" / "server" / "web"
+
+
+def read(name: str) -> str:
+    return (WEB / name).read_text(encoding="utf-8")
+
+
+def function(name: str, head: str) -> str:
+    """A function at the start of a line, up to the brace that closes it there."""
+    text = read(name)
+    start = text.index(f"\n{head}")
+    return text[start:text.index("\n}", start)]
+
+
+def closing(text: str, start: int) -> int:
+    """Where the parenthesis that opens at start closes; one within a quoted text does not count."""
+    depth, quoted = 0, False
+    for at in range(start, len(text)):
+        if text[at] == '"' and text[at - 1] != "\\":
+            quoted = not quoted
+        elif not quoted and text[at] in "()":
+            depth += 1 if text[at] == "(" else -1
+            if not depth:
+                return at
+    raise ValueError(f"no end: {text[start:start + 60]}")
+
+
+def outside_elements(text: str) -> str:
+    """The text without what is handed to element(), which leaves null out by itself."""
+    while found := re.search(r"\belement\(", text):
+        text = text[:found.start()] + text[closing(text, found.end() - 1) + 1:]
+    return text
+
+
+class EmptyPartTests(unittest.TestCase):
+    def test_null_is_never_handed_to_the_page(self):
+        # replaceChildren(null) and append(null) write "null" on the screen.
+        calls = 0
+        for path in sorted(WEB.glob("*.js")):
+            text = path.read_text(encoding="utf-8")
+            for found in re.finditer(r"\.(?:replaceChildren|append|prepend|after|before|replaceWith)\(", text):
+                given = outside_elements(text[found.end():closing(text, found.end() - 1)])
+                calls += 1
+                if re.search(r": null\s*(?:[,\]]|$)", given):  # one of the parts, not a value within a function
+                    self.assertTrue(".filter(" in given, f"{path.name}:{text.count(chr(10), 0, found.start()) + 1}")
+        self.assertGreater(calls, 50)
+
+
+class RefusalTests(unittest.TestCase):
+    def has(self, source: str, pattern: str):
+        self.assertTrue(re.search(pattern, source), f"not there: {pattern}")
+
+    def test_the_reason_stands_next_to_the_button(self):
+        # The page's own status line is behind an open panel, or at the top of a list that is many screens long.
+        for name, head in (("box.js", "function editForm("), ("box.js", "function entryPanel("), ("box.js", "function showCandies("),
+                           ("growth.js", "function goalCard("), ("scan.js", "async function cleanupAction(")):
+            with self.subTest(function=head):
+                source = function(name, head)
+                self.has(source, r"\btell\((?!status|growthStatus|candyStatus|storageSummary)\w+[^;]*error\.message")
+                self.assertEqual(re.findall(r'\w*(?:essage|tatus|ummary)\.textContent = (?:"[^"]*|error\.message)', source), [])
+        source = read("growth.js")
+        for button in ("#growth-save", "#growth-clear"):
+            handler = source[source.index(f'"{button}"'):]
+            self.has(handler[:handler.index("\n});")], r"tell\(editStatus, error\.message\)")
+        self.assertLess(read("growth.html").index('id="growth-clear"'), read("growth.html").index('id="growth-edit-status"'))
+
+    def test_the_page_shows_the_answer_of_a_calculation(self):
+        for name in ("raid.js", "max.js"):
+            with self.subTest(page=name):
+                source = read(name)
+                handler = source[source.index('form.addEventListener("submit"'):]
+                handler = handler[:handler.index("\n});")]
+                self.has(handler, r"tell\(status, error\.message\)")
+                # Pressed by the user: go to the result. Started by the page itself: the filled-in form stays in view.
+                self.has(handler, r"const pressed = Boolean\(event\.submitter\)")
+                self.has(handler, r'if \(pressed\) showFrom\(document\.querySelector\("#result-title"\)\)')
+                self.has(source, r"form\.requestSubmit\(\);")  # without a button, so there is no submitter
+
+    def test_the_keyboard_is_closed_before_the_page_moves(self):
+        source = function("common.js", "function bringIntoSight(")
+        self.assertLess(source.index(".blur()"), source.index(".scrollIntoView("))
+        self.has(function("common.js", "function tell("), r"bringIntoSight\(node\)")
+
+    def test_a_card_opens_at_the_field_to_correct(self):
+        self.has(function("scan.js", "function openCard("), r"\(first \?\? node\)\.scrollIntoView\(")  # the card can be taller
+
+    def test_a_tap_leaves_no_focus_ring(self):
+        # The pressed line is drawn anew and gets the focus back. Safari rings what a script focuses, unless told not to.
+        given = re.findall(r"\.focus\(([^)]*)\)", read("raids.js"))
+        self.assertEqual(len(given), 2)
+        for options in given:
+            self.assertIn("focusVisible: ring", options)
+
+    def test_wide_fields_of_the_calculator_are_on_both_pages(self):
+        rule = re.search(r"#manual-dialog \.fields > \.field:has\(([^)]*)\) \{ grid-column: 1 / -1; \}", read("style.css"))
+        names = re.findall(r"\[name=(\w+)\]", rule[1])
+        self.assertIn("tier", names)
+        for name in names:
+            self.assertIn(f'name="{name}"', read("raid.html"))
+        for name in ("species", "tier"):
+            self.assertIn(f'name="{name}"', read("max.html"))
+
+
+if __name__ == "__main__":
+    unittest.main()

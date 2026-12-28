@@ -242,12 +242,13 @@ function bossCard(group) {
         avatar({ dex: m.dex, form: m.form, temp: m.temp, shiny: m.shiny, name: m.name }, "xs"),
         element("span", {}, element("b", {}, plainName(m.name), m.code ? element("i", {}, ` ${m.code}`) : null), small(memberMoves(m)))))) : null);
   line.addEventListener("click", () => {
+    const ring = line.matches(":focus-visible");  // the new line gets the focus of this one; Safari would ring it after a tap too
     const before = openKey;
     openKey = open ? null : id;
     if (before && before !== id) redraw(before);
     redraw(id);
     const card = document.querySelector(`#boss-row-${id}`);
-    card.querySelector(".boss-line").focus({ preventScroll: true });
+    card.querySelector(".boss-line").focus({ preventScroll: true, focusVisible: ring });
     const covered = Math.max(0, document.querySelector(".appbar").getBoundingClientRect().bottom);  // it scrolls away on a phone
     if (card.getBoundingClientRect().top < covered) card.scrollIntoView();  // one above it closed
   });
@@ -369,9 +370,10 @@ function partyDetail(boss, s) {
     const button = element("button", { type: "button", "aria-pressed": String(choice === picked) }, PARTY_TITLES[choice],
       element("b", { class: clear ? "clear" : "" }, text));
     button.addEventListener("click", () => {
+      const ring = button.matches(":focus-visible");
       chosenParty.set(key(boss), choice);
       redraw(key(boss));
-      document.querySelector(`#boss-row-${key(boss)} .boss-modes [aria-pressed=true]`)?.focus({ preventScroll: true });
+      document.querySelector(`#boss-row-${key(boss)} .boss-modes [aria-pressed=true]`)?.focus({ preventScroll: true, focusVisible: ring });
     });
     return button;
   })) : null;
@@ -579,9 +581,9 @@ refreshButton.addEventListener("click", async () => {
     await loadCalendar();
     renderList();
     const problems = [listing.events_error, listing.releases_error].filter(Boolean);
-    if (problems.length) status.textContent = problems.join(" ");
+    if (problems.length) tell(status, problems.join(" "));
   } catch (error) {
-    status.textContent = error.message;
+    tell(status, error.message);
   } finally {
     refreshButton.disabled = false;
   }

@@ -207,7 +207,9 @@ form.addEventListener("submit", async event => {
   event.preventDefault();
   const button = form.querySelector("button");
   button.disabled = true;
-  status.textContent = "계산하고 있습니다.";
+  const pressed = Boolean(event.submitter);  // not when the page fills the form in and starts it itself (prefill)
+  if (pressed) tell(status, "계산하고 있습니다.");
+  else status.textContent = "계산하고 있습니다.";
   try {
     const result = await jsonResponse(await fetch("api/raid/recommend", {
       method: "POST",
@@ -235,9 +237,10 @@ form.addEventListener("submit", async event => {
     }));
     status.textContent = "";
     showResult(result);
+    if (pressed) showFrom(document.querySelector("#result-title"));
   } catch (error) {
-    status.textContent = error.message;
     section.hidden = true;
+    tell(status, error.message);
   } finally {
     button.disabled = false;
   }

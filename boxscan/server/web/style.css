@@ -620,7 +620,8 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 
 /* The panel: a dialog on the right half of a wide screen, a sheet from the bottom on a phone. */
 dialog.sheet { width: min(44rem, 100vw); max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0 0 0 auto; padding: 0; border: 0;
-  border-left: 1px solid var(--border); color: var(--text); overflow-y: auto; box-shadow: -12px 0 32px rgb(0 0 0 / .18); background: var(--bg); }
+  border-left: 1px solid var(--border); color: var(--text); overflow-y: auto; box-shadow: -12px 0 32px rgb(0 0 0 / .18); background: var(--bg);
+  scroll-padding: 4.6rem 0 1.2rem; }  /* what is scrolled into view stops below the head */
 dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 .sheet-head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; padding: .8rem 1rem;
   border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); }
@@ -1057,6 +1058,8 @@ button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
   .edit-form > .fields > .field:has([name=species]) { grid-column: 1 / -1; }
   .edit-form > .fields > .field:has([name^=iv_]) { grid-column: span 2; }
   .candy-fields .fields { grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); }
+  /* The calculator by hand: what does not fit in half the screen has the whole row ("5성 (전설) · HP 15,000"). */
+  #manual-dialog .fields > .field:has([name=species], [name=tier], [name=mega], [name=style]) { grid-column: 1 / -1; }
   /* The candy of all families: the name above its numbers. As a table a name was one letter wide and the button off the screen. */
   .candy-table, .candy-table tbody { display: block; }
   .candy-table thead, .candy-table .energy-kind { display: none; }
@@ -1065,9 +1068,13 @@ button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
   .candy-table tbody :is(th, td) { padding: 0; border: 0; }
   .candy-table tbody th { grid-area: 1 / 1 / 2 / 4; text-align: left; font-weight: 700; font-size: .95rem; }
   .candy-table td.muted { grid-area: 1 / 3 / 2 / 5; text-align: right; font-size: .8rem; }
+  .candy-table tr:has(td.warn-text) th { grid-column: 1 / -1; }  /* why it was not saved, below the numbers instead of the date */
+  .candy-table td.warn-text { grid-area: 3 / 1 / 4 / -1; font-size: .9rem; }
   .candy-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .1rem; font-size: .76rem; color: var(--muted); }
   .candy-table .candy-input { width: 100%; box-sizing: border-box; min-height: 2.5rem; }
   section.sheet-body { margin-top: 0; }
   section.sheet-body > p:first-child { margin-top: 0; }
   .live-progress.floating { top: .5rem; }
 }
+/* Half as tall as the screen of a phone: there it would stay over the candidate it leads to. */
+@media (max-width: 30rem), (max-height: 30rem) { .live-progress.floating { position: static; } }

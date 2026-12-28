@@ -27,7 +27,7 @@ function showProblem(text) {
   status.textContent = text;
   const atTheForm = analysisSection.hidden
     || !newScan.classList.contains("folded") && !analysisSection.contains(document.activeElement);
-  if (atTheForm) status.scrollIntoView({ block: "nearest" });
+  if (atTheForm) bringIntoSight(status);
 }
 
 const LIVE_RECENT = 24;  // a live capture can hold hundreds of frames; show the latest ones
@@ -625,7 +625,7 @@ function candidateRow(individual, index) {
       } else {
         message.textContent = error.message;
       }
-      message.scrollIntoView({ block: "nearest" });  // on a phone it is some rows below the button
+      bringIntoSight(message);  // on a phone it is some rows below the button
     } finally {
       submit.disabled = false;
     }
@@ -1113,16 +1113,17 @@ function showResult(pokemon) {
     fix);
 }
 
-// The candidate card for that Pokémon, scrolled into view with the first doubtful field focused.
+// The candidate card for that Pokémon, scrolled to its first doubtful field: on a phone the card is taller than the screen.
 function openCard(index) {
   const node = renderedCards[index]?.[1];
   if (!node) return;
   node.closest("details")?.setAttribute("open", "");
-  node.scrollIntoView({ block: "center", behavior: "smooth" });
+  const first = node.querySelector("input.doubt") ?? node.querySelector("input[name=species]");
+  (first ?? node).scrollIntoView({ block: "center", behavior: "smooth" });
   node.classList.remove("flash");
   void node.offsetWidth;  // restart the highlight
   node.classList.add("flash");
-  (node.querySelector("input.doubt") ?? node.querySelector("input[name=species]"))?.focus({ preventScroll: true });
+  first?.focus({ preventScroll: true });
 }
 
 function showProgress(current, running) {
@@ -1271,14 +1272,16 @@ const scanList = document.querySelector("#scan-list");
 const storageSummary = document.querySelector("#storage-summary");
 const referenceCleanup = document.querySelector("#reference-cleanup");
 
-async function cleanupAction(url, method, message) {
+// Why it did not work is said in "place", next to the button: the list of past scans can be long.
+async function cleanupAction(url, method, message, place) {
   if (!confirm(message)) return;
+  tell(place, "");
   try {
     const { freed } = await jsonResponse(await fetch(url, { method }));
     storageSummary.textContent = `${formatBytes(freed)}를 비웠습니다.`;
     await loadScans(false);
   } catch (error) {
-    storageSummary.textContent = error.message;
+    tell(place, error.message);
   }
 }
 
@@ -1290,18 +1293,19 @@ function scanItem(scan) {
   const name = scan.filename;
   const trim = element("button", { type: "button", class: "secondary" }, "비우기");
   const remove = element("button", { type: "button", class: "danger" }, "삭제");
+  const refused = element("div", { class: "save-message", role: "status" });
   trim.hidden = scan.trimmed || (!scan.video && !scan.frames);
   trim.disabled = remove.disabled = scan.busy;
   trim.addEventListener("click", () => cleanupAction(`api/scans/${scan.id}/trim`, "POST",
-    `${name}의 원본 영상과 프레임을 지울까요?\n판독 결과와 개체별 대표 이미지는 남고, 이 스캔은 다시 판독할 수 없습니다.`));
+    `${name}의 원본 영상과 프레임을 지울까요?\n판독 결과와 개체별 대표 이미지는 남고, 이 스캔은 다시 판독할 수 없습니다.`, refused));
   remove.addEventListener("click", () => cleanupAction(`api/scans/${scan.id}`, "DELETE",
     `${name} 스캔을 통째로 지울까요? 되돌릴 수 없습니다.` +
-    (scan.saved ? `\n박스에 저장한 ${scan.saved}개체의 값은 남지만, 이력의 출처 링크는 열리지 않습니다.` : "")));
+    (scan.saved ? `\n박스에 저장한 ${scan.saved}개체의 값은 남지만, 이력의 출처 링크는 열리지 않습니다.` : ""), refused));
   return element("li", { class: scan.id === currentScan ? "current" : null },
     element("div", { class: "scan-title" }, element("a", { href: `./?scan=${encodeURIComponent(scan.id)}` }, name)),
     element("div", { class: "muted" }, `${date} · ${formatBytes(scan.bytes)} · ${found} · ${kept}` +
       (scan.busy ? " · 처리 중" : "")),
-    element("div", { class: "actions" }, trim, remove));
+    element("div", { class: "actions" }, trim, remove), refused);
 }
 
 async function loadScans(updateSummary = true) {
@@ -1312,12 +1316,13 @@ async function loadScans(updateSummary = true) {
     }
     scanList.replaceChildren(...data.scans.map(scanItem));
     const old = data.reference.versions.filter(v => !v.keep);
+    const refused = element("div", { class: "save-message", role: "status" });
     referenceCleanup.replaceChildren(...(old.length ? [
       element("p", { class: "muted" }, `예전 기준 데이터 ${old.length}개(${formatBytes(data.reference.prunable)})는 쓰지 않습니다. 지금 쓰는 버전과 바로 전 버전은 남깁니다.`),
       Object.assign(element("button", { type: "button", class: "secondary" }, "예전 기준 데이터 지우기"), {
         onclick: () => cleanupAction("api/reference/prune", "POST",
-          `예전 기준 데이터 ${old.length}개(${formatBytes(data.reference.prunable)})를 지울까요?`),
-      })] : []));
+          `예전 기준 데이터 ${old.length}개(${formatBytes(data.reference.prunable)})를 지울까요?`, refused),
+      }), refused] : []));
   } catch (error) {
     storageSummary.textContent = error.message;
   }

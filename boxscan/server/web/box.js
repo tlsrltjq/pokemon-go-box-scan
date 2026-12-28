@@ -129,11 +129,11 @@ function editForm(entry, onDone) {
     const candyChanged = family && ["candy", "xl", "energy"].some(key => String(candy[key] ?? "") !== String(savedCandy[key] ?? ""));
     message.replaceChildren();
     if (entry && !pokemonDirty && !candyChanged) {
-      message.textContent = "바뀐 값이 없습니다.";
+      tell(message, "바뀐 값이 없습니다.");
       return;
     }
     if (candyChanged && pokemonDirty && get("species") !== (entry.species ?? "")) {
-      message.textContent = "종을 바꾸면 사탕 계열도 바뀝니다. 종을 먼저 저장한 뒤 사탕을 고쳐 주세요.";
+      tell(message, "종을 바꾸면 사탕 계열도 바뀝니다. 종을 먼저 저장한 뒤 사탕을 고쳐 주세요.");
       return;
     }
     submits.forEach(button => { button.disabled = true; });
@@ -174,8 +174,7 @@ function editForm(entry, onDone) {
       }
       onDone(true, added, [entry?.species, get("species") || null]);
     } catch (error) {
-      message.textContent = error.status === 409 ? `${error.message} 목록을 새로 불러옵니다.` : error.message;
-      message.scrollIntoView({ block: "center", behavior: "smooth" });  // saved from the top bar: show why
+      tell(message, error.status === 409 ? `${error.message} 목록을 새로 불러옵니다.` : error.message);
       if (error.status === 409) setTimeout(() => load(), 1500);
     } finally {
       submits.forEach(button => { button.disabled = false; });
@@ -354,6 +353,7 @@ function entryPanel(entry) {
   const toggle = element("button", { type: "button", class: "secondary" }, "이력 보기");
   const remove = element("button", { type: "button", class: "danger" }, "박스에서 제거");
   const editButton = element("button", { type: "button" }, "수정");
+  const message = element("div", { class: "save-message", role: "status" });  // the page's own is behind this panel
   const close = element("button", { type: "button", class: "secondary icon-button", "aria-label": "닫기" }, "✕");
   close.addEventListener("click", () => closePanel());
   editButton.addEventListener("click", () => openEdit(entry));
@@ -363,11 +363,16 @@ function entryPanel(entry) {
       toggle.textContent = "이력 보기";
       return;
     }
-    const detail = await jsonResponse(await fetch(`api/pokemon/${entry.id}`));
-    history.replaceChildren(...detail.revisions.map(revisionItem));
-    history.hidden = false;
-    toggle.textContent = "이력 닫기";
-    history.scrollIntoView({ block: "nearest" });
+    tell(message, "");
+    try {
+      const detail = await jsonResponse(await fetch(`api/pokemon/${entry.id}`));
+      history.replaceChildren(...detail.revisions.map(revisionItem));
+      history.hidden = false;
+      toggle.textContent = "이력 닫기";
+      history.scrollIntoView({ block: "nearest" });
+    } catch (error) {
+      tell(message, error.message);
+    }
   });
   remove.addEventListener("click", async () => {
     const name = `${displayName(entry)} ${entry.code ?? ""}`.trim();
@@ -378,7 +383,7 @@ function entryPanel(entry) {
       await load({ species: [entry.species] });
       status.textContent = `${name}을(를) 박스에서 제거했습니다.`;
     } catch (error) {
-      status.textContent = error.message;
+      tell(message.isConnected ? message : status, error.message);  // removed, but the list did not load: the panel is gone
     }
   });
   const moves = entry.moves ?? {};
@@ -414,7 +419,7 @@ function entryPanel(entry) {
       element("div", {}, element("h2", {}, fullName(entry), entry.code ? element("span", {}, ` ${entry.code}`) : null),
         element("p", { class: "cp" }, element("small", {}, "CP "), entry.cp?.toLocaleString() ?? "–"),
         typeChips(entry.types), element("div", { class: "tags" }, ...tags(entry, true))), close),
-    element("div", { class: "entry-actions" }, editButton, toggle, remove),
+    element("div", { class: "entry-actions" }, editButton, toggle, remove), message,
     ivs, element("dl", { class: "facts" }, ...facts.flat()), ...sameSpecies(entry), codeChanger(entry), history);
 }
 
@@ -791,14 +796,14 @@ function showCandies(resources) {
     const input = (name, value) => element("input", { name, value: value ?? "", inputmode: "numeric", class: "candy-input",
       "aria-label": `${family} ${name}` });
     const save = element("button", { type: "button", class: "secondary" }, "저장");
+    const date = element("td", { class: "muted", "aria-live": "polite" }, new Date(values.updated_at).toLocaleDateString("ko-KR"));
     const row = element("tr", {},
       element("th", { scope: "row" }, family),
       element("td", { "data-label": "사탕" }, input("candy", values.candy)),
       element("td", { "data-label": "사탕XL" }, input("xl", values.xl)),
       element("td", { "data-label": `${values.energy_kind ?? ""} 에너지`.trim() }, input("energy", values.energy),
         values.energy_kind ? element("span", { class: "energy-kind" }, ` ${values.energy_kind}`) : ""),
-      element("td", { class: "muted" }, new Date(values.updated_at).toLocaleDateString("ko-KR")),
-      element("td", {}, save));
+      date, element("td", {}, save));
     save.addEventListener("click", async () => {
       const get = name => row.querySelector(`input[name=${name}]`).value.trim();
       save.disabled = true;
@@ -809,7 +814,8 @@ function showCandies(resources) {
         }));
         await load({ species: [] });
       } catch (error) {
-        candyStatus.textContent = error.message;
+        date.className = "warn-text";  // said in this row: the list is long
+        tell(date, error.message);
       } finally {
         save.disabled = false;
       }

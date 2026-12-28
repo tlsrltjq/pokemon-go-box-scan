@@ -205,7 +205,7 @@ function showCalendar() {
     const end = parseLocal(e.end);
     return e.status !== "ended" && start && start < tomorrow && (end ?? start) >= today && !isLong(e) && (!end || end - start <= LONG_MS);
   }).sort((a, b) => (a.start < b.start ? -1 : 1));
-  todayBox.replaceChildren(
+  todayBox.replaceChildren(...[
     element("div", { class: "row-head" }, element("h2", {}, `오늘 ${shortDate(today)}`)),
     raidBosses.size ? element("div", { class: "today-raids" },
       element("span", { class: "today-label" }, "지금 레이드"),
@@ -218,7 +218,8 @@ function showCalendar() {
       element("a", { class: "today-more", href: "raid" }, "추천 파티 →")) : null,
     todays.length ? element("div", { class: "event-list" }, ...todays.map(e => eventRow(e,
       e.status === "live" ? `지금 · ${clock(parseLocal(e.end))}까지` : agendaWhen(e), now)))
-      : element("p", { class: "muted" }, "오늘 따로 시작하는 짧은 이벤트(레이드 아워·스포트라이트 아워 등)는 없습니다."));
+      : element("p", { class: "muted" }, "오늘 따로 시작하는 짧은 이벤트(레이드 아워·스포트라이트 아워 등)는 없습니다."),
+  ].filter(Boolean));
 
   // 진행 중: raids first, then events; seasons, passes and long research folded.
   const byEnd = (a, b) => ((a.end ?? "9") < (b.end ?? "9") ? -1 : 1);
@@ -232,7 +233,7 @@ function showCalendar() {
     ...(live.length ? [group("레이드·맥스배틀", liveRaids), group("이벤트", liveEvents),
       liveLong.length ? element("details", { class: "event-group long" },
         element("summary", {}, `시즌·패스·리서치 ${liveLong.length}개`),
-        element("div", { class: "event-list" }, ...liveLong.map(e => eventRow(e, liveWhen(e, now), now)))) : null]
+        element("div", { class: "event-list" }, ...liveLong.map(e => eventRow(e, liveWhen(e, now), now)))) : null].filter(Boolean)
       : [element("p", { class: "muted" }, "지금 진행 중인 이벤트가 없습니다.")]));
 
   // 다가오는 일정: the next 14 days one after another, each event on the day it starts.

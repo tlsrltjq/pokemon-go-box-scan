@@ -51,6 +51,24 @@ function element(tag, attributes = {}, ...children) {
   return node;
 }
 
+// What a press led to, written where it is seen: on a phone the text can be screens away from the button.
+function tell(node, text) {
+  node.textContent = text;
+  if (text) bringIntoSight(node);
+}
+
+// The page moves only as far as it must. A phone's keyboard does not make the page smaller, it covers it: closed first.
+function bringIntoSight(node, block = "nearest") {
+  const seen = window.visualViewport;
+  if (seen && seen.height * seen.scale < innerHeight - 120) document.activeElement?.blur();
+  node.scrollIntoView({ block });
+}
+
+// A part of the page that a press has filled: read from its heading on, when most of it would be below the screen.
+function showFrom(heading) {
+  if (heading.getBoundingClientRect().top > innerHeight * 0.6) bringIntoSight(heading, "start");
+}
+
 function field(label, name, value, attributes = {}) {
   return element("label", { class: "field" }, element("span", {}, label),
     element("input", { name, value: value ?? "", autocomplete: "off", ...attributes }));
