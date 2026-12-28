@@ -10,6 +10,7 @@ from ..gamedata.forms import display_name
 from ..gamedata.reference import Reference
 
 STATS = ("attack", "defense", "stamina")
+STAT_NAMES = {"attack": "공격", "defense": "방어", "stamina": "HP"}  # as the edit form calls them
 MAX_STATES = {"dynamax", "gigantamax"}
 
 
@@ -72,7 +73,7 @@ def normalize(raw: dict, reference: Reference | None) -> dict:
     iv_raw = raw.get("iv") or {}
     if not isinstance(iv_raw, dict):
         raise ValueError("IV 값이 올바르지 않습니다.")
-    iv_values = {stat: _integer(iv_raw.get(stat), f"IV({stat})", 0, 15) for stat in STATS}
+    iv_values = {stat: _integer(iv_raw.get(stat), f"IV({STAT_NAMES[stat]})", 0, 15) for stat in STATS}
     if any(v is None for v in iv_values.values()) and any(v is not None for v in iv_values.values()):
         raise ValueError("IV는 공격·방어·HP 세 값을 모두 입력하거나 모두 비워 두세요.")
     iv = iv_values if all(v is not None for v in iv_values.values()) else None

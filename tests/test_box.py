@@ -263,6 +263,13 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(unresolved["temp_observation"]["cp"], 11)
         self.assertTrue(values["mega_evolved"])  # scanned while mega evolved: it has mega evolved before
 
+    def test_a_refused_iv_is_named_as_on_the_screen(self):
+        for stat, name in (("attack", "공격"), ("defense", "방어"), ("stamina", "HP")):
+            with self.subTest(stat=stat):
+                with self.assertRaises(ValueError) as refused:
+                    review.normalize({"species": "테스트몬40", "cp": 100, "iv": {**IV, stat: 16}}, self.data)
+                self.assertEqual(str(refused.exception), f"IV({name})는 0~15 사이여야 합니다.")
+
     def test_user_chosen_form_wins_and_is_checked(self):
         from boxscan.gamedata import level
         regular, other = self.data.forms("테스트몬2")
