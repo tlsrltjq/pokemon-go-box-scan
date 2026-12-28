@@ -1,0 +1,150 @@
+import Foundation
+import XCTest
+@testable import ScanCore
+
+final class DataFolderTests: XCTestCase {
+    private var root = URL(fileURLWithPath: "/")
+    private var data: DataFolder { DataFolder(root.appendingPathComponent("data")) }
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("data-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func write(_ text: String, _ path: String) throws {
+        let place = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: place)
+    }
+
+    private func read(_ path: String) -> String? {
+        (try? Data(contentsOf: root.appendingPathComponent(path))).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    private func request(_ path: String) throws -> URL {
+        try XCTUnwrap(URL(string: "boxscan://localhost/p/p-12ab34/api/" + path))
+    }
+
+    /// A seed as harness/phone_seed.py makes one: a box, and game data with the version that is in use.
+    private func seed(_ name: String, made: Int, madeUp: Bool = false, box: String) throws -> URL {
+        try write("""
+            {"made": "2026-12-\(made)T12:00:00+00:00", "made_up": \(madeUp), "boss": "그란돈", "tier": "5", "box": 3,
+            "reference": "v\(made)"}
+            """, "\(name)/seed.json")
+        try write(box, "\(name)/profiles/p-12ab34/box.sqlite3")
+        try write("[]", "\(name)/profiles.json")
+        for list in ["reference", "raid-bosses"] {
+            try write("v\(made)\n", "\(name)/\(list)/current")
+            try write("\(list) of \(made)", "\(name)/\(list)/v\(made)/data.json")
+        }
+        try write("tiers of the computer", "\(name)/raid-bosses/max-tiers.json")
+        return root.appendingPathComponent(name)
+    }
+
+    func testTheFirstStartTakesEverythingAndTheNextOnesNothing() throws {
+        let first = try seed("first", made: 10, box: "the computer's box")
+        // As a signed app has them: not to be written.
+        try FileManager.default.setAttributes([.posixPermissions: 0o444],
+                                              ofItemAtPath: first.path + "/profiles/p-12ab34/box.sqlite3")
+        let planted = try data.plant(first)
+        XCTAssertEqual(planted.change, .whole)
+        XCTAssertEqual(planted.seed.reference, "v10")
+        XCTAssertEqual(read("data/raid-bosses/v10/data.json"), "raid-bosses of 10")
+        try write("the phone's box", "data/profiles/p-12ab34/box.sqlite3")  // it may be written now
+        XCTAssertEqual(try data.plant(first).change, .nothing)
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the phone's box")
+    }
+
+    func testALaterBuildBringsGameDataAndLeavesTheBox() throws {
+        try data.plant(seed("first", made: 10, box: "the computer's box"))
+        try write("the phone's box", "data/profiles/p-12ab34/box.sqlite3")
+        try write("the phone's profiles", "data/profiles.json")
+        try write("a scan", "data/0B3D915D-3C52-4D8F-9E57-0A5C1D2E3F40/phone.json")
+        try write("tiers seen on the phone", "data/raid-bosses/max-tiers.json")
+        try write("a result", "data/raid-bosses/cache/saved.json")
+
+        let second = try seed("second", made: 12, box: "a newer box of the computer")
+        let planted = try data.plant(second)
+        XCTAssertEqual(planted.change, .gameData)
+        XCTAssertEqual(planted.seed.reference, "v12")
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the phone's box")
+        XCTAssertEqual(read("data/profiles.json"), "the phone's profiles")
+        XCTAssertEqual(read("data/0B3D915D-3C52-4D8F-9E57-0A5C1D2E3F40/phone.json"), "a scan")
+        XCTAssertEqual(read("data/raid-bosses/max-tiers.json"), "tiers seen on the phone")
+        XCTAssertEqual(read("data/raid-bosses/cache/saved.json"), "a result")
+        for list in ["reference", "raid-bosses"] {
+            XCTAssertEqual(read("data/\(list)/current"), "v12\n")
+            XCTAssertEqual(read("data/\(list)/v12/data.json"), "\(list) of 12")
+            XCTAssertNil(read("data/\(list)/v10/data.json"))  // the version before is not kept
+        }
+        XCTAssertEqual(try data.plant(second).change, .nothing)
+
+        // An older build over a newer one changes nothing, nor does one with a made-up box.
+        XCTAssertEqual(try data.plant(seed("older", made: 11, box: "x")).change, .nothing)
+        XCTAssertEqual(try data.plant(seed("made-up", made: 20, madeUp: true, box: "x")).change, .nothing)
+        XCTAssertEqual(read("data/reference/current"), "v12\n")
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the phone's box")
+    }
+
+    func testAMadeUpBoxGivesWay() throws {
+        try data.plant(seed("made-up", made: 10, madeUp: true, box: "made up"))
+        XCTAssertEqual(try data.plant(seed("another", made: 9, madeUp: true, box: "another one")).change, .whole)
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "another one")
+        // Something was saved into it: the next made-up one stays away, and the user's own box does not.
+        data.changed(by: try request("scans/0b3d/individuals/0/approve"))
+        XCTAssertEqual(try data.plant(seed("third", made: 12, madeUp: true, box: "third")).change, .nothing)
+        XCTAssertEqual(try data.plant(seed("mine", made: 8, box: "the computer's box")).change, .whole)
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the computer's box")
+        XCTAssertEqual(try data.plant(seed("fourth", made: 14, madeUp: true, box: "fourth")).change, .nothing)
+    }
+
+    func testABackupMakesAMadeUpBoxTheUsersOwn() throws {
+        let first = try seed("made-up", made: 20, madeUp: true, box: "made up")
+        try data.plant(first)
+        try write("the restored box", "data/profiles/p-12ab34/box.sqlite3")
+        data.changed(by: try request("backups/restore"))
+        data.changed(by: try request("pokemon/0b3d"))  // what is changed later does not make it less the user's own
+        XCTAssertEqual(try data.plant(first).change, .nothing)
+        XCTAssertEqual(try data.plant(seed("another", made: 21, madeUp: true, box: "another one")).change, .nothing)
+        // The computer's copy brings the game data that knows its names, and leaves the box.
+        XCTAssertEqual(try data.plant(seed("mine", made: 18, box: "the computer's box")).change, .gameData)
+        XCTAssertEqual(read("data/reference/current"), "v18\n")
+        XCTAssertEqual(try data.plant(seed("next", made: 23, box: "x")).change, .gameData)
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the restored box")
+    }
+
+    func testGameDataThatABackupLeftOutComesBack() throws {
+        let first = try seed("first", made: 10, box: "the computer's box")
+        try data.plant(first)
+        try write("the phone's box", "data/profiles/p-12ab34/box.sqlite3")
+        try FileManager.default.removeItem(at: root.appendingPathComponent("data/reference"))
+        XCTAssertEqual(try data.plant(first).change, .gameData)
+        XCTAssertEqual(read("data/reference/v10/data.json"), "reference of 10")
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the phone's box")
+    }
+
+    func testAFolderThatSaysNothingOfItselfIsTakenForABoxOfTheOwner() throws {
+        try write("a box", "data/profiles/p-12ab34/box.sqlite3")
+        XCTAssertEqual(try data.plant(seed("made-up", made: 10, madeUp: true, box: "x")).change, .nothing)
+        XCTAssertEqual(try data.plant(seed("mine", made: 10, box: "x")).change, .gameData)
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "a box")
+        XCTAssertEqual(read("data/reference/current"), "v10\n")
+    }
+
+    #if canImport(Darwin)
+    func testOnlyTheGameDataIsLeftOutOfABackup() throws {
+        try data.plant(seed("first", made: 10, box: "x"))
+        func excluded(_ path: String) throws -> Bool? {
+            try root.appendingPathComponent(path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        }
+        XCTAssertEqual(try excluded("data"), false)
+        XCTAssertEqual(try excluded("data/profiles"), false)
+        XCTAssertEqual(try excluded("data/reference"), true)
+        XCTAssertEqual(try excluded("data/raid-bosses"), true)
+    }
+    #endif
+}
