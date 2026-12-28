@@ -124,7 +124,7 @@
 
 결정 방법: 같은 실제 녹화 프레임을 Vision과 ML Kit으로 읽어 판독 후보 차이를 비교한 뒤 정한다. 같은 비교를 Windows 내장 OCR로 먼저 해 보는 계획은 [windows-scan.md](windows-scan.md)에 있다(OCR 엔진 경계와 비교 절차를 폰 앱과 함께 쓴다).
 
-2026-12-23: 시험판은 **iPhone Vision, Android ML Kit**으로 만들었다. 위의 비교는 하지 못했다. 실제 안드로이드 휴대폰의 스캔이 있어야 해서 남은 일로 적어 두었고([android-app.md](android-app.md) 6장), 그때까지 휴대폰 앱으로 읽은 값은 자동 저장하지 않는다. ML Kit이 줄을 다르게 나누는 것은 안드로이드 앱이 줄을 다시 나눠서 맞춘다(같은 문서 4장).
+2026-12-23: 시험판은 **iPhone Vision, Android ML Kit**으로 만들었다. 2026-12-28에 실제 게임 녹화의 그림 1,217장(아이폰 화면)으로 ML Kit과 Windows 내장 OCR을 비교했고, ML Kit이 어느 항목에서도 나쁘지 않았다([android-app.md](android-app.md) 6장). 위의 비교(한 기기에서 Vision과 ML Kit)는 하지 못했다. 안드로이드 휴대폰의 화면으로 확인하기 전까지 휴대폰 앱으로 읽은 값은 자동 저장하지 않는다. ML Kit이 줄을 다르게 나누는 것은 안드로이드 앱이 줄을 다시 나눠서 맞춘다(같은 문서 4장).
 
 ### 4.4 공통 코어를 무엇으로 만들지
 
@@ -167,7 +167,7 @@ Python은 휴대폰 앱에 넣기 무겁다. 후보:
 | --- | --- | --- |
 | 자동 스캔 범위 | B만(권장) / A도 검토 | B만(2026-11-27, 2장) |
 | 공통 코어 언어 | Kotlin Multiplatform(권장) / Rust / 기타 | 지금은 만들지 않음. 앱마다 규칙 사본(2026-12-23, [phone-apps.md](phone-apps.md)) |
-| OCR | 양쪽 ML Kit / iPhone Vision + Android ML Kit (비교 후) | iPhone Vision + Android ML Kit(2026-12-23). 실제 프레임 비교는 남음([android-app.md](android-app.md) 6장) |
+| OCR | 양쪽 ML Kit / iPhone Vision + Android ML Kit (비교 후) | iPhone Vision + Android ML Kit(2026-12-23). ML Kit은 실제 프레임으로 Windows 내장 OCR과 비교함(2026-12-28, [android-app.md](android-app.md) 6장). Vision과의 비교는 남음 |
 | 화면 | 플랫폼별 네이티브 / Compose Multiplatform | 플랫폼별 네이티브: SwiftUI, Jetpack Compose(2026-12-23) |
 | 기획서 | 앱스토어 출시·멀티플랫폼을 범위에 넣는 개정 | 결정 전. 두 앱 모두 개인 설치만 생각하고 만들었다 |
 
