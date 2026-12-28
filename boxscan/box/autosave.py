@@ -28,6 +28,7 @@ import traceback
 from pathlib import Path
 
 from . import accuracy, evolution, review
+from ..files import read_file, replace_file
 from ..scan.analysis import RESULT
 
 RULE_VERSION = "auto-save/5"
@@ -36,7 +37,7 @@ SETTINGS = "settings.json"
 
 def enabled(root: Path) -> bool:
     try:
-        return json.loads((root / SETTINGS).read_text(encoding="utf-8")).get("auto_save") is True
+        return json.loads(read_file(root / SETTINGS)).get("auto_save") is True
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -44,14 +45,14 @@ def enabled(root: Path) -> bool:
 def set_enabled(root: Path, value: bool) -> None:
     path = root / SETTINGS
     try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
+        settings = json.loads(read_file(path))
         settings = settings if isinstance(settings, dict) else {}
     except (OSError, ValueError):
         settings = {}
     settings["auto_save"] = bool(value)
     partial = path.with_suffix(".partial")
     partial.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
-    partial.replace(path)
+    replace_file(partial, path)
 
 
 def mega_level(individual: dict) -> int | None:
@@ -221,7 +222,7 @@ def run(store, box, scan_id: str, data) -> dict:
     path = store.root / scan_id / RESULT
     if job is None or job["status"] != "ready" or not path.is_file():
         raise FileNotFoundError("분석을 마친 스캔을 찾을 수 없습니다.")
-    result = json.loads(path.read_text(encoding="utf-8"))
+    result = json.loads(read_file(path))
     items, values = plan(scan_id, result["individuals"], box, data)
     saved, held = [], []
     for item in items:

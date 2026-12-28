@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 
+from ..files import read_file, replace_file
 from ..gamedata import events
 from ..gamedata.forms import display_name
 from ..gamedata.reference import Reference
@@ -53,7 +54,7 @@ def listing_now(data_dir: Path, reference: Reference | None) -> dict:
 def chosen_tiers(data_dir: Path) -> dict[str, str]:
     """Tiers the user read in the game for calendar max battle bosses ({"species|form": tier})."""
     try:
-        data = json.loads((root(data_dir) / MAX_TIER_FILE).read_text(encoding="utf-8"))
+        data = json.loads(read_file(root(data_dir) / MAX_TIER_FILE))
     except (OSError, ValueError):
         return {}
     tiers = max_battle.RULESET["tiers"]
@@ -76,7 +77,7 @@ def choose_tier(data_dir: Path, species: str, form: str | None, tier: str | None
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".partial")
     partial.write_text(json.dumps(tiers, ensure_ascii=False, indent=1), encoding="utf-8")
-    partial.replace(path)
+    replace_file(partial, path)
     return tiers
 
 

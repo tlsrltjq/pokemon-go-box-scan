@@ -26,6 +26,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..files import replace_file
+
 SOURCES = {
     # alexelgt/game_masters is updated with the game; PokeMiners stopped after 2026-08-29.
     "game_master.json": "https://raw.githubusercontent.com/alexelgt/game_masters/master/GAME_MASTER.json",
@@ -695,7 +697,7 @@ def rebuild(data_dir: Path) -> dict:
                    manifest["version"], manifest["fetched_at"])
     partial = folder / f"{DERIVED}.partial"
     partial.write_text(json.dumps(to_json(parsed), ensure_ascii=False), encoding="utf-8")
-    partial.replace(folder / DERIVED)
+    replace_file(partial, folder / DERIVED)
     return manifest
 
 
@@ -756,7 +758,7 @@ def update(data_dir: Path, fetch=None) -> dict:
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     partial = root(data_dir) / "current.partial"
     partial.write_text(version, encoding="utf-8")
-    partial.replace(root(data_dir) / "current")
+    replace_file(partial, root(data_dir) / "current")
     return manifest
 
 

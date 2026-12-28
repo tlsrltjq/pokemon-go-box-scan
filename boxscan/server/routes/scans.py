@@ -13,6 +13,7 @@ from ...scan import cleanup, live, phone
 from ...gamedata import reference
 from ...scan.analysis import LIVE_FILE, RESULT, detail_frame
 from ...box.box import Conflict
+from ...files import read_file
 from ...scan.video import MAX_FRAMES
 from .context import Context, json_body
 from ..routing import Routes
@@ -150,7 +151,7 @@ def router(ctx: Context) -> Routes:
         normalized = {}
         if job["analysis"]["status"] == "done" and job["analysis"]["individuals"]:
             # Which candidates the automatic-save rules would save, and why the others need a look.
-            result = json.loads((store.root / str(scan_id) / RESULT).read_text(encoding="utf-8"))
+            result = json.loads(read_file(store.root / str(scan_id) / RESULT))
             items, normalized = autosave.plan(str(scan_id), result["individuals"], box, data)
             for item, individual in zip(items, job["analysis"]["individuals"]):
                 individual["auto"] = None if item["status"] == "saved" else {
@@ -178,7 +179,7 @@ def router(ctx: Context) -> Routes:
         result_path = store.root / str(scan_id) / RESULT
         if job is None or not result_path.is_file():
             raise HTTPException(404, "분석을 마친 스캔을 찾을 수 없습니다.")
-        frames = json.loads(result_path.read_text(encoding="utf-8")).get("frames") or []
+        frames = json.loads(read_file(result_path)).get("frames") or []
         data = reference.load_or_none(store.root)
         tiles = boxlist.read_frames(frames)
         box = scan_box(scan_id)
@@ -241,7 +242,7 @@ def router(ctx: Context) -> Routes:
         if job is None or job["status"] != "ready" or not result_path.is_file():
             raise HTTPException(404, "분석을 마친 스캔을 찾을 수 없습니다.")
         box = box_of(profiles.of_job(job))
-        result = json.loads(result_path.read_text(encoding="utf-8"))
+        result = json.loads(read_file(result_path))
         if not 0 <= index < len(result["individuals"]):
             raise HTTPException(404, "판독 후보를 찾을 수 없습니다.")
         data = reference.load_or_none(store.root)
@@ -309,7 +310,7 @@ def _analysis(folder: Path, scan_id: str, status: str | None, error: str | None)
     # A live capture shows its partial result while it runs.
     if status not in ("done", "live") or not result_path.is_file():
         return summary
-    result = json.loads(result_path.read_text(encoding="utf-8"))
+    result = json.loads(read_file(result_path))
     readings = {frame["frame"]: frame for frame in result.get("frames", [])}
     base = f"/api/scans/{scan_id}"
 

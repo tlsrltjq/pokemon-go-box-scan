@@ -536,6 +536,7 @@ uv run --locked python -m boxscan serve --lan-ip 192.168.1.20
 ```text
 boxscan/           패키지는 한쪽으로만 기댑니다: gamedata ← scan ← box, battle → gamedata, 맨 위에 server·__main__ (tests/test_layers.py)
   __main__.py      서버·워커 실행과 진단, 명령줄
+  files.py         누가 읽고 있을 수 있는 파일을 바꾸고 읽기 (Windows가 거절하면 1초쯤 다시 시도, 어느 패키지나 씀)
   heartbeat.py     워커가 켜져 있는지 알리는 파일(스캔 화면의 준비 목록)
   store.py         SQLite 작업 상태 및 스캔 파일 경로 (스캔마다 프로필)
   platforms/       운영체제별 모듈. mac/: Apple Vision OCR·실시간 캡처 Swift 도구 (vision_ocr.swift, window_capture.swift),

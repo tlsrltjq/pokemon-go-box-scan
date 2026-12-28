@@ -13,6 +13,7 @@ import json
 import shutil
 from pathlib import Path
 
+from ..files import read_file
 from ..gamedata import reference
 from .analysis import RESULT, detail_frame
 from ..store import JobStore
@@ -73,7 +74,7 @@ def _individuals(folder: Path) -> int | None:
     if not path.is_file():
         return None
     try:
-        return len(json.loads(path.read_text(encoding="utf-8")).get("individuals", []))
+        return len(json.loads(read_file(path)).get("individuals", []))
     except (OSError, ValueError):
         return None
 

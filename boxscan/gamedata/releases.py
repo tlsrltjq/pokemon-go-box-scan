@@ -26,6 +26,7 @@ import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from ..files import replace_file
 from .events import REGION_FORMS
 
 SOURCE_NAME = "Bulbapedia"
@@ -145,7 +146,7 @@ def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     partial = root(data_dir) / "current.partial"
     partial.write_text(version, encoding="utf-8")
-    partial.replace(root(data_dir) / "current")
+    replace_file(partial, root(data_dir) / "current")
     folders = sorted((p for p in root(data_dir).iterdir() if p.is_dir() and (p / "manifest.json").is_file()),
                      key=lambda p: p.name, reverse=True)
     for old in folders[KEEP_VERSIONS:]:
