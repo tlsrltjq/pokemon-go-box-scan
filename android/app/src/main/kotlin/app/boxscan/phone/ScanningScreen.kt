@@ -1,7 +1,6 @@
 package app.boxscan.phone
 
 import android.os.SystemClock
-import android.view.WindowInsetsController
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import app.boxscan.core.Checklist
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -157,17 +157,18 @@ private fun passed(started: Long): Long = (SystemClock.elapsedRealtime() - start
 
 /**
  * The bar at the top is dark by day as well, so the clock and the icons over it are light while this screen shows;
- * afterwards they are as the activity had them.
+ * afterwards they are as the activity had them. Asked for through AndroidX, as enableEdgeToEdge does: on Android 11
+ * that also sets an older flag of the window, and while the older one stands the icons stay dark.
  */
 @Composable
 private fun LightStatusIcons() {
     val view = LocalView.current
-    DisposableEffect(view) {
-        val controller = view.windowInsetsController
-        val darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS  // named after the bar, not the icons
-        val before = (controller?.systemBarsAppearance ?: 0) and darkIcons
-        controller?.setSystemBarsAppearance(0, darkIcons)
-        onDispose { controller?.setSystemBarsAppearance(before, darkIcons) }
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window, view) {
+        val bars = WindowCompat.getInsetsController(window, view)
+        val before = bars.isAppearanceLightStatusBars  // named after the bar, not the icons
+        bars.isAppearanceLightStatusBars = false
+        onDispose { bars.isAppearanceLightStatusBars = before }
     }
 }
 
