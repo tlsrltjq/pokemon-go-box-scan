@@ -26,10 +26,11 @@ if __name__ == "__main__":
 
 from boxscan.box import profiles  # noqa: E402
 from boxscan.box.box import DATABASE, BoxStore  # noqa: E402
-from boxscan.gamedata import reference  # noqa: E402
+from boxscan.gamedata import level, reference  # noqa: E402
 from boxscan.gamedata.reference import BaseStats, Reference  # noqa: E402
 
 STAMP = "seed.json"
+MADE_UP = "0" * 12  # the made-up game data's version. One is 12 hex digits, or no backup takes it (box/backup.py)
 TIER = "5"
 BOSS = "그란돈"  # the boss of the times in docs/phone-apps.md 8, when the game data has it
 # The saved lists that the screens read. Each folder has a `current` file that names the snapshot in use.
@@ -76,7 +77,7 @@ def _made_up_data(species: int, box: int, seed: int) -> tuple[Reference, list[di
     cpm = {1 + i / 2: round(0.1 + 0.0137 * i, 6) for i in range(0, 99)}
     battle = {"sameTypeAttackBonusMultiplier": 1.2, "maximumEnergy": 100, "energyDeltaPerHealthLost": 0.5,
               "swapDurationMs": 1000, "enemyAttackInterval": 1.5, "bossEnergyRegenerationPerHealthLost": 0.5}
-    data = Reference("made-up", "2026-12-23T00:00:00+00:00", stats, cpm, korean, move_names=names,
+    data = Reference(MADE_UP, "2026-12-23T00:00:00+00:00", stats, cpm, korean, move_names=names,
                      move_power={k: v["power"] for k, v in moves.items()}, learnsets=learnsets, types=types,
                      move_stats=moves, type_chart=chart, weather={"CLEAR": ["FIRE", "GRASS"], "RAINY": ["WATER"]},
                      battle=battle)
@@ -85,12 +86,14 @@ def _made_up_data(species: int, box: int, seed: int) -> tuple[Reference, list[di
         kind = rng.randrange(1, species + 1)
         learnset = learnsets[f"{kind}|Normal"]
         charged = rng.sample(sorted(set(learnset["charged"])), 1)
+        iv = {"attack": rng.randrange(16), "defense": rng.randrange(16), "stamina": rng.randrange(16)}
+        reached, fast, (base,) = rng.randrange(40, 101) / 2, rng.choice(learnset["fast"]), stats[kind]
         entries.append({
-            "species": f"가상몬{kind}",
-            "iv": {"attack": rng.randrange(16), "defense": rng.randrange(16), "stamina": rng.randrange(16)},
-            "level": {"value": rng.randrange(40, 101) / 2},
-            "moves": {"fast": {"move_id": rng.choice(learnset["fast"])},
-                      "charged": [{"move_id": move} for move in charged]}})
+            "species": f"가상몬{kind}", "iv": iv,
+            "cp": level.cp(base, iv, cpm[reached]), "max_hp": level.hp(base, iv, cpm[reached]),
+            "level": {"value": reached, "status": level.RESOLVED},
+            "moves": {"fast": {"name": names[fast], "move_id": fast},
+                      "charged": [{"name": names[move], "move_id": move} for move in charged]}})
     return data, entries, f"가상몬{species + 1}"
 
 

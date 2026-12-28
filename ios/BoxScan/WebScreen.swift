@@ -13,7 +13,7 @@ final class Pages: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDeleg
 
     /// The most that a page may send with a request. A screen recording is far more, and nothing in the app reads
     /// one: it would only fill the phone's memory.
-    nonisolated static let limit = 16 * 1024 * 1024
+    nonisolated static let limit = 64 * 1024 * 1024
 
     private let engine: Engine
     /// The requests that the web view still waits for.

@@ -23,10 +23,11 @@ Analyzer = Callable[[str], object]
 # analysis → video → autosave → analysis).
 AfterAnalysis = Callable[[JobStore, str], None]
 SKIPPED = "이 컴퓨터에서 OCR을 실행할 수 없어 분석을 건너뛰었습니다. doctor 명령으로 OCR 상태를 확인하세요."
+FAILED = "분석 중 오류가 발생했습니다. 워커 로그를 확인하세요."
 
 
 def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, frame_side: int | None = None,
-             after: AfterAnalysis | None = None, phone_analyzer: Analyzer | None = None) -> bool:
+             after: AfterAnalysis | None = None, phone_analyzer: Analyzer | None = None, failed: str = FAILED) -> bool:
     """Extract review frames for the next queued scan, then analyze them if possible.
     The frames are sized for this computer's OCR engine (`frame_side` overrides it).
 
@@ -36,23 +37,25 @@ def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, fra
     A scan file from a phone app is unpacked instead. Its text was read on the phone, so
     `phone_analyzer` runs even where `analyzer` is None because this computer has no OCR. `after`
     is left out for it: nothing is saved on its own from an app until its readings have been
-    compared with a computer's on real screens (docs/phone-apps.md 4).
+    compared with a computer's on real screens (docs/phone-apps.md 4). `failed` is what the user reads
+    when an analysis ends with an error: on a phone there is no worker's log to look into.
     """
     scan_id = store.claim()
     if scan_id is None:
         return False
 
     folder = store.root / scan_id
-    if phone.packed(folder):
+    if phone.packed(folder) or phone.unpacked(folder):
         try:
-            manifest = phone.unpack(folder)
+            # Unpacked before: a phone app that was ended while it read the scan goes on from there (store.restart).
+            manifest = phone.unpack(folder) if phone.packed(folder) else phone.manifest_of(folder)
         except phone.ScanFileError as refused:
             store.finish(scan_id, str(refused))
             return True
         if manifest["all_shiny"]:  # chosen in the app
             store.add_options(scan_id, {"all_shiny": True})
         store.finish(scan_id)
-        record_analysis(store, scan_id, phone_analyzer or analyzer)
+        record_analysis(store, scan_id, phone_analyzer or analyzer, failed=failed)
         return True
     notice = None
     try:
@@ -89,12 +92,12 @@ def run_next(store: JobStore, ffmpeg: str, analyzer: Analyzer | None = None, fra
             path.unlink(missing_ok=True)
     store.finish(scan_id, error, notice)
     if not error:
-        record_analysis(store, scan_id, analyzer, after)
+        record_analysis(store, scan_id, analyzer, after, failed)
     return True
 
 
 def record_analysis(store: JobStore, scan_id: str, analyzer: Analyzer | None,
-                    after: AfterAnalysis | None = None) -> None:
+                    after: AfterAnalysis | None = None, failed: str = FAILED) -> None:
     if analyzer is None:
         store.set_analysis(scan_id, "skipped", SKIPPED)
         return
@@ -103,7 +106,7 @@ def record_analysis(store: JobStore, scan_id: str, analyzer: Analyzer | None,
         analyzer(scan_id)
     except Exception:
         traceback.print_exc(file=sys.stderr)
-        store.set_analysis(scan_id, "failed", "분석 중 오류가 발생했습니다. 워커 로그를 확인하세요.")
+        store.set_analysis(scan_id, "failed", failed)
     else:
         store.set_analysis(scan_id, "done")
         if after is not None:

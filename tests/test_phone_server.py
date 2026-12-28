@@ -6,14 +6,25 @@ import json
 import re
 import sqlite3
 import sys
+import threading
+import time
+import unicodedata
 import unittest
 import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from boxscan.gamedata import reference
+from starlette.testclient import TestClient
+
+from boxscan.box.box import BoxStore
+from boxscan.gamedata import level, reference
+from boxscan.scan import analysis
+from boxscan.scan import phone as scan_files
 from boxscan.server import phone
+from boxscan.server.app import create_app
+from boxscan.store import JobStore
+from test_phone import SCREENS, detail, scan_file, text_lines
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "harness"))
 import phone_seed  # noqa: E402
@@ -53,7 +64,7 @@ class PhoneServerTests(unittest.TestCase):
 
     def test_the_start_reports_what_the_app_shows(self):
         self.assertRegex(self.home, r"^/p/p-[0-9a-f]{6}/$")
-        self.assertEqual((self.started["reference"], self.started["profiles"]), ("made-up", 1))
+        self.assertEqual((self.started["reference"], self.started["profiles"]), (phone_seed.MADE_UP, 1))
         self.assertRegex(self.started["python"], r"^3\.\d+\.\d+")
         # Asked again, even for another folder, it reports the server that is running.
         again = call(phone.start, data=str(self.data.parent / "another"), origin="other://app")
@@ -72,6 +83,24 @@ class PhoneServerTests(unittest.TestCase):
         self.assertEqual((status, headers.get("content-encoding")), (200, None))
         self.assertGreater(len(body), 20_000)
         self.assertIn(":root", body.decode("utf-8"))
+
+    def test_every_page_is_marked_as_being_in_an_app(self):
+        """The style sheet and the scripts leave out what the app has bars of its own for (html.in-app)."""
+        pages = sorted(path.name for path in WEB.glob("*.html"))
+        self.assertGreater(len(pages), 7)
+        for page in pages:
+            with self.subTest(page):
+                written = (WEB / page).read_bytes()
+                name = "" if page == "index.html" else page.removesuffix(".html")
+                status, headers, body = ask("GET", self.home + name)
+                self.assertEqual((status, headers["content-length"]), (200, str(len(body))))
+                for own, shown in phone.IN_APP.items():
+                    self.assertEqual((written.count(own), body.count(shown)), (1, 1), own)
+                    body = body.replace(shown, own)
+                self.assertEqual(body, written)
+        # The computer's own pages stay as they are written.
+        with TestClient(create_app(self.data), base_url="http://localhost") as computer:
+            self.assertNotIn("in-app", computer.get(f"{self.home}box").text)
 
     def test_only_the_apps_own_pages_change_things(self):
         setting = (f"{self.home}api/settings", [("Content-Type", "application/json")], b'{"auto_save": false}')
@@ -124,9 +153,21 @@ class PhoneServerTests(unittest.TestCase):
         self.assertEqual((unknown["runs"][0]["status"], unknown["party"]), (422, []))
         self.assertTrue(unknown["detail"])
 
+    def test_the_app_has_the_web_apps_menu(self):
+        """Each tab of the iPhone app has the pages of one section of the web app's menu, under the same names."""
+        menu = re.search(r"const NAV_SECTIONS = \[\n(.*?)\n\];", (WEB / "common.js").read_text(encoding="utf-8"), re.S)
+        sections = [(part, name, re.findall(r'\["([a-z]*)", "([^"]+)"\]', pages)) for part, name, pages in
+                    re.findall(r'id: "(\w+)", label: "([^"]+)", pages: \[(.*)\] \}', menu[1])]
+        self.assertEqual(len(sections), len(menu[1].splitlines()))
+        tabs = (Path(__file__).parents[1] / "ios/ScanCore/Sources/ScanCore/Place.swift").read_text(encoding="utf-8")
+        order = re.search(r"case (scan, .*)", tabs)[1].split(", ")
+        names = dict(re.findall(r'case \.(\w+): "([^"]+)"', tabs))
+        pages = {part: re.findall(r'Page\(path: "([a-z]*)", name: "([^"]+)"\)', listed)
+                 for part, listed in re.findall(r"case \.(\w+): \[(.*)\]", tabs)}
+        self.assertEqual([(part, names[part], pages[part]) for part in order], sections)
 
     def test_nothing_goes_to_the_internet(self):
-        refused = "휴대폰 앱의 시험판은 인터넷에서 자료를 받지 않습니다."
+        refused = "휴대폰 앱은 인터넷에서 자료를 받지 않습니다."
         change = [("Origin", ORIGIN)]
         # A name looked up or a connection made would be the first step out; neither happens.
         with mock.patch("socket.getaddrinfo") as looked_up, mock.patch("socket.create_connection") as connected:
@@ -161,6 +202,180 @@ class PhoneServerTests(unittest.TestCase):
                                              line) for line in lines), (name, lines))
 
 
+class TakeTests(unittest.TestCase):
+    """A scan file that the app has written becomes a scan of its own Python: read there, looked at in the web view
+    and saved one by one, as on the computer."""
+
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.data = self.root / "data"
+        phone_seed.made_up(self.data, species=12, box=5)
+        self.addCleanup(phone.stop)
+        self.start()
+
+    def start(self):
+        self.home = call(phone.start, data=str(self.data), origin=ORIGIN)["home"]
+
+    def written(self, name="박스 스캔 2026-12-28 211305.boxscan", content=None) -> Path:
+        """What the app leaves in its folder: two Pokémon of the made-up game data."""
+        screens = {**SCREENS, 1: detail(3818, 187, "가상몬3"), 5: detail(3818, 187, "가상몬3"),
+                   7: detail(3104, 158, "가상몬5"), 9: detail(3104, 158, "가상몬5")}
+        lines = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in text_lines(screens))
+        path = self.root / name
+        path.write_bytes(scan_file({"ocr.jsonl": lines}) if content is None else content)
+        return path
+
+    def read(self, scan_id: str) -> dict:
+        """The scan as its page asks for it, once it is read."""
+        for _ in range(400):
+            status, _headers, body = ask("GET", f"{self.home}api/scans/{scan_id}")
+            self.assertEqual(status, 200)
+            scan = json.loads(body)
+            if scan["status"] == "failed" or (scan.get("analysis") or {}).get("status") in ("done", "failed"):
+                return scan
+            time.sleep(0.02)
+        self.fail(f"not read: {scan}")
+
+    def box(self) -> int:
+        return len(json.loads(ask("GET", f"{self.home}api/pokemon")[2])["pokemon"])
+
+    def test_a_file_is_read_in_the_app_and_saved_one_by_one(self):
+        path = self.written()
+        with mock.patch.object(analysis.ocr, "recognize", side_effect=AssertionError("read again here")):
+            taken = call(phone.take, path=str(path))
+            scan = self.read(taken["id"])
+        self.assertTrue(taken["new"])
+        self.assertEqual((scan["status"], scan["error"], scan["analysis"]["status"]), ("ready", None, "done"),
+                         scan["analysis"]["error"])
+        self.assertEqual([p["species"]["value"] for p in scan["analysis"]["individuals"]], ["가상몬3", "가상몬5"])
+        self.assertEqual(self.box(), 5)  # nothing is saved on its own
+        self.assertTrue(path.is_file())  # the app's file stays: it can still be sent to a computer
+        # Asked again for the same file, also with its name written in parts, it is the same scan.
+        parts = path.with_name(unicodedata.normalize("NFD", path.name))
+        self.assertNotEqual(parts.name, path.name)
+        self.assertEqual(call(phone.take, path=str(path)), {"id": taken["id"], "new": False})
+        self.assertEqual(call(phone.take, path=str(parts)), {"id": taken["id"], "new": False})
+        # The page saves the first one; the scan taken again still knows of it.
+        entry = {"values": {"species": "가상몬3", "cp": 3818, "max_hp": 187}}
+        status, _headers, body = ask("POST", f"{self.home}api/scans/{taken['id']}/individuals/0/approve",
+                                     [("Content-Type", "application/json"), ("Origin", ORIGIN)],
+                                     json.dumps(entry, ensure_ascii=False).encode("utf-8"))
+        self.assertEqual(status, 200, body.decode("utf-8"))
+        self.assertEqual(self.box(), 6)
+        self.assertEqual(call(phone.take, path=str(path))["new"], False)
+        (row,) = json.loads(ask("GET", f"{self.home}api/scans")[2])["scans"]
+        self.assertEqual((row["id"], row["filename"], row["individuals"], row["saved"]), (taken["id"], path.name, 2, 1))
+
+    def test_a_backup_goes_out_of_the_app_and_comes_back(self):
+        """How a box moves between the phone and the computer. A web view hands an app no body that is a file, so the
+        page reads it first (box.js)."""
+        sent = [("Content-Type", "application/json"), ("Origin", ORIGIN)]
+        status, _headers, body = ask("POST", f"{self.home}api/backups", sent, b"{}")
+        self.assertEqual(status, 200, body.decode("utf-8"))
+        made = json.loads(body)
+        status, headers, backup = ask("GET", f"{self.home}api/backups/{made['name']}")
+        self.assertEqual((status, headers["content-length"]), (200, str(made["bytes"])))
+        self.assertIn(made["name"], headers["content-disposition"])
+        gone = json.loads(ask("GET", f"{self.home}api/pokemon")[2])["pokemon"][0]
+        target = f"{self.home}api/pokemon/{gone['id']}?revision={gone['revision']}"
+        self.assertEqual(ask("DELETE", target, [("Origin", ORIGIN)])[0], 204)
+        self.assertEqual(self.box(), 4)
+        status, _headers, body = ask("POST", f"{self.home}api/backups/preview",
+                                     [("Content-Type", "application/octet-stream"), ("Origin", ORIGIN)], backup)
+        self.assertEqual(status, 200, body.decode("utf-8"))
+        found = json.loads(body)
+        self.assertEqual(found["summary"]["box"]["pokemon"], 5)
+        self.assertEqual(self.box(), 4)  # only looked at so far
+        status, _headers, body = ask("POST", f"{self.home}api/backups/restore", sent,
+                                     json.dumps({"token": found["token"]}).encode("utf-8"))
+        self.assertEqual(status, 200, body.decode("utf-8"))
+        self.assertEqual(self.box(), 5)
+        page = (WEB / "box.js").read_text(encoding="utf-8")
+        self.assertIn("body: IN_APP ? await file.arrayBuffer() : file,", page)
+        limit = re.search(r"APP_FILE_BYTES = ([\d* ]+);", page)[1]
+        app = (Path(__file__).parents[1] / "ios" / "BoxScan" / "WebScreen.swift").read_text(encoding="utf-8")
+        self.assertIn(f"let limit = {limit}\n", app)
+
+    def test_a_scan_that_was_deleted_or_refused_is_read_anew(self):
+        path = self.written(content=b"PK\x03\x04 cut off")
+        first = call(phone.take, path=str(path))["id"]
+        self.assertEqual(self.read(first)["error"], scan_files.BROKEN)
+        self.written()  # the same name, now a whole file
+        second = call(phone.take, path=str(path))
+        self.assertEqual((second["new"], self.read(second["id"])["status"]), (True, "ready"))
+        self.assertFalse((self.data / first).exists())
+        self.assertEqual(ask("DELETE", f"{self.home}api/scans/{second['id']}", [("Origin", ORIGIN)])[0], 200)
+        third = call(phone.take, path=str(path))
+        self.assertTrue(third["new"])
+        self.assertEqual(len({first, second["id"], third["id"]}), 3)
+
+    def test_each_profile_has_its_own_scan_of_a_file(self):
+        status, _headers, body = ask("POST", "/api/profiles", [("Content-Type", "application/json"), ("Origin", ORIGIN)],
+                                     '{"name": "둘째"}'.encode("utf-8"))
+        self.assertEqual(status, 201, body.decode("utf-8"))
+        first = self.home.strip("/").removeprefix("p/")
+        other = next(p["id"] for p in json.loads(ask("GET", "/api/profiles")[2])["profiles"] if p["id"] != first)
+        path = self.written()
+        ids = [call(phone.take, path=str(path), profile=profile)["id"] for profile in (first, other)]
+        self.assertNotEqual(*ids)
+        self.read(ids[0])
+        self.home = f"/p/{other}/"
+        self.assertEqual([row["id"] for row in json.loads(ask("GET", f"{self.home}api/scans")[2])["scans"]], [ids[1]])
+        self.read(ids[1])
+
+    def test_what_cannot_be_taken_is_said_and_leaves_nothing(self):
+        before = sorted(path.name for path in self.data.iterdir())
+        missing = call(phone.take, path=str(self.root / "없는 파일.boxscan"))
+        self.assertIn("스캔 파일을 열지 못했습니다", missing["detail"])
+        self.assertEqual(call(phone.take, path=str(self.written()), profile="p-000000")["detail"], "알 수 없는 프로필입니다.")
+        self.assertEqual(sorted(path.name for path in self.data.iterdir()), before)
+        phone.stop()
+        self.assertIn("켜지지 않았습니다", call(phone.take, path=str(self.written()))["detail"])
+
+    def test_an_error_in_the_reading_is_told_without_a_workers_log(self):
+        with mock.patch.object(analysis, "assemble", side_effect=ValueError("made up")), \
+                contextlib.redirect_stderr(io.StringIO()):
+            scan = self.read(call(phone.take, path=str(self.written()))["id"])
+        self.assertEqual((scan["analysis"]["status"], scan["analysis"]["error"]), ("failed", phone.FAILED))
+        self.assertNotIn("워커", phone.FAILED)
+        again = call(phone.take, path=str(self.written()))
+        self.assertEqual((again["new"], self.read(again["id"])["analysis"]["status"]), (True, "done"))
+
+    def test_what_the_app_was_ended_in_the_middle_of_is_read_on(self):
+        """An app is ended without a word: during the unpacking, between two steps or during the analysis."""
+        path = self.written()
+        taken = call(phone.take, path=str(path))["id"]
+        self.read(taken)
+        phone.stop()
+        folder, store = self.data / taken, JobStore(self.data)
+        states = {"while it was unpacked": ("running", None, True), "after it was unpacked": ("ready", None, False),
+                  "during the analysis": ("ready", "running", False), "in line": ("queued", None, True)}
+        for name, (status, analyzed, with_file) in states.items():
+            with self.subTest(name):
+                (folder / "analysis.json").unlink()
+                if with_file:
+                    (folder / "source").write_bytes(path.read_bytes())
+                with contextlib.closing(sqlite3.connect(store.database)) as db, db:
+                    db.execute("UPDATE scans SET status = ?, analysis_status = ?", (status, analyzed))
+                self.start()
+                scan = self.read(taken)
+                self.assertEqual((scan["analysis"]["status"], len(scan["analysis"]["individuals"])), ("done", 2))
+                self.assertFalse((folder / "source").exists())
+                phone.stop()
+
+    def test_pages_are_answered_while_a_recommendation_is_calculated(self):
+        """A phone calculates in the same Python as it answers from (no processes of its own there): it looks at who
+        else waits often enough. The time itself is for harness and device; here only that the setting is made and
+        taken back."""
+        self.assertAlmostEqual(sys.getswitchinterval(), phone.SWITCH_SECONDS, places=5)
+        self.assertIn("boxscan-scans", {thread.name for thread in threading.enumerate()})
+        phone.stop()
+        self.assertAlmostEqual(sys.getswitchinterval(), 0.005, places=5)
+        self.assertNotIn("boxscan-scans", {thread.name for thread in threading.enumerate()})
+
+
 class OpenAgainTests(unittest.TestCase):
     def test_after_the_stop_the_usual_way_out_is_back(self):
         with TemporaryDirectory() as folder:
@@ -184,12 +399,19 @@ class SeedTests(unittest.TestCase):
 
     def test_the_made_up_folder_is_what_the_program_reads(self):
         info = phone_seed.made_up(self.root / "seed", species=8, box=10)
-        self.assertEqual((info["made_up"], info["box"], info["boss"], info["reference"]), (True, 10, "가상몬9", "made-up"))
+        self.assertEqual((info["made_up"], info["box"], info["boss"], info["reference"]),
+                         (True, 10, "가상몬9", phone_seed.MADE_UP))
         self.assertEqual(json.loads((self.root / "seed" / "seed.json").read_text(encoding="utf-8")), info)
         data = reference.load(self.root / "seed")
         self.assertEqual(len(data.stats), 9)
         self.assertTrue(data.move_stats and data.forms(info["boss"]))
         self.assertEqual(self.rows(self.root / "seed"), 10)
+        # Each entry is whole, as one from a scan is: its CP and HP are the ones of its level, its moves have names.
+        for entry in BoxStore(next((self.root / "seed" / "profiles").iterdir())).list():
+            (base,), at = data.forms(entry["species"]), entry["level"]["value"]
+            self.assertEqual((entry["cp"], entry["max_hp"]), (level.cp(base, entry["iv"], data.cpm[at]),
+                                                              level.hp(base, entry["iv"], data.cpm[at])))
+            self.assertTrue(entry["moves"]["fast"]["name"] and all(m["name"] for m in entry["moves"]["charged"]))
         # The same seed gives the same game data, so times of different days are of the same work.
         again = phone_seed.made_up(self.root / "again", species=8, box=10)
         self.assertEqual(reference.to_json(reference.load(self.root / "again")), reference.to_json(data))
@@ -199,7 +421,8 @@ class SeedTests(unittest.TestCase):
         data = self.root / "data"
         phone_seed.made_up(data, species=8, box=10)
         (data / "seed.json").unlink()  # a computer's data folder has none
-        (data / "reference" / "made-up" / "game_master.json").write_text("the downloaded original", encoding="utf-8")
+        original = data / "reference" / phone_seed.MADE_UP / "game_master.json"
+        original.write_text("the downloaded original", encoding="utf-8")
         for name, files in (("events", ["events.json"]), ("raid-bosses", ["raidboss.json"])):
             (data / name / "20261223T001937Z-made-up").mkdir(parents=True)
             for file in files:
@@ -222,14 +445,14 @@ class SeedTests(unittest.TestCase):
 
         info = phone_seed.copy(data, self.root / "seed")
         # The box is counted as it is listed: the removed entry comes along in the file but is not one of the box.
-        self.assertEqual((info["made_up"], info["box"], info["reference"]), (False, 9, "made-up"))
+        self.assertEqual((info["made_up"], info["box"], info["reference"]), (False, 9, phone_seed.MADE_UP))
         self.assertEqual(info["boss"], "가상몬1")  # the made-up game data has no 그란돈: the first species by name
         copied = sorted(path.relative_to(self.root / "seed").as_posix()
                         for path in (self.root / "seed").rglob("*") if path.is_file())
         profile = next((data / "profiles").iterdir()).name
         self.assertEqual(copied, sorted([
             "seed.json", "profiles.json", f"profiles/{profile}/box.sqlite3",
-            "reference/current", "reference/made-up/reference.json",
+            "reference/current", f"reference/{phone_seed.MADE_UP}/reference.json",
             "events/current", "events/20261223T001937Z-made-up/events.json",
             "raid-bosses/current", "raid-bosses/20261223T001937Z-made-up/raidboss.json", "raid-bosses/max-tiers.json",
             "sprites/1.png"]))

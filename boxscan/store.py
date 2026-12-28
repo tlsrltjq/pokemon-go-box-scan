@@ -85,6 +85,14 @@ class JobStore:
             """).fetchone()
             return row[0] if row else None
 
+    def restart(self) -> None:
+        """Puts what was being read when the program ended back in line. Only for a program that is sure to be the
+        only one at work on this folder (a phone app's Python); a computer's worker may run beside another."""
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scans SET status = 'queued', error = NULL, analysis_status = NULL, "
+                       "analysis_error = NULL WHERE status = 'running' OR analysis_status IN ('queued', 'running') "
+                       "OR (status = 'ready' AND analysis_status IS NULL)")
+
     def finish(self, scan_id: str, error: str | None = None, notice: str | None = None) -> None:
         """A failed scan keeps its error. A ready scan may keep a notice (e.g. a truncated video)
         in the same column; the API reports it as `notice` and never as a failure."""

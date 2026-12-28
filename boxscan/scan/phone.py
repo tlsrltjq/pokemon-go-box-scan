@@ -88,12 +88,17 @@ def unpack(folder: Path) -> dict:
     return manifest
 
 
+def manifest_of(folder: Path) -> dict:
+    """What unpack() returned, read again: for a scan whose reading was cut short after its file was unpacked."""
+    return json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+
+
 def load(folder: Path) -> dict | None:
     """What the phone read, for the analysis: `recognizer`, `text` (the OCR result of each frame's number) and
     `windows` (appraisals); None for any other scan."""
     if not unpacked(folder):
         return None
-    manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+    manifest = manifest_of(folder)
     readings = [(item["tick"], [{"iv": iv, "distance": distance} for iv, distance in zip(item["iv"], item["distance"])])
                 for item in _lines((folder / BARS).read_bytes())]
     return {"recognizer": manifest["recognizer"],
