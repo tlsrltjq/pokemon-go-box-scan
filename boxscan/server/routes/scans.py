@@ -339,6 +339,7 @@ def _analysis(folder: Path, scan_id: str, status: str | None, error: str | None)
             "background": individual.get("background"),
             "max_state": individual.get("max_state"),
             "max_moves": individual.get("max_moves") or [],
+            "mega_level": individual.get("mega_level"),
             "state": individual.get("state"),
             "appraisals": [appraisal(w) for w in individual.get("appraisals", [])],
             "level": individual.get("level"),

@@ -631,7 +631,7 @@ function candidateRow(individual, index) {
     }
   });
   const row = element("article", { class: "cand" }, formNode, panel);
-  row.dataset.start = String(individual.start_seconds);
+  row.dataset.start = String(individual.seconds[0]);
   return row;
 }
 
@@ -803,7 +803,7 @@ function showAnalysis(analysis, autoSave = null) {
     const key = `${index}:${JSON.stringify(individual)}`;
     const kept = renderedCards[index];
     // A card the user is correcting stays while the capture re-reads the same Pokémon.
-    const editing = kept?.[1].dataset.edited && kept[1].dataset.start === String(individual.start_seconds)
+    const editing = kept?.[1].dataset.edited && kept[1].dataset.start === String(individual.seconds[0])
       && !individual.approval;
     return [key, kept && (kept[0] === key || editing) ? kept[1] : candidateRow(individual, index)];
   });

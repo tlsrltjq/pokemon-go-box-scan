@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from tempfile import TemporaryDirectory
 from starlette.testclient import TestClient
 
 from boxscan.box import review
+from boxscan.server import app
 from boxscan.server.app import create_app
 from boxscan.box.box import BoxStore, Conflict, merge
 from boxscan.store import JobStore
@@ -350,6 +352,20 @@ class ApprovalApiTests(unittest.TestCase):
     def approve(self, index, body, **headers):
         return self.client.post(f"/api/scans/{self.scan_id}/individuals/{index}/approve",
                                 json=body, headers=headers)
+
+    def test_the_review_page_gets_every_value_that_it_reads(self):
+        """A value that the server leaves out is `undefined` in scan.js, without an error: the mega level of the icons
+        was never shown because of that (until 2026-12-28)."""
+        path = self.store.root / self.scan_id / "analysis.json"
+        result = json.loads(path.read_text(encoding="utf-8"))
+        result["individuals"][0]["mega_level"] = {"value": 2, "votes": 1, "observations": 1}
+        path.write_text(json.dumps(result), encoding="utf-8")
+        given = self.client.get(f"/api/scans/{self.scan_id}").json()["analysis"]["individuals"]
+        self.assertEqual([one["mega_level"] for one in given], [{"value": 2, "votes": 1, "observations": 1}, None])
+        script = (Path(app.__file__).parent / "web" / "scan.js").read_text(encoding="utf-8")
+        read = set(re.findall(r"\bindividual\??\.([a-z_]+)", script))
+        self.assertIn("species", read)
+        self.assertEqual(read - set(given[0]), set())
 
     def test_approve_new_then_update_with_warning_acknowledgement(self):
         values = {"species": "하나몬", "cp": 100, "iv": {"attack": 1, "defense": 2, "stamina": 3}}
