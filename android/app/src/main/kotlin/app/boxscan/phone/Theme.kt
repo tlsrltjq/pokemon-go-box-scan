@@ -118,7 +118,7 @@ val colours: Palette
 
 /** The iPhone app's text styles. The sizes are in sp, so they follow the font size chosen on the phone. */
 object Type {
-    val title = TextStyle(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold)
+    val title = TextStyle(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
     val headline = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 23.sp)
     val subheadline = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
@@ -198,6 +198,20 @@ fun TopBar(colour: Color, modifier: Modifier = Modifier, content: @Composable Ro
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
+}
+
+/** What stays at the bottom of a screen while the rest scrolls, so that it is in reach however long the page is. */
+@Composable
+fun BottomBar(content: @Composable ColumnScope.() -> Unit) {
+    val below = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    Rule()  // the page goes on behind this line
+    Box(Modifier.fillMaxWidth().windowInsetsPadding(below), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.pageWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            content = content,
+        )
+    }
 }
 
 /** A white sheet with a thin edge, as the web's cards. */

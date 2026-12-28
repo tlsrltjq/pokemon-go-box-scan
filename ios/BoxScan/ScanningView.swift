@@ -37,10 +37,9 @@ struct ScanningView: View {
         }
         .background(Color.ground)
         .safeAreaInset(edge: .bottom) {
-            Button("중지하고 저장", action: model.stop)
-                .buttonStyle(MainButton(colour: .danger, ink: Color.surface))
-                .padding(EdgeInsets(top: 10, leading: 16, bottom: 8, trailing: 16))
-                .background(Color.ground)
+            BottomBar {
+                Button("중지하고 저장", action: model.stop).buttonStyle(MainButton(colour: .danger, ink: Color.surface))
+            }
         }
         .navigationTitle("스캔 중")
         .navigationBarTitleDisplayMode(.inline)

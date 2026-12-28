@@ -7,14 +7,14 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("박스 스캔").font(.largeTitle.weight(.heavy))
-                    Text("포켓몬 GO 화면을 이 아이폰이 바로 읽습니다. 로그인이 없고, 읽은 것은 밖으로 보내지 않습니다.")
-                        .font(.subheadline)
+                // Low: the steps are what this screen is opened for.
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("박스 스캔").font(.title.weight(.heavy)).accessibilityAddTraits(.isHeader)
+                    Text("포켓몬 GO 화면을 이 아이폰 안에서만 읽습니다").font(.subheadline)
                 }
                 .foregroundStyle(Color.words)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(EdgeInsets(top: 20, leading: 20, bottom: 74, trailing: 20))
+                .padding(EdgeInsets(top: 6, leading: 20, bottom: 26, trailing: 20))
                 .background { Landscape().ignoresSafeArea(edges: .top).padding(.top, -400) }
 
                 VStack(spacing: 14) {
@@ -23,12 +23,16 @@ struct HomeView: View {
                     newScan
                     if !model.saved.isEmpty { savedScans }
                     recommending
+                    Text("로그인이 없고, 읽은 것은 밖으로 보내지 않습니다.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.quiet)
                 }
                 .padding(.horizontal, 16)
             }
-            .padding(.bottom, 40)
+            .padding(.bottom, 16)
         }
         .background(Color.ground)
+        .safeAreaInset(edge: .bottom) { start }
         .toolbar(.hidden, for: .navigationBar)
     }
 
@@ -42,6 +46,16 @@ struct HomeView: View {
                  : "넘기는 속도를 아이폰이 따라가지 못한 만큼은 이렇게 끝난 뒤에 읽습니다. 다 읽으면 저장한 스캔이 열립니다.")
                 .font(.footnote)
                 .foregroundStyle(Color.quiet)
+        }
+    }
+
+    /// The way to start a scan, and what to choose in the window that the iPhone opens then.
+    private var start: some View {
+        BottomBar {
+            if model.phase == .home {
+                Text("나오는 창에서 ‘전체 화면 공유’를 고르세요").font(.footnote).foregroundStyle(Color.quiet)
+            }
+            Button(buttonName, action: model.start).buttonStyle(MainButton()).disabled(model.phase != .home)
         }
     }
 
@@ -70,11 +84,7 @@ struct HomeView: View {
                     Text("게임에서 ‘이로치’로 검색한 상태로 찍을 때만").font(.caption).foregroundStyle(Color.quiet)
                 }
             }
-            Button(buttonName, action: model.start)
-                .buttonStyle(MainButton())
-                .disabled(model.phase != .home)
-                .padding(.top, 4)
-            Text("누르면 나오는 창에서 ‘전체 화면 공유’를 고르세요. 빨간 녹화 표시가 뜨면 포켓몬 GO로 가서 넘기면 됩니다. 한 번에 10분까지 읽습니다.")
+            Text("‘스캔 시작’을 누르고 빨간 녹화 표시가 뜨면 포켓몬 GO로 가서 넘기면 됩니다. 한 번에 10분까지 읽습니다.")
                 .font(.footnote)
                 .foregroundStyle(Color.quiet)
         }

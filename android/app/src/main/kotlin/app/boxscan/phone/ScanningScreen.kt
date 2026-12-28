@@ -5,19 +5,13 @@ import android.view.WindowInsetsController
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -49,7 +43,6 @@ import java.util.Locale
 /** While a scan runs: what has been read so far, and the button that ends it. */
 @Composable
 fun ScanningScreen(model: ScanModel) {
-    val below = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     LightStatusIcons()
     Column(Modifier.fillMaxSize().background(colours.ground)) {
         TopBar(colours.bar) {
@@ -98,15 +91,8 @@ fun ScanningScreen(model: ScanModel) {
                 }
             }
         }
-        // Not part of what scrolls, so the way to end a scan is in reach however long the list is.
-        Box(Modifier.fillMaxWidth().windowInsetsPadding(below), contentAlignment = Alignment.Center) {
-            MainButton(
-                "중지하고 저장",
-                onClick = { model.stop() },
-                modifier = Modifier.pageWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 8.dp),
-                colour = colours.danger,
-                ink = colours.surface,
-            )
+        BottomBar {
+            MainButton("중지하고 저장", onClick = { model.stop() }, colour = colours.danger, ink = colours.surface)
         }
     }
 }

@@ -45,6 +45,19 @@ struct Card<Content: View>: View {
     }
 }
 
+/// What stays at the bottom of a screen while the rest scrolls, so that it is in reach however long the page is.
+struct BottomBar<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 6) { content }
+            .frame(maxWidth: .infinity)
+            .padding(EdgeInsets(top: 10, leading: 16, bottom: 8, trailing: 16))
+            .background(Color.ground)
+            .overlay(alignment: .top) { Color.rule.frame(height: 1) }  // the page goes on behind this line
+    }
+}
+
 struct MainButton: ButtonStyle {
     var colour = Color.accent
     var ink = Color.onAccent

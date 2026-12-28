@@ -158,19 +158,16 @@ class CaptureTest {
         device.executeShellCommand("am start $launcher -n $name")
     }
 
-    /** The start button is at the end of a long card: on a small screen it has to be scrolled to. */
+    /** The start button stays at the bottom of the screen: on a small one too it is there without scrolling. */
     private fun tapStart() {
-        val middle = device.displayWidth / 2
         repeat(5) {
             // A slow emulator's own apps sometimes do not answer in time, and the system asks about it over everything.
             device.findObject(By.res("android", "aerr_wait"))?.click()
             val button = device.wait(Until.findObject(By.text("스캔 시작")), 5000)
-            val seen = button?.visibleBounds
-            if (button != null && seen != null && seen.height() > 20 && seen.bottom < device.displayHeight * 0.95) {
+            if (button != null) {
                 button.click()
                 return
             }
-            device.swipe(middle, device.displayHeight * 2 / 3, middle, device.displayHeight / 3, 30)
         }
         fail("no start button: ${seen()}")
     }

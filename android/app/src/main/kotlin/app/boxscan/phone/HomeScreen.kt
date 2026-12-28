@@ -1,5 +1,6 @@
 package app.boxscan.phone
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,20 +53,29 @@ import androidx.compose.ui.unit.dp
 fun HomeScreen(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> Unit) {
     val scroll = rememberScrollState()
     val scrolled by remember { derivedStateOf { scroll.value > 0 } }
-    Box(Modifier.fillMaxSize().background(colours.ground)) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-            Header()
-            PageContent(padding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 40.dp)) {
-                model.message?.let { Notice(it) }
-                if (model.phase == ScanModel.Phase.Saving) Saving(model)
-                NewScan(model, onStart, onAllowWindow)
-                if (model.saved.isNotEmpty()) SavedScans(model)
+    Column(Modifier.fillMaxSize().background(colours.ground)) {
+        Box(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+                Header()
+                PageContent(toBottom = false, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                    model.message?.let { Notice(it) }
+                    if (model.phase == ScanModel.Phase.Saving) Saving(model)
+                    NewScan(model, onAllowWindow)
+                    if (model.saved.isNotEmpty()) SavedScans(model)
+                    Text(
+                        "로그인이 없고, 인터넷 권한도 없어 읽은 것이 밖으로 나가지 않습니다.",
+                        Modifier.padding(horizontal = 4.dp),
+                        color = colours.quiet,
+                        style = Type.footnote,
+                    )
+                }
+            }
+            // The sky runs up under the status bar. Once the page has moved, its words must not show through the clock.
+            if (scrolled) {
+                Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colours.sky))
             }
         }
-        // The sky runs up under the status bar. Once the page has moved, its words must not show through the clock.
-        if (scrolled) {
-            Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colours.sky))
-        }
+        StartBar(model, onStart)
     }
 }
 
@@ -76,18 +86,43 @@ private fun Header() {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Landscape(Modifier.matchParentSize())
         Column(
-            // The room at the bottom is the landscape's: the words end above its hills.
+            // Low: the steps, and on a small phone the button too, are what this screen is opened for.
             Modifier.windowInsetsPadding(above).pageWidth()
-                .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 74.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(start = 20.dp, top = 6.dp, end = 20.dp, bottom = 26.dp),
         ) {
             Text("박스 스캔", Modifier.semantics { heading() }, color = colours.words, style = Type.title)
+            Text("포켓몬 GO 화면을 이 휴대폰 안에서만 읽습니다", color = colours.words, style = Type.subheadline)
+        }
+    }
+}
+
+/** The way to start a scan, and what to choose in the window that the phone opens then. */
+@Composable
+private fun StartBar(model: ScanModel, onStart: () -> Unit) {
+    BottomBar {
+        if (model.phase == ScanModel.Phase.Home) {
             Text(
-                "포켓몬 GO 화면을 이 휴대폰이 바로 읽습니다. 로그인이 없고, 인터넷 권한도 없어 읽은 것이 밖으로 나가지 않습니다.",
-                color = colours.words,
-                style = Type.subheadline,
+                // Android 14 and newer let one app be shared; older ones only ask whether.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    "나오는 창에서 ‘앱 하나’를 고르고 포켓몬 GO를 선택하세요"
+                } else {
+                    "나오는 창에서 화면 읽기를 허용해 주세요"
+                },
+                Modifier.fillMaxWidth(),
+                color = colours.quiet,
+                style = Type.footnote,
+                textAlign = TextAlign.Center,
             )
         }
+        MainButton(
+            when (model.phase) {
+                ScanModel.Phase.Saving -> if (model.unread > 0) "저장하는 중 · 남은 화면 ${model.unread}장" else "저장하는 중"
+                ScanModel.Phase.Starting -> "화면 공유를 기다리는 중"
+                else -> "스캔 시작"
+            },
+            onClick = onStart,
+            enabled = model.phase == ScanModel.Phase.Home,
+        )
     }
 }
 
@@ -113,7 +148,7 @@ private fun Saving(model: ScanModel) {
 }
 
 @Composable
-private fun NewScan(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> Unit) {
+private fun NewScan(model: ScanModel, onAllowWindow: () -> Unit) {
     Card(title = "포켓몬마다 이 순서로 보여 주세요") {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Step(1, "상세 화면", "CP·HP·이름이 보이게 1~2초")
@@ -132,18 +167,8 @@ private fun NewScan(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> 
             QuietButton("허용하러 가기", onClick = onAllowWindow)
         }
         SwitchRow("모두 이로치", model.allShiny, caption = "게임에서 ‘이로치’로 검색한 상태로 찍을 때만") { model.allShiny = it }
-        MainButton(
-            when (model.phase) {
-                ScanModel.Phase.Saving -> if (model.unread > 0) "저장하는 중 · 남은 화면 ${model.unread}장" else "저장하는 중"
-                ScanModel.Phase.Starting -> "화면 공유를 기다리는 중"
-                else -> "스캔 시작"
-            },
-            onClick = onStart,
-            modifier = Modifier.padding(top = 4.dp),
-            enabled = model.phase == ScanModel.Phase.Home,
-        )
         Text(
-            "누르면 무엇을 공유할지 묻는 창이 나옵니다. ‘앱 하나’를 고르고 포켓몬 GO를 선택하면 다른 앱과 알림은 찍히지 않습니다" +
+            "‘스캔 시작’을 누르면 무엇을 공유할지 묻는 창이 나옵니다. ‘앱 하나’를 고르면 다른 앱과 알림은 찍히지 않습니다" +
                 "(안드로이드 14부터). ‘전체 화면’을 고르면 화면에 보이는 것이 모두 사진으로 남습니다. 한 번에 10분까지 읽습니다.",
             color = colours.quiet,
             style = Type.footnote,
