@@ -67,6 +67,12 @@ fun SavedScanScreen(model: ScanModel, scan: SavedScan, onShare: () -> Unit, onBa
         ) {
             PageContent {
                 model.message?.let { Notice(it) }
+                if (scan.manifest.pokemon.isEmpty()) {
+                    Notice(
+                        "포켓몬 화면을 하나도 읽지 못했습니다. ‘앱 하나’를 공유했다면 포켓몬 GO를 골랐는지, " +
+                            "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요.",
+                    )
+                }
                 Card(title = scan.summary) {
                     PokemonList(scan.manifest.pokemon)
                     MainButton("컴퓨터로 보내기", onClick = onShare)
@@ -138,7 +144,7 @@ private fun BackControl(onBack: () -> Unit) {
 private fun ReportRow(item: Report.Item) {
     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Verdict(item.good)
+            item.good?.let { Verdict(it) }
             Text(item.question, Modifier.weight(1f), style = Type.body, fontWeight = FontWeight.SemiBold)
         }
         Text(item.answer, color = colours.quiet, style = Type.subheadline)
@@ -184,7 +190,8 @@ private fun Verdict(good: Boolean) {
 
 /** The measurements as answers to the four things the first version has to find out. */
 class Report(private val manifest: Manifest) {
-    data class Item(val question: String, val answer: String, val good: Boolean)
+    /** `good` is null when there was nothing to judge. */
+    data class Item(val question: String, val answer: String, val good: Boolean?)
 
     val items: List<Item>
 
@@ -215,19 +222,29 @@ class Report(private val manifest: Manifest) {
             (if (m.processorBusiest > 0) ", 가장 바쁜 1분 ${m.processorBusiest}%" else "")
         heat += "메모리 최대 ${m.memoryMegabytes}MB"
 
+        // A single picture without the CP is common: the Pokémon moves in front of it. Covered is a CP that was not
+        // on any of a Pokémon's pictures.
+        val pokemon = manifest.pokemon
+        val withoutCP = pokemon.count { it.cp == null }
         val covered = listOf(
             m.window?.let { window -> window + (m.windowSize?.let { " ($it)" } ?: "") } ?: "창 기록 없음",
-            "상세 화면 ${m.details}장 중 CP를 못 읽은 것 ${m.detailsUnread}장",
+            "CP를 끝내 못 읽은 포켓몬 ${pokemon.size}마리 중 ${withoutCP}마리(상세 화면 ${m.details}장 중 ${m.detailsUnread}장에서 못 읽음)",
             "조사 화면 ${m.appraised}마리 중 이름을 못 읽은 것 ${m.appraisedUnread}마리",
         )
+        // A window that did not open covers nothing, and without a Pokémon there was nothing to cover.
+        val judged = m.windowSize != null && pokemon.isNotEmpty()
         items = listOf(
-            Item("게임 뒤에서 글자를 읽었나", reading.joinToString(" · "), m.textRunsBehind > 0 && m.textFailures == 0),
-            Item("끊기지 않았나", capture.joinToString(" · "), m.pauses == 0 && m.screens > 0),
+            Item(
+                "게임 뒤에서 글자를 읽었나", reading.joinToString(" · "),
+                m.textRunsBehind > 0 && m.textFailures == 0 && m.textWaiting <= BEHIND,
+            ),
+            // A screen is on for one or two seconds, so none is lost in a pause shorter than that.
+            Item("끊기지 않았나", capture.joinToString(" · "), m.longestPause < 1 && m.screens > 0),
             // Of the names for heat (보통, 조금 따뜻함, 따뜻함, 뜨거움, 매우 뜨거움) the last two need a look.
             Item("뜨거워지거나 배터리가 많이 닳았나", heat.joinToString(" · "), m.heat.none { it.endsWith("뜨거움") }),
             Item(
                 "작은 창이 글자를 가렸나", covered.joinToString(" · "),
-                m.details > 0 && m.detailsUnread * 10 <= m.details && m.appraisedUnread * 10 <= m.appraised,
+                if (judged) withoutCP * 10 <= pokemon.size && m.appraisedUnread * 10 <= m.appraised else null,
             ),
         )
     }
@@ -235,7 +252,19 @@ class Report(private val manifest: Manifest) {
     /** The whole report as lines of text, for sending to whoever looks into how a scan went. */
     val text: String
         get() = (listOf("박스 스캔 ${manifest.app} · ${manifest.system} · ${manifest.recognizer}") +
-            items.map { "[${if (it.good) "좋음" else "확인"}] ${it.question}: ${it.answer}" }).joinToString("\n")
+            items.map { item ->
+                val verdict = when (item.good) {
+                    true -> "좋음"
+                    false -> "확인"
+                    null -> "해당 없음"
+                }
+                "[$verdict] ${item.question}: ${item.answer}"
+            }).joinToString("\n")
+
+    private companion object {
+        /** With more pictures waiting than this the phone did not keep up, and saving took a while. */
+        const val BEHIND = 10
+    }
 }
 
 /** At most two decimals and no zeros at the end: 3, 0.5, 1.25. */

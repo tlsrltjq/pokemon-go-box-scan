@@ -33,6 +33,8 @@ data class ScreenReading(
     val moves: List<Move> = emptyList(),
     val maxState: String? = null,
     val maxMoves: List<String> = emptyList(),
+    /** Moves whose name was read but not the power at the right of it. */
+    val moveNames: List<Move> = emptyList(),
 ) {
     enum class Role(val raw: String) { Fast("fast"), Charged("charged"), Unknown("unknown"), MegaPlus("mega_plus") }
 
@@ -52,7 +54,7 @@ object Fields {
     private val cp = Pattern("""[cC][pP]\s*(\d{3,4})\b""")
     private val hp = Pattern("""(\d{1,3})\s*/\s*(\d{1,3})\s*[Hh][Pp]""")
     private val species = Pattern(
-        """이\s+(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)""",
+        """(?:이\s+|^이)(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)""",
     )
     private val lucky = Pattern("""반짝반짝\s*포""")
     private val dynamax = Pattern("""^다이맥스$""")
@@ -78,6 +80,11 @@ object Fields {
     private val middleCost = Pattern("""^[^가-힣]{0,3}\d{1,3}$""")
     private val moveHeader = Pattern("""체육관|채육관|제육|레이드|레미드""")
     private const val STATUS_BAR = 0.1
+
+    // The words of the app's own window, which is in the iPhone's pictures.
+    private val windowMarks = setOf("상세", "기술", "조사", "맥스")
+    private val windowFirstMark = Pattern("""^상세(?:\s|$)""")
+    private const val HEAD = 0.9
     private val buttons = setOf(
         "해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화",
         "사용한다", "사용하다",
@@ -104,25 +111,42 @@ object Fields {
                 maxState = "dynamax"
             }
         }
+        val moves = moves(lines, width.toDouble())
         return ScreenReading(
-            frame, cp, maxHP, species, nickname, code(lines, nickname), moves(lines, width.toDouble()), maxState,
-            maxMoves(lines, width.toDouble()),
+            frame, cp, maxHP, species, nickname, code(lines, nickname), moves.powered, maxState,
+            maxMoves(lines, width.toDouble()), moves.names,
         )
     }
 
     /**
-     * Move rows with a power at the right, top to bottom (fields.parse_moves). Names read without a power are left
-     * to the computer, which knows what each species can learn.
+     * Whether a detail screen stands as it opened. The CP is 0.89 of the width above the HP line, which then lies one
+     * width down. Once the user scrolls to the moves the CP is out of the picture first, and nothing covers it.
      */
-    internal fun moves(lines: List<TextLine>, width: Double): List<ScreenReading.Move> {
-        class Row(val name: String, val plus: Boolean, val y: Double, val height: Double)
+    fun headShown(text: TextFrame): Boolean {
+        val line = text.lines.firstOrNull { hp.matches(it.text) } ?: return false
+        return line.top >= HEAD * text.width
+    }
 
+    /** The rows with a power at the right, and those whose name alone was read. */
+    internal class Moves(val powered: List<ScreenReading.Move>, val names: List<ScreenReading.Move>)
+
+    private class Row(val name: String, val plus: Boolean, val y: Double, val height: Double, val alone: Boolean)
+
+    /**
+     * Move rows, top to bottom (fields.parse_moves). The small digits of the power are missed more often than the name.
+     * The computer then takes the name when the species can learn the move; the phone has no list of these and counts
+     * every name.
+     */
+    internal fun moves(lines: List<TextLine>, width: Double): Moves {
+        val maxPart = lines.filter { maxHeader.matches(it.text.trim()) }.minOfOrNull { it.centreY }
         val found = mutableListOf<Row>()
         for ((index, line) in lines.withIndex()) {
             var name = nameEdges.removed(line.text.trim())
+            var spaced = false
             if (!moveName.matches(name)) {
                 val compact = spaces.removed(name)  // "오버히 트" for 오버히트
-                if (moveName.matches(compact)) name = compact
+                spaced = moveName.matches(compact)
+                if (spaced) name = compact
             }
             if (name.startsWith("만") && Pattern("""(?<!\d)1[0O]\s*""" + Regex.escape(name)).matches(line.text)) {
                 name = "10$name"  // "• 10만볼트": the digits are part of the name, not an icon
@@ -137,7 +161,19 @@ object Fields {
             if (sameRow.any { 0.3 * width < it.left && it.right < 0.7 * width && middleCost.matches(it.text.trim()) }) {
                 continue
             }
-            val powers = sameRow.filter { it.left > 0.7 * width }.mapNotNull { power.search(it.text.trim()) }
+            val atRight = sameRow.filter { it.left > 0.7 * width }
+            val powers = atRight.mapNotNull { power.search(it.text.trim()) }
+            if (atRight.isEmpty()) {
+                // The app's own window has its marks below the name, its strip to the left of it.
+                val marks = lines.filter {
+                    0 < it.centreY - line.centreY && it.centreY - line.centreY <= 3 * line.height
+                } + sameRow.filter { it.left < line.left }
+                val inWindow = name in windowMarks || marks.any { windowFirstMark.matches(it.text.trim()) }
+                if (!spaced && !inWindow && !plusName.matches(line.text) && !maxMove.matches(name) &&
+                    (maxPart == null || line.centreY < maxPart)
+                ) found.add(Row(name, false, line.centreY, line.height, alone = true))
+                continue
+            }
             if (powers.size != 1) continue
             var mega = false
             if (powers[0][2] != null) {
@@ -146,18 +182,30 @@ object Fields {
                         "메가" in it.text
                 }
             }
-            found.add(Row(name, plusName.matches(line.text) || mega, line.centreY, line.height))
+            found.add(Row(name, plusName.matches(line.text) || mega, line.centreY, line.height, alone = false))
         }
         val rows = found.sortedBy { it.y }  // rows at the same height stay in the order they were read
-        val last = rows.lastOrNull() ?: return emptyList()
+        val powered = rows.filter { !it.alone }
+        val names = rows.filter { it.alone }
         // The tab header is the lowest line with its words that still has move rows below it.
-        val header = lines.filter { moveHeader.matches(it.text) }.map { it.centreY }.filter { it < last.y }.maxOrNull()
-        val shown = rows.filter { header == null || it.y > header }
-        return shown.map { row ->
+        val headers = lines.filter { moveHeader.matches(it.text) }.map { it.centreY }
+        fun header(of: List<Row>) = of.lastOrNull()?.let { last -> headers.filter { it < last.y }.maxOrNull() }
+        val overNames = header(names)
+        return Moves(
+            roles(powered, header(powered), powered),
+            // Without the header it is not known which move a name is; other captions look the same.
+            if (overNames == null) emptyList() else roles(names, overNames, rows),
+        )
+    }
+
+    /** The normal attack is the first of `all` rows, right below the header. */
+    private fun roles(rows: List<Row>, header: Double?, all: List<Row>): List<ScreenReading.Move> {
+        val first = all.firstOrNull { header == null || it.y > header }?.y
+        return rows.filter { header == null || it.y > header }.map { row ->
             val role = when {
                 row.plus -> ScreenReading.Role.MegaPlus
                 header == null -> ScreenReading.Role.Unknown
-                row.y == shown[0].y && row.y - header <= 3 * row.height -> ScreenReading.Role.Fast
+                row.y == first && row.y - header <= 3 * row.height -> ScreenReading.Role.Fast
                 else -> ScreenReading.Role.Charged
             }
             ScreenReading.Move(row.name, role)

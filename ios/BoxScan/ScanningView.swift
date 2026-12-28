@@ -8,6 +8,10 @@ struct ScanningView: View {
         ScrollView {
             VStack(spacing: 14) {
                 Notice(text: "이제 포켓몬 GO로 가세요. 이 앱에서는 읽지 않고 기다립니다. 다른 앱을 열면 그 화면도 사진으로 남으니, 끝나면 중지해 주세요.", good: true)
+                if model.unread > 3 {
+                    Notice(text: "넘기는 속도를 아이폰이 따라가지 못해 화면 \(model.unread)장이 밀려 있습니다. 스캔이 끝난 뒤에 다 "
+                           + "읽으니 그대로 계속해도 됩니다. 천천히 넘기면 작은 창과 소리가 지금 보는 포켓몬을 따라갑니다.", good: true)
+                }
                 if let missed = model.missed {
                     Notice(text: "\(missed.number)번째 \(missed.name ?? "포켓몬")의 "
                            + missed.missing.map(\.name).joined(separator: "·") + " 화면을 못 읽었습니다. 돌아가서 보여 주세요.")

@@ -83,14 +83,18 @@ struct ScreenMarks: View {
         HStack(spacing: 5) {
             ForEach(Checklist.Screen.allCases.filter { pokemon.wanted.contains($0) }, id: \.self) { screen in
                 let read = pokemon.read.contains(screen)
+                // Its pictures are not all read yet, so nothing is known to be missing.
+                let waiting = !read && pokemon.unread
+                let ink: Color = read ? .doneText : waiting ? .quiet : .warnText
+                let ground: Color = read ? .doneSoft : waiting ? .ground : .warnSoft
                 Text(screen.name)
                     .fixedSize()
-                    .font(.caption.weight(read ? .semibold : .bold))
-                    .foregroundStyle(read ? Color.doneText : .warnText)
+                    .font(.caption.weight(read || waiting ? .semibold : .bold))
+                    .foregroundStyle(ink)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(read ? Color.doneSoft : .warnSoft, in: RoundedRectangle(cornerRadius: 5))
-                    .accessibilityLabel("\(screen.name) \(read ? "읽음" : "못 읽음")")
+                    .background(ground, in: RoundedRectangle(cornerRadius: 5))
+                    .accessibilityLabel("\(screen.name) \(read ? "읽음" : waiting ? "아직 안 읽음" : "못 읽음")")
             }
         }
     }

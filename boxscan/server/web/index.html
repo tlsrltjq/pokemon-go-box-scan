@@ -57,7 +57,7 @@
         </ol>
         <p class="muted">휴대폰의 화면 녹화를 켜고 포켓몬마다 이 순서로 보여 준 뒤, 그 영상을 이 컴퓨터로 옮겨 올리세요. 1초보다 짧게 지나간 화면은 빠질 수 있습니다.</p>
         <label for="video">화면 녹화 또는 휴대폰 앱의 스캔 파일</label>
-        <p id="constraints" class="muted">MOV 또는 MP4 · 최대 2 GiB · 처음 10분에서 1초마다 추출. 휴대폰 앱(시험 중)으로 스캔했으면 .boxscan 파일을 고르세요. 아이폰은 파일 앱의 ‘박스 스캔’ 폴더에 있습니다. 안드로이드는 파일 고르는 화면의 메뉴(≡)에 ‘박스 스캔’이 있습니다.</p>
+        <p id="constraints" class="muted">MOV 또는 MP4 · 최대 2 GiB · 처음 10분에서 1초마다 추출. 휴대폰 앱(시험 중)으로 스캔했으면 .boxscan 파일을 고르세요. 아이폰은 파일 앱의 ‘박스 스캔’ 폴더에 있습니다. 안드로이드는 파일 고르는 화면의 메뉴(≡)에서 ‘박스 스캔’을 누르면 새것부터 나오고, 먼저 카메라를 써도 되는지 물으면 허용하지 않아도 됩니다.</p>
         <!-- application/octet-stream: Android's file picker goes by type, and a scan file (.boxscan) has no type of
              its own, so it could not be picked there without it. The server still checks what is uploaded. -->
         <input id="video" type="file" accept=".mp4,.mov,.boxscan,video/mp4,video/quicktime,application/octet-stream"

@@ -7,8 +7,9 @@ struct ScanActivity: ActivityAttributes {
         var name: String?
         var screens: [ScreenMark] = ScreenMark.none
         var complete = false
-        var missed: String?
+        var missed: String?  // the screens that the Pokémon before this one lacks
         var count = 0
+        var late = false  // the reading is too far behind to say anything about the Pokémon on the screen
     }
 }
 
@@ -57,8 +58,13 @@ struct ScreenRing: View {
 }
 
 extension ScanActivity.ContentState {
+    static let lateWords = "밀린 화면은 나중에 읽음"
+
+    var warning: String? { missed.map { "앞 포켓몬: \($0) 못 읽음" } }
+
     var spoken: String {
-        if let missed { return missed }
+        if late { return Self.lateWords }
+        if let warning { return warning }
         if complete { return "다 읽음" }
         return screens.map { "\($0.name) \($0.read ? "읽음" : "아직")" }.joined(separator: ", ")
     }

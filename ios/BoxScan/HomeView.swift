@@ -19,6 +19,7 @@ struct HomeView: View {
 
                 VStack(spacing: 14) {
                     if let message = model.message { Notice(text: message) }
+                    if model.phase == .saving { saving }
                     newScan
                     if !model.saved.isEmpty { savedScans }
                     recommending
@@ -29,6 +30,19 @@ struct HomeView: View {
         }
         .background(Color.ground)
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// The scan is over but not in a file yet: how much is left, and that nothing has to be done.
+    private var saving: some View {
+        Card(title: model.leftOver ? "지난 스캔을 저장하는 중" : "스캔을 저장하는 중") {
+            Text(model.unread > 0 ? "남은 화면 \(model.unread)장을 읽고 있습니다" : "곧 끝납니다")
+                .font(.body.weight(.semibold))
+            Text(model.leftOver
+                 ? "지난 스캔이 끝나기 전에 앱이 꺼져서, 그때 찍어 둔 화면을 마저 읽습니다. 이 앱을 열어 두면 끝까지 읽습니다."
+                 : "넘기는 속도를 아이폰이 따라가지 못한 만큼은 이렇게 끝난 뒤에 읽습니다. 다 읽으면 저장한 스캔이 열립니다.")
+                .font(.footnote)
+                .foregroundStyle(Color.quiet)
+        }
     }
 
     private var newScan: some View {
@@ -69,7 +83,7 @@ struct HomeView: View {
 
     private var buttonName: String {
         switch model.phase {
-        case .saving: "남은 화면을 읽고 저장하는 중"
+        case .saving: model.unread > 0 ? "저장하는 중 · 남은 화면 \(model.unread)장" : "저장하는 중"
         case .starting: "화면 공유를 기다리는 중"
         case .home, .scanning: "스캔 시작"
         }

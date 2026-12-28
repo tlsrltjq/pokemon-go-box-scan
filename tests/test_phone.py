@@ -86,12 +86,20 @@ class RuleTests(unittest.TestCase):
         for case in screens:
             width, read = case["width"], phone_cases.answer("screens", case)
             for x, y in [(.03, .12), (.55, .12), (.03, 1.82), (.55, 1.82)]:
-                for title in ["마기라스", "토게키스 다 읽음", "앞 포켓몬: 기술·조사 못 읽음", "상세 화면을 열어 주세요"]:
+                for title in ["마기라스", "토게키스 다 읽음", "앞 포켓몬: 기술·조사 못 읽음", "상세 화면을 열어 주세요",
+                              "앞: 기술·조사 빠짐", "상세 화면 열기", "밀린 화면은 나중에 읽음", "나중에 읽음"]:
                     window = [[title, (x + .02) * width, y * width, .36 * width, .03 * width]]
                     window += [[word, (x + .02 + n * .1) * width, (y + .08) * width, .07 * width, .03 * width]
                                for n, word in enumerate(["상세", "기술", "조사", "맥스"])]
-                    with self.subTest(screen=case["lines"][0][0], x=x, y=y, title=title):
-                        self.assertEqual(phone_cases.answer("screens", {**case, "lines": case["lines"] + window}), read)
+                    # The strip, here 0.42 of the screen wide, has its marks to the left of the title, on the same row:
+                    # in what was read they may lie a little above it.
+                    strip = [[word, (x + .01 + n * .055) * width, (y + .006) * width, .035 * width, .018 * width]
+                             for n, word in enumerate(["상세", "기술", "조사", "맥스"])]
+                    strip += [[title, (x + .23) * width, (y + .008) * width, .14 * width, .02 * width]]
+                    for shape, lines in (("window", window), ("strip", strip)):
+                        with self.subTest(screen=case["lines"][0][0], x=x, y=y, title=title, shape=shape):
+                            self.assertEqual(phone_cases.answer("screens", {**case, "lines": case["lines"] + lines}),
+                                             read)
 
 
 class Fixture(unittest.TestCase):

@@ -2,6 +2,7 @@ package app.boxscan.phone
 
 import android.os.SystemClock
 import android.view.WindowInsetsController
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -64,11 +66,24 @@ fun ScanningScreen(model: ScanModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PageContent(toBottom = false) {
-                Notice(
-                    "이제 포켓몬 GO로 가세요. 이 앱이 앞에 있는 동안은 읽지 않고 기다립니다. " +
-                        "전체 화면을 공유했다면 다른 앱을 열 때 그 화면도 사진으로 남으니, 끝나면 중지해 주세요.",
-                    good = true,
-                )
+                if (splitScreen()) {
+                    Notice(
+                        "화면을 나눠 쓰는 동안에는 읽지 않습니다. 이 앱이 보이지 않게 포켓몬 GO를 전체 화면으로 열어 주세요.",
+                    )
+                } else {
+                    Notice(
+                        "이제 포켓몬 GO로 가세요. 이 앱이 앞에 있는 동안은 읽지 않고 기다립니다. " +
+                            "전체 화면을 공유했다면 다른 앱을 열 때 그 화면도 사진으로 남으니, 끝나면 중지해 주세요.",
+                        good = true,
+                    )
+                }
+                if (model.unread > 3) {
+                    Notice(
+                        "넘기는 속도를 휴대폰이 따라가지 못해 화면 ${model.unread}장이 밀려 있습니다. 스캔이 끝난 뒤에 다 읽으니 " +
+                            "그대로 계속해도 됩니다. 천천히 넘기면 작은 창과 소리가 지금 보는 포켓몬을 따라갑니다.",
+                        good = true,
+                    )
+                }
                 model.missed?.let { missed ->
                     val screens = missed.missing.joinToString("·") { it.title }
                     Notice(
@@ -94,6 +109,13 @@ fun ScanningScreen(model: ScanModel) {
             )
         }
     }
+}
+
+/** Whether this app shares the screen with another one. */
+@Composable
+private fun splitScreen(): Boolean {
+    LocalConfiguration.current  // it changes with the split
+    return LocalActivity.current?.isInMultiWindowMode == true
 }
 
 /** What the window over the game looks like now, and what to do when it is in the way. */

@@ -7,8 +7,8 @@ import Foundation
 final class ScanRunner {
     /// Called on the scan's own queue when the longest scan is reached.
     var limit: (() -> Void)?
-    /// Called on the scan's own queue when a Pokémon's checklist changed.
-    var changed: (([Checklist]) -> Void)? {
+    /// Called on the scan's own queue when a Pokémon's checklist or the number of pictures to be read changed.
+    var changed: ((ScanState) -> Void)? {
         get { writer.changed }
         set { writer.changed = newValue }
     }
@@ -29,6 +29,7 @@ final class ScanRunner {
     private var resume: UInt64 = 0
     private var origin: UInt64?  // when tick 0 was, or would have been before the last break
     private var tick = 0
+    private var unreadable = 0  // frames in a row
 
     init(folder: URL, manifest: Manifest, reader: ScreenReader = TextReader()) throws {
         queue = DispatchQueue(label: "boxscan.scan", qos: .userInitiated)
@@ -111,7 +112,8 @@ final class ScanRunner {
             let type = CVPixelBufferGetPixelFormatType(buffer)
             let code = String(decoding: [24, 16, 8, 0].map { UInt8(type >> $0 & 255) }, as: UTF8.self)
             let format = "\(CVPixelBufferGetWidth(buffer))×\(CVPixelBufferGetHeight(buffer)) \(code)"
-            let failed = screen == nil
+            unreadable = screen == nil ? unreadable + 1 : 0
+            let failed = unreadable > 1  // a single one: the capture was just closed
             writer.measure {
                 $0.screenFormat = format
                 if failed { $0.textError = "읽을 수 없는 화면 형식: \(format)" }

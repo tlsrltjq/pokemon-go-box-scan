@@ -16,9 +16,13 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipFile
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.max
@@ -54,41 +58,198 @@ class ScanTest {
     fun aScanOfTwoPokemonBecomesAFile() {
         val file = System.getenv("BOXSCAN_PHONE_FILE")?.takeIf { it.isNotEmpty() }?.let(::File)
             ?: File(folder, "scan.boxscan")
-        val pictures = Made.all.flatMap { it.screens }.map { Plain().also(it) }
         val queue = Executors.newSingleThreadExecutor()
         val working = File(folder, "scan")
-        val writer = ScanWriter(working, manifest(), queue, Drawn(pictures), Jpeg)
-        var tick = 0
-        for (picture in pictures) {
-            val screen = Screen(picture.pixels())
-            queue.submit(
-                Runnable {
-                    // A phone sends no new frame while nothing moves.
-                    for (n in 0 until 3 * ScanLimits.TICKS_PER_SECOND) {
-                        writer.tick(tick, if (n == 0) screen else null)
-                        tick += 1
-                    }
-                },
-            ).get()
-        }
+        val writer = ScanWriter(working, manifest(), queue, Drawn(), Jpeg)
+        for (frame in made.keys) show(frame, writer, queue)
         val saved = finished { completion -> queue.execute { writer.finish(file, completion) } }
         queue.shutdown()
-        assertEquals(saved.measured.textError.orEmpty(), 0, saved.measured.textFailures)
+        everythingWasRead(saved)
         assertEquals("drawn", saved.recognizer)
-        assertEquals(18.0, saved.seconds, 0.0)
         assertEquals(6, saved.measured.textRuns)
+        assertEquals(4, saved.measured.details)
+        assertEquals(0, saved.measured.detailsUnread)
+        assertEquals(2, saved.measured.appraised)
+        assertEquals(saved, ScanFile.manifest(file))
+        assertFalse(working.exists())
+    }
+
+    /** The made-up screens by the number of their picture: each stays for three seconds. */
+    private val made = Made.all.flatMap { it.screens }.withIndex().associate { (n, it) -> 3 * n + 1 to Plain().also(it) }
+
+    /** A phone sends no new frame while nothing moves. */
+    private fun show(frame: Int, writer: ScanWriter, queue: ExecutorService) {
+        val screen = Screen(made.getValue(frame).pixels())
+        val first = (frame - 1) * ScanLimits.TICKS_PER_SECOND
+        queue.submit(
+            Runnable {
+                for (n in 0 until 3 * ScanLimits.TICKS_PER_SECOND) writer.tick(first + n, if (n == 0) screen else null)
+            },
+        ).get()
+    }
+
+    private fun everythingWasRead(saved: Manifest) {
+        assertEquals(saved.measured.textError.orEmpty(), 0, saved.measured.textFailures)
+        assertEquals(18.0, saved.seconds, 0.0)
         assertEquals(Made.all.map { it.cp }, saved.pokemon.map { it.cp })
         assertEquals(Made.all.map { it.name }, saved.pokemon.map { it.species })
         assertEquals(listOf(emptyList<Checklist.Screen>(), emptyList()), saved.pokemon.map { it.missing })
         assertEquals(listOf(3, 3), saved.pokemon.map { it.wanted.size })
+    }
+
+    /** Reading takes longer than looking: the newest picture is read next, the older ones after it. */
+    @Test
+    fun aSlowPhoneReadsTheNewestPictureFirst() {
+        val queue = Executors.newSingleThreadExecutor()
+        val slow = CountDownLatch(1)
+        val reader = Drawn { slow.await() }
+        val writer = ScanWriter(File(folder, "scan"), manifest(), queue, reader, Jpeg)
+        val states = mutableListOf<ScanState>()
+        writer.changed = { states.add(it) }
+        for (frame in made.keys) {
+            show(frame, writer, queue)
+            while (reader.order.isEmpty()) Thread.sleep(5)  // the first is begun before the second comes
+        }
+        slow.countDown()
+        val saved = finished { completion -> queue.execute { writer.finish(File(folder, "a.boxscan"), completion) } }
+        queue.shutdown()
+        assertEquals(listOf(1, 16, 13, 10, 7, 4), reader.order)
+        assertEquals(6, saved.measured.textWaiting)
+        everythingWasRead(saved)
+        assertEquals((1..6) + (5 downTo 0), states.map { it.unread }.fold(emptyList<Int>()) { all, one ->
+            if (all.lastOrNull() == one) all else all + one
+        })
+        // Late until the newest picture is read. Then the Pokémon on the screen is known, though from one picture.
+        val late = states.indexOfFirst { it.late }..states.indexOfLast { it.late }
+        assertEquals(listOf(2, 3, 4, 5, 6, 5), states.slice(late).map { it.unread })  // they are three seconds apart
+        assertTrue(states.slice(late).all { it.late })
+        assertEquals(Made.all.last().name, states[late.last + 1].newcomer?.species)
+        assertNull(states.last().newcomer)
+        // As long as a Pokémon lacks something it is known that this may still come, and no sound warns about it.
+        val signals = Signals()
+        for (state in states) {
+            for (one in state.pokemon) assertTrue("$one", one.complete || one.unread)
+            val progress = ScanProgress.of(state.pokemon) ?: continue
+            assertNull(signals.next(progress).missed)
+        }
+    }
+
+    /** The app is ended in the middle of a scan. What it leaves in the folder is taken up again at the next start. */
+    @Test
+    fun aScanThatWasCutOffIsReadToTheEnd() {
+        val left = cutOff("사용자가 중지")
+        val reader = Drawn()
+        val states = mutableListOf<ScanState>()
+        val saved = takenUp(left, reader) { states.add(it) }!!
+        everythingWasRead(saved)
+        assertEquals(listOf(16, 13, 10, 7), reader.order)
+        assertEquals(listOf(4, 3, 2, 1, 0), states.map { it.unread }.distinct())
+        assertEquals("사용자가 중지, 저장하는 도중에 앱이 꺼짐", saved.measured.stopped)
+        assertEquals(4, saved.measured.details)
+        val file = File(folder, "left.boxscan")
         assertEquals(saved, ScanFile.manifest(file))
-        assertFalse(working.exists())
+        ZipFile(file).use { zip ->
+            val names = zip.entries().toList().map { it.name }.drop(3)
+            assertEquals(made.keys.map { ScanFile.picture(it) }, names)  // and not the picture that was cut off
+            fun lines(name: String) = zip.getInputStream(zip.getEntry(name)).reader().readLines()
+            assertEquals(6, lines(ScanFile.TEXT).size)
+            assertEquals(2 * 3 * ScanLimits.TICKS_PER_SECOND, lines(ScanFile.BARS).size)
+        }
+        assertFalse(left.exists())
+    }
+
+    /** Every picture that ended the app twice is left out, however many there are, or it would end at every start. */
+    @Test
+    fun picturesThatEndTheAppAreLeftOut() {
+        val bad = listOf(7, 13)
+        val file = File(folder, "left.boxscan")
+        val ends = mutableListOf(7)
+        var left = cutOff(null)
+        while (ends.size < 10) {
+            val queue = Executors.newSingleThreadExecutor()
+            val end = CompletableFuture<Int?>()  // the picture at which the app ends, none when it gets through
+            val reader = Drawn { frame -> if (frame in bad && end.complete(frame)) CountDownLatch(1).await() }
+            ScanWriter.takeUp(left, file, queue, reader, {}) { end.complete(null) }
+            ends.add(end.get(120, TimeUnit.SECONDS) ?: break)
+            queue.submit(Runnable { }).get()  // the texts that were read before it are written there
+            queue.shutdown()
+            val next = File(folder, "left ${ends.size}")
+            left.copyRecursively(next)
+            left = next
+        }
+        assertEquals(listOf(7, 13, 13, 7), ends)
+        val saved = ScanFile.manifest(file)
+        assertEquals(2, saved.measured.textFailures)
+        assertEquals("두 번 시도해도 읽지 못한 그림: 7, 13", saved.measured.textError)
+        assertEquals("앱이 도중에 꺼짐, 저장하는 도중에 앱이 꺼짐", saved.measured.stopped)
+        assertEquals(Made.all.map { it.cp }, saved.pokemon.map { it.cp })
+        ZipFile(file).use { zip -> for (frame in bad) assertNotNull(zip.getEntry(ScanFile.picture(frame))) }
+    }
+
+    @Test
+    fun aFolderWithoutAPictureIsNoScan() {
+        val empty = File(folder, "empty")
+        assertNull(takenUp(empty, Drawn()))
+        val working = File(folder, "scan")
+        ScanWriter(working, manifest(), { it.run() }, Drawn(), Jpeg)
+        working.copyRecursively(empty)
+        assertNull(takenUp(empty, Drawn()))
+        assertFalse(empty.exists())
+    }
+
+    /** The app ended while the folder of a scan that was already packed was being removed. */
+    @Test
+    fun whatIsLeftOfARemovedFolderDoesNotReplaceTheFile() {
+        val left = cutOff(null)
+        val file = File(folder, "left.boxscan").apply { writeText("the whole scan") }
+        assertTrue(File(left, ScanFile.MANIFEST).delete())  // goes first
+        assertNull(takenUp(left, Drawn()))
+        assertEquals("the whole scan", file.readText())
+        assertFalse(left.exists())
+    }
+
+    /**
+     * The folder of a scan whose app ended while the third of six pictures was being read, with the last line of each
+     * file and the last picture cut off in the middle.
+     */
+    private fun cutOff(stopped: String?): File {
+        val queue = Executors.newSingleThreadExecutor()
+        val never = CountDownLatch(1)
+        val reader = Drawn { frame -> if (frame > 4) never.await() }
+        val working = File(folder, "scan")
+        val writer = ScanWriter(working, manifest(), queue, reader, Jpeg)
+        for (frame in made.keys) {
+            show(frame, writer, queue)
+            if (frame <= 7) while (reader.order.size < (frame + 2) / 3) Thread.sleep(5)
+            queue.submit(Runnable { }).get()  // the text is written there
+        }
+        queue.submit(
+            Runnable {
+                writer.measure { it.stopped = stopped }
+                writer.saveManifest()
+            },
+        ).get()
+        // A copy, as the next start would find it: this process still holds the first folder's files.
+        val left = File(folder, "left")
+        working.copyRecursively(left)
+        File(left, ScanFile.TEXT).appendText("""{"frame":7,"width":720,"hei""")
+        File(left, ScanFile.BARS).appendText("""{"tick":180,"iv":[1""")
+        File(left, ScanFile.picture(19)).writeBytes(File(left, ScanFile.picture(16)).readBytes().copyOf(900))
+        queue.shutdown()
+        return left
+    }
+
+    private fun takenUp(left: File, reader: ScreenReader, changed: (ScanState) -> Unit = {}): Manifest? {
+        val queue = Executors.newSingleThreadExecutor()
+        val saved = CompletableFuture<Result<Manifest?>>()
+        ScanWriter.takeUp(left, File(folder, "left.boxscan"), queue, reader, changed, saved::complete)
+        return saved.get(120, TimeUnit.SECONDS).getOrThrow().also { queue.shutdown() }
     }
 
     @Test
     fun onlyTheGameIsRead() {
         val closed = AtomicInteger()
-        val reader = Drawn(listOf(Plain().also(Made.all[0]::detail)))
+        val reader = Drawn()
         val runner = ScanRunner(File(folder, "scan"), manifest(), reader, Jpeg)
         fun shot(draw: (Sheet) -> Unit) = Shot(Plain().also(draw), closed)
         runner.offer(shot(Made.all[1]::detail))  // this app in front: left alone
@@ -240,14 +401,21 @@ internal class Plain : Sheet() {
     }
 }
 
-/** Stands in for the phone's text engine: gives back the words that were drawn, picture by picture. */
-private class Drawn(pictures: List<Plain>) : ScreenReader {
+/**
+ * Stands in for the phone's text engine: gives back the words that were drawn on the picture with this number, after
+ * `wait`.
+ */
+private class Drawn(private val wait: (Int) -> Unit = {}) : ScreenReader {
     override val version = "drawn"
-    private val waiting = ArrayDeque(pictures)
+
+    /** The pictures in the order in which they were begun. */
+    val order: MutableList<Int> = CopyOnWriteArrayList()
 
     override fun read(picture: File, frame: Int): TextFrame {
+        order.add(frame)
+        wait(frame)
         val image = ImageIO.read(picture) ?: throw IOException("${picture.name}: no picture")
-        val drawn = waiting.removeFirstOrNull() ?: throw IOException("${picture.name}: one picture too many")
+        val drawn = Plain().also(Made.all.flatMap { it.screens }[(frame - 1) / 3])
         return TextFrame(frame, image.width, image.height, drawn.lines.toList())
     }
 }

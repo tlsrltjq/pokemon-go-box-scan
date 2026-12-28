@@ -4,14 +4,6 @@ import Foundation
 import ImageIO
 import Vision
 
-/// The lines on one saved screen, a line of ocr.jsonl.
-struct TextFrame: Codable, Equatable {
-    var frame: Int
-    var width: Int
-    var height: Int
-    var lines: [TextLine]
-}
-
 /// What reads the text of a saved screen. The tests also use one of their own.
 protocol ScreenReader: AnyObject {
     var version: String { get }

@@ -86,12 +86,14 @@ class Cases(text: String) {
     /** A parsed screen as harness/phone_cases.py writes it. */
     private fun reading(item: JsonObject, frame: Int) = ScreenReading(
         frame, item.whole("cp"), item.whole("max_hp"), item.text("species"), item.text("nickname"), item.text("code"),
-        item["moves"]?.jsonArray?.map { it.jsonArray }?.map { move ->
-            ScreenReading.Move(
-                move[0].jsonPrimitive.content,
-                ScreenReading.Role.entries.first { it.raw == move[1].jsonPrimitive.content },
-            )
-        } ?: emptyList(),
-        item.text("max_state"), item["max_moves"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList(),
+        item.moves("moves"), item.text("max_state"),
+        item["max_moves"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList(), item.moves("move_names"),
     )
+
+    private fun JsonObject.moves(key: String) = this[key]?.jsonArray?.map { it.jsonArray }?.map { move ->
+        ScreenReading.Move(
+            move[0].jsonPrimitive.content,
+            ScreenReading.Role.entries.first { it.raw == move[1].jsonPrimitive.content },
+        )
+    } ?: emptyList()
 }

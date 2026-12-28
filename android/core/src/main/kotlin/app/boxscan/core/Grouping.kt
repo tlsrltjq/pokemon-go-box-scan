@@ -1,5 +1,7 @@
 package app.boxscan.core
 
+import kotlin.math.max
+
 /** The value read most often; the one read first wins a tie, as Python's Counter.most_common does. */
 internal fun <Value> vote(values: List<Value>): Pair<Value, Int>? {
     val counts = LinkedHashMap<Value, Int>()
@@ -18,7 +20,7 @@ internal object Grouping {
         for ((index, frame) in frames.withIndex()) {
             val current = groups.lastOrNull()
             if (current != null &&
-                !(conflicts(current, frame) && confirmed(current, frames.subList(index + 1, frames.size)))
+                !(conflicts(current, frame) && confirmed(current, frames.subList(index + 1, frames.size)) == true)
             ) {
                 current.add(frame)
             } else {
@@ -28,17 +30,35 @@ internal object Grouping {
         return groups
     }
 
-    /** Whether the next screen with a value conflicts with the group too; one stray reading starts no new Pokémon. */
-    private fun confirmed(group: List<ScreenReading>, following: List<ScreenReading>): Boolean {
-        for (frame in following) {
-            if (frame.cp != null || frame.maxHP != null || frame.species != null || frame.code != null) {
-                return conflicts(group, frame)
+    /**
+     * The last screens, from one on that seems to show another Pokémon than the group they are in, as long as no
+     * later one says whether it was only misread. Empty when all is decided.
+     */
+    fun undecided(frames: List<ScreenReading>): List<ScreenReading> {
+        val group = groups(frames).lastOrNull() ?: return emptyList()
+        for (index in max(1, group.indexOfLast { it.decides }) until group.size) {
+            val before = group.subList(0, index)
+            if (conflicts(before, group[index]) && confirmed(before, group.subList(index + 1, group.size)) == null) {
+                return group.subList(index, group.size)
             }
+        }
+        return emptyList()
+    }
+
+    private val ScreenReading.decides get() = cp != null || maxHP != null || species != null || code != null
+
+    /**
+     * Whether the next screen with a value conflicts with the group too; one stray reading starts no new Pokémon.
+     * Null when no such screen has come yet.
+     */
+    private fun confirmed(group: List<ScreenReading>, following: List<ScreenReading>): Boolean? {
+        for (frame in following) {
+            if (frame.decides) return conflicts(group, frame)
             val fast = frame.fast ?: continue
             if (conflicts(group, frame)) return true
             if (vote(group.mapNotNull { it.fast })?.first == fast) return false
         }
-        return false
+        return null
     }
 
     private fun conflicts(group: List<ScreenReading>, frame: ScreenReading): Boolean {
@@ -55,13 +75,14 @@ internal object Grouping {
         if (fast != null && seenFast != null && seenFast.second >= 2 && fast != seenFast.first &&
             similarity(fast, seenFast.first) < 0.75
         ) return true
-        for (key in listOf<(ScreenReading) -> String?>({ it.species }, { it.code })) {
-            val seen = group.mapNotNull(key).toSet()
-            val value = key(frame)
-            if (!value.isNullOrEmpty() && seen.isNotEmpty() && value !in seen) return true
-        }
-        return false
+        // The computer puts a misread species right with the list of all species before it groups the screens
+        // (analysis.correct_species_names). There is no such list here.
+        return isNew(frame.species, group.mapNotNull { it.species }, ::sameName) ||
+            isNew(frame.code, group.mapNotNull { it.code }) { one, other -> one == other }
     }
+
+    private fun isNew(value: String?, seen: List<String>, same: (String, String) -> Boolean): Boolean =
+        !value.isNullOrEmpty() && seen.isNotEmpty() && value !in seen && seen.toSet().none { same(value, it) }
 
     /** One CP is the other with its last digit cut off (2787 read as 278 behind the Pokémon). */
     fun croppedCP(a: Int, b: Int): Boolean {

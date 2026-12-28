@@ -48,7 +48,8 @@ class StatusWindow(private val context: Context) {
         val name: String? = null,
         val screens: List<Mark> = listOf("상세", "기술", "조사").map { Mark(it, false) },
         val complete: Boolean = false,
-        val missed: String? = null,
+        val missed: String? = null,  // the screens that the Pokémon before this one lacks
+        val late: Boolean = false,  // the reading is too far behind to say anything about the Pokémon on the screen
         val count: Int = 0,
     )
 
@@ -250,7 +251,7 @@ class StatusView(context: Context) : View(context) {
             canvas.drawText(mark.name, box.centerX(), line, letters)
         }
 
-        val title = state.missed ?: state.name?.let { if (state.complete) "$it 다 읽음" else it } ?: "상세 화면을 열어 주세요"
+        val title = title(state, strip)
         letters.typeface = bold
         letters.color = WHITE
         letters.textAlign = Paint.Align.LEFT
@@ -261,9 +262,17 @@ class StatusView(context: Context) : View(context) {
         canvas.drawText(fitting, 0, fitting.length, start, middle - (letters.ascent() + letters.descent()) / 2, letters)
     }
 
+    /** The strip has room for some eight letters beside its marks. */
+    private fun title(state: StatusWindow.State, strip: Boolean = false): String = when {
+        state.late -> if (strip) "나중에 읽음" else "밀린 화면은 나중에 읽음"
+        state.missed != null -> if (strip) "앞: ${state.missed} 빠짐" else "앞 포켓몬: ${state.missed} 못 읽음"
+        state.name != null -> if (state.complete) "${state.name} 다 읽음" else state.name
+        else -> if (strip) "상세 화면 열기" else "상세 화면을 열어 주세요"
+    }
+
     private fun spoken(state: StatusWindow.State): String {
         val marks = state.screens.joinToString(", ") { "${it.name} ${if (it.read) "읽음" else "못 읽음"}" }
-        return listOfNotNull(state.missed ?: state.name ?: "상세 화면을 열어 주세요", marks).joinToString(". ")
+        return if (state.late) title(state) else "${title(state)}. $marks"
     }
 
     private companion object {

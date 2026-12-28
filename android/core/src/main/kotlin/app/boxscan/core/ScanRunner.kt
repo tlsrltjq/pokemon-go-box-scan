@@ -20,8 +20,8 @@ class ScanRunner(
     /** Called on the scan's own thread when the longest scan is reached. */
     var limit: (() -> Unit)? = null
 
-    /** Called on the scan's own thread when a Pokémon's checklist changed. */
-    var changed: ((List<Checklist>) -> Unit)?
+    /** Called on the scan's own thread when a Pokémon's checklist or the number of pictures to be read changed. */
+    var changed: ((ScanState) -> Unit)?
         get() = writer.changed
         set(value) {
             writer.changed = value
@@ -37,6 +37,7 @@ class ScanRunner(
     private var resume = System.nanoTime()
     private var origin: Long? = null  // when tick 0 was, or would have been before the last break
     private var tick = 0
+    private var unreadable = 0  // frames in a row
     private val timer = queue.scheduleAtFixedRate(
         { runCatching { look() }.onFailure { error -> writer.measure { it.textError = error.described } } },
         0, STEP, TimeUnit.NANOSECONDS,
@@ -133,7 +134,8 @@ class ScanRunner(
         if (frame != null) {
             val format = frame.format
             screen = frame.use { runCatching { it.pixels() }.getOrNull() }?.let(::Screen)
-            val failed = screen == null
+            unreadable = if (screen == null) unreadable + 1 else 0
+            val failed = unreadable > 1  // a single one: the capture was just closed
             writer.measure {
                 it.screenFormat = format
                 if (failed) it.textError = "읽을 수 없는 화면 형식: $format"

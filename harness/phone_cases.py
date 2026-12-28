@@ -14,14 +14,28 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "phone" / "cases.json"
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from boxscan.scan import analysis, grouping, ivbars, live  # noqa: E402
+from boxscan.scan import analysis, grouping, hangul, ivbars, live  # noqa: E402
 from boxscan.scan.fields import parse_frame  # noqa: E402
+
+
+# The species of the made-up Pokémon. The computer puts a name right that was misread by a letter, with the list of all
+# species (analysis.correct_species_names). The phone has no such list and takes two names that are alike for one.
+SPECIES = ("하나몬", "두나몬", "두노몬", "둘몬", "물몬")
+
+
+class EveryMove:
+    """Stands for the moves a species can learn. A move whose name was read without its power counts on the computer
+    when the species can learn it. The phone has no such list, so in its checklist every name counts."""
+
+    def __contains__(self, name) -> bool:
+        return True
 
 
 def lines(rows: list) -> list[dict]:
@@ -35,6 +49,7 @@ def summary(found: dict) -> dict:
         "cp": found.get("cp"), "max_hp": (found.get("hp") or {}).get("max"), "species": found.get("species"),
         "nickname": found.get("nickname"), "code": found.get("code"), "max_state": found.get("max_state"),
         "moves": [[move["name"], move["role"]] for move in found.get("moves", [])],
+        "move_names": [[move["name"], move["role"]] for move in found.get("move_names", [])],
         "max_moves": [move["name"] for move in found.get("max_moves", [])]}.items() if value}
 
 
@@ -43,9 +58,10 @@ def frame(short: dict) -> dict:
     found = {key: short[key] for key in ("cp", "species", "nickname", "code", "max_state") if key in short}
     if "max_hp" in short:
         found["hp"] = {"current": short["max_hp"], "max": short["max_hp"]}
-    if "moves" in short:
-        found["moves"] = [{"name": name, "role": role, "power": 1, "boost": None, "boost_kind": None}
-                          for name, role in short["moves"]]
+    for key, power in (("moves", 1), ("move_names", None)):
+        if key in short:
+            found[key] = [{"name": name, "role": role, "power": power, "boost": None, "boost_kind": None}
+                          for name, role in short[key]]
     if "max_moves" in short:
         found["max_moves"] = [{"slot": n, "name": name, "level": 1, "locked": False}
                               for n, name in enumerate(short["max_moves"], 1)]
@@ -75,11 +91,17 @@ def answer(kind: str, case: dict):
                 for w in windows(case["readings"], case["fps"])]
     if kind == "alike":
         return round(grouping.difflib.SequenceMatcher(None, *case["names"]).ratio(), 6)
+    if kind == "letters":
+        return round(hangul.similarity(*case["names"]), 6)
     if kind == "scans":
         frames = [frame(short) for short in case["frames"]]
+        for one in frames:
+            if "species" in one:
+                one["species"] = hangul.closest(one["species"], SPECIES) or one["species"]
         found = [{"start_seconds": start, "end_seconds": end, "stable_seconds": 1.0, "evidence_seconds": None,
                   "iv": iv and dict(zip(ivbars.STATS, iv))} for start, end, iv in case["appraisals"]]
-        individuals = analysis.assemble("", frames, found, None, "")["individuals"]
+        with mock.patch.object(analysis.move_dictionary, "learnable_names", return_value=EveryMove()):
+            individuals = analysis.assemble("", frames, found, None, "")["individuals"]
         checks = [live._checklist(individual, number) for number, individual in enumerate(individuals, 1)]
         return {"groups": [group["frames"][0] for group in grouping.group_frames(frames)],
                 "pokemon": [{**{key: value for key, value in check.items() if value is not None and key != "number"},

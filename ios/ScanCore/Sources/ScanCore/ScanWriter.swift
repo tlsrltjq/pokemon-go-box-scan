@@ -1,18 +1,46 @@
 #if canImport(Vision)
 import Foundation
 
+/// What a scan has read so far, and how many of its pictures are still to be read.
+struct ScanState: Equatable {
+    var pokemon: [Checklist] = []
+    var unread = 0
+    /// The newest screen seems to show this one, which is not in the list yet.
+    var newcomer: Checklist?
+    /// The reading is so far behind that all of this may well be about a Pokémon that has left the screen.
+    var late = false
+
+    /// `newer` are the pictures taken after the newest one that has been read, `stay` is how long the user looks at one
+    /// Pokémon. Late when the screen has been newer than what is known for half of that time, until it is a quarter:
+    /// two limits, so that what the phone shows does not flicker. One picture alone was only just taken and does not
+    /// begin it. Measured with recordings of the game, docs/phone-apps.md, 3.
+    static func isLate(_ newer: [Int], stay: Double, already: Bool) -> Bool {
+        guard let first = newer.first, let last = newer.last, already || newer.count > 1 else { return false }
+        return Double(last - first + 1) >= stay * (already ? 0.25 : 0.5)  // one picture a second
+    }
+
+    /// The middle of the last five Pokémon's times, in seconds.
+    static func stay(_ pokemon: [Checklist]) -> Double {
+        let starts = pokemon.suffix(6).map(\.start)
+        let times = zip(starts, starts.dropFirst()).map { $1 - $0 }.sorted()
+        return times.isEmpty ? 8 : times[times.count / 2]
+    }
+}
+
 /// Reads the captured screens and writes them into a folder while the scan runs, so that nothing is lost when the app
 /// is stopped. Ten times a second the IV bars, once a second a picture of the screen (when it changed) and its text.
 ///
 /// Everything happens on `queue`; only the text is read on a queue of its own, because one screen takes about a
-/// quarter of a second.
+/// quarter of a second. Without a chip it can take seconds, and the reading gets behind. Then the newest picture comes
+/// first, so that the checklist is about the Pokémon on the screen, and the older ones are read when there is time, at
+/// the latest when the scan ends.
 final class ScanWriter {
     let folder: URL
     private(set) var manifest: Manifest
     private(set) var pictures = 0
-    private(set) var pokemon: [Checklist] = []
-    /// Called on `queue` when a Pokémon's checklist changed.
-    var changed: (([Checklist]) -> Void)?
+    private(set) var state = ScanState()
+    /// Called on `queue` when a Pokémon's checklist changed or a picture came or was read.
+    var changed: ((ScanState) -> Void)?
     /// Whether the game is in front.
     var behind = false
 
@@ -25,30 +53,69 @@ final class ScanWriter {
     private let reader: ScreenReader
     private let textFile: FileHandle
     private let barFile: FileHandle
+    private let begunFile: FileHandle  // for the next start, if the app ends: which pictures' text was begun
     private let encoder = JSONEncoder()
 
-    private var frames: [ScreenReading] = []
+    private var frames: [ScreenReading] = []  // in the order of their numbers
     private var readings: [BarReading] = []
+    private var unread: [Int] = []  // the numbers of the pictures whose text is not here yet, in order
+    private var toRead: [Int] = []  // of these, the ones not begun
     private var latest: Screen?
     private var latestBars: [Bars.Bar]?
     private var savedCopy: [UInt8] = []
     private var savedSecond = -1
-    private var waiting = 0
     private var appraisals = 0  // how many the checklists were made with
 
-    init(folder: URL, manifest: Manifest, queue: DispatchQueue, reader: ScreenReader = TextReader()) throws {
+    init(folder: URL, manifest: Manifest, queue: DispatchQueue, reader: ScreenReader = TextReader(),
+         left: LeftOver? = nil) throws {
         (self.folder, self.manifest, self.queue, self.reader) = (folder, manifest, queue, reader)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try left?.rewrite(folder)
         func open(_ name: String) throws -> FileHandle {
             let url = folder.appendingPathComponent(name)
-            try Data().write(to: url)
-            return try FileHandle(forWritingTo: url)
+            if left == nil || !FileManager.default.fileExists(atPath: url.path) { try Data().write(to: url) }
+            let file = try FileHandle(forWritingTo: url)
+            _ = try file.seekToEnd()
+            return file
         }
         textFile = try open(ScanFile.text)
         barFile = try open(ScanFile.bars)
+        begunFile = try open(LeftOver.begun)
         encoder.outputFormatting = .withoutEscapingSlashes
         self.manifest.recognizer = reader.version
+        if let left {
+            readings = left.bars
+            for text in left.text { take(text) }
+        }
         saveManifest()
+        if let left {
+            for frame in left.unread { read(frame) }
+            review()
+        }
+    }
+
+    /// Takes up a scan that the app was ended in the middle of, from its folder: the pictures that were still waiting
+    /// are read, then the file is packed and the folder removed. Without a picture in the folder there is no scan, and
+    /// the result is nil.
+    static func takeUp(_ folder: URL, to file: URL, queue: DispatchQueue, reader: ScreenReader,
+                       changed: @escaping (ScanState) -> Void,
+                       completion: @escaping (Result<Manifest?, Error>) -> Void) {
+        queue.async {
+            guard let left = LeftOver(folder) else {
+                try? FileManager.default.removeItem(at: folder)
+                completion(.success(nil))
+                return
+            }
+            do {
+                let writer = try ScanWriter(folder: folder, manifest: left.manifest, queue: queue, reader: reader,
+                                            left: left)
+                writer.changed = changed
+                changed(writer.state)
+                writer.finish(to: file) { result in completion(result.map { Optional($0) }) }
+            } catch {
+                completion(.failure(error))
+            }
+        }
     }
 
     /// One tenth of a second of the scan. `screen` is nil while the phone sends no new frame, which it does not as long
@@ -95,14 +162,20 @@ final class ScanWriter {
         textQueue.async { [self] in
             queue.async { [self] in
                 review()
-                manifest.pokemon = pokemon
-                countCovered()
+                manifest.pokemon = state.pokemon
+                let appraised = state.pokemon.filter { $0.read.contains(.appraisal) }
+                manifest.measured.appraised = appraised.count
+                manifest.measured.appraisedUnread = appraised.filter { $0.species == nil }.count
                 saveManifest()
                 try? textFile.close()
                 try? barFile.close()
+                try? begunFile.close()
                 completion(Result {
                     try ScanFile.pack(folder, to: file)
-                    try FileManager.default.removeItem(at: folder)
+                    // The manifest first: what is left when the app ends in the middle of this is no scan, and the
+                    // next start does not put it in the place of the file.
+                    try? FileManager.default.removeItem(at: folder.appendingPathComponent(ScanFile.manifest))
+                    try? FileManager.default.removeItem(at: folder)
                     return manifest
                 })
             }
@@ -116,44 +189,71 @@ final class ScanWriter {
         do {
             try screen.save(to: url)
         } catch {
+            try? FileManager.default.removeItem(at: url)
             measure { $0.textError = "그림 저장: \(error.described)" }
             return
         }
         savedCopy = copy
         pictures += 1
-        waiting += 1
-        manifest.measured.textWaiting = max(manifest.measured.textWaiting, waiting)
-        let behind = self.behind
-        textQueue.async { [self] in
-            let start = DispatchTime.now(), spent = Processor.seconds
-            let result = Result { try autoreleasepool { try reader.read(url, frame: frame) } }
-            let seconds = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
-            let chipError = reader.chipError
-            queue.async { [self] in
-                waiting -= 1
+        read(frame)
+        manifest.measured.textWaiting = max(manifest.measured.textWaiting, unread.count)
+        review()
+    }
+
+    /// One more picture whose text is to be read.
+    private func read(_ frame: Int) {
+        unread.append(frame)
+        toRead.append(frame)
+        textQueue.async { [self] in readNewest() }
+    }
+
+    /// On the text's queue, once for every picture.
+    private func readNewest() {
+        let next = queue.sync { (frame: toRead.popLast(), behind: behind) }
+        guard let frame = next.frame else { return }
+        let url = folder.appendingPathComponent(ScanFile.picture(frame))
+        let start = DispatchTime.now(), spent = Processor.seconds
+        // Here the next start finds the picture at which the app ended.
+        try? begunFile.write(contentsOf: Data("\(frame)\n".utf8))
+        let result = Result { try autoreleasepool { try reader.read(url, frame: frame) } }
+        let seconds = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
+        let chipError = reader.chipError
+        queue.async { [self] in
+            unread.removeAll { $0 == frame }
+            measure {
+                $0.textChipError = chipError
+                $0.textRuns += 1
+                $0.textRunsBehind += next.behind ? 1 : 0
+                $0.textSeconds += seconds
+                $0.textSlowest = max($0.textSlowest, seconds)
+            }
+            switch result {
+            case .success(let text):
+                write(text, to: textFile)
+                take(text)
+            case .failure(let error):
                 measure {
-                    $0.textChipError = chipError
-                    $0.textRuns += 1
-                    $0.textRunsBehind += behind ? 1 : 0
-                    $0.textSeconds += seconds
-                    $0.textSlowest = max($0.textSlowest, seconds)
-                }
-                switch result {
-                case .success(let text):
-                    write(text, to: textFile)
-                    frames.append(Fields.read(text.lines, frame: frame, width: text.width))
-                    review()
-                case .failure(let error):
-                    measure {
-                        $0.textFailures += 1
-                        $0.textError = error.described
-                    }
+                    $0.textFailures += 1
+                    $0.textError = error.described
                 }
             }
-            // Without a chip a screen can take seconds of the processor's time. The next ones wait then, and what is
-            // left over is read when the scan ends.
-            let rest = (Processor.seconds - spent) / Self.textShare - seconds
-            if rest > 0, queue.sync(execute: { self.behind }) { Thread.sleep(forTimeInterval: min(rest, 5)) }
+            review()
+        }
+        // Without a chip a screen can take seconds of the processor's time. The next ones wait then, and what is
+        // left over is read when the scan ends.
+        let rest = (Processor.seconds - spent) / Self.textShare - seconds
+        if rest > 0, queue.sync(execute: { self.behind }) { Thread.sleep(forTimeInterval: min(rest, 5)) }
+    }
+
+    /// The text of a picture, put where the picture belongs in time.
+    private func take(_ text: TextFrame) {
+        let reading = Fields.read(text.lines, frame: text.frame, width: text.width)
+        let place = frames.lastIndex { $0.frame < reading.frame }
+        frames.insert(reading, at: place.map { $0 + 1 } ?? 0)
+        // A sign that something lay over the values: a detail screen with its HP but without the CP above it.
+        if reading.maxHP != nil, Fields.headShown(text) {
+            manifest.measured.details += 1
+            if reading.cp == nil { manifest.measured.detailsUnread += 1 }
         }
     }
 
@@ -162,22 +262,14 @@ final class ScanWriter {
     private func review() {
         let windows = settled()
         appraisals = windows.count
-        let found = Checklist.all(frames, windows)
-        if found != pokemon {
-            pokemon = found
+        let pokemon = Checklist.all(frames, windows, unread: unread)
+        let newest = frames.last?.frame ?? 0
+        let late = ScanState.isLate(unread.filter { $0 > newest }, stay: ScanState.stay(pokemon), already: state.late)
+        let found = ScanState(pokemon: pokemon, unread: unread.count,
+                              newcomer: Checklist.newcomer(frames, number: pokemon.count + 1), late: late)
+        if found != state {
+            state = found
             changed?(found)
-        }
-    }
-
-    /// Signs that something lay over the values: a detail screen with its HP but no CP, an appraisal without a name.
-    private func countCovered() {
-        let details = frames.filter { $0.maxHP != nil }
-        let appraised = pokemon.filter { $0.read.contains(.appraisal) }
-        measure {
-            $0.details = details.count
-            $0.detailsUnread = details.filter { $0.cp == nil }.count
-            $0.appraised = appraised.count
-            $0.appraisedUnread = appraised.filter { $0.species == nil }.count
         }
     }
 

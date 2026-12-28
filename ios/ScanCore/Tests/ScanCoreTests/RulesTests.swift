@@ -47,6 +47,29 @@ final class RulesTests: XCTestCase {
         }
     }
 
+    /// The CP leaves the picture first when the user scrolls; only before that a missing one says something.
+    func testAScrolledScreenIsToldApart() {
+        func shown(_ y: Int, width: Int = 720) -> Bool {
+            let lines = [TextLine(text: "CP500", confidence: 1, box: [9, 9, 9, 9]),
+                         TextLine(text: "90 / 90 HP", confidence: 1, box: [300, y, 120, 24])]
+            return Fields.headShown(TextFrame(frame: 1, width: width, height: width * 2, lines: lines))
+        }
+        XCTAssertTrue(shown(726))
+        XCTAssertTrue(shown(335, width: 332))
+        XCTAssertFalse(shown(500))
+        XCTAssertFalse(shown(90))
+        XCTAssertFalse(Fields.headShown(TextFrame(frame: 1, width: 720, height: 1560, lines: [])))
+    }
+
+    func testAlikeByLetters() {
+        for item in Self.cases.letters {
+            XCTAssertEqual(similarity(letters(item.names[0]), letters(item.names[1])), item.answer, accuracy: 0.00001,
+                           "\(item.names)")
+        }
+        XCTAssertTrue(sameName("테오키스", "테호키스"))
+        XCTAssertFalse(sameName("이상해풀", "이상해꽃"))
+    }
+
     func testAlike() {
         for item in Self.cases.alike {
             XCTAssertEqual(similarity(item.names[0], item.names[1]), item.answer, accuracy: 0.00001, "\(item.names)")
@@ -81,6 +104,76 @@ final class SignalsTests: XCTestCase {
         back.species = half.species
         XCTAssertEqual(sound(pokemon(3, cp: 30, read: [.detail]), back), .tick)
     }
+
+    /// When the reading gets behind, the newest picture is read first, and what lies before it later.
+    func testPicturesReadLaterMakeNoSoundTwiceAndNoFalseWarning() {
+        var signals = Signals()
+        func next(_ all: Checklist...) -> (sound: Signals.Sound?, missed: Checklist?) { signals.next(ScanProgress(all)!) }
+        // Pictures of the first one are still waiting when the second is on the screen: nothing is said about it.
+        var waiting = pokemon(1, cp: 10, read: [.detail])
+        waiting.unread = true
+        var found = next(waiting, pokemon(2, cp: 20, read: [.detail, .appraisal]))
+        XCTAssertEqual(found.sound, .chime)
+        XCTAssertNil(found.missed)
+        // One more turns up between the two, so the second is the third now, and an earlier picture of it is read.
+        var later = pokemon(2, cp: 20, read: [.detail, .appraisal])
+        (later.number, later.start) = (3, 17)
+        var between = pokemon(2, cp: 15, read: [.detail, .appraisal])
+        between.start = 14
+        found = next(waiting, between, later)
+        XCTAssertNil(found.sound)
+        XCTAssertNil(found.missed)
+        // All are read, and the one before still lacks a screen: now it is said, once.
+        between.read = [.detail]
+        found = next(waiting, between, later)
+        XCTAssertEqual(found.sound, .missed)
+        XCTAssertEqual(found.missed, between)
+        between.start = 13
+        found = next(waiting, between, later)
+        XCTAssertNil(found.sound)
+        XCTAssertEqual(found.missed, between)
+    }
+
+    func testANewPokemonIsShownAtOnceAndCountsWithItsSecondScreen() throws {
+        var frame = 0
+        func screen(_ cp: Int?, _ name: String?) -> ScreenReading {
+            frame += 1
+            return ScreenReading(frame: frame, cp: cp, maxHP: cp.map { $0 / 10 }, species: name)
+        }
+        func check(_ frames: [ScreenReading], _ names: [String], _ newcomer: String?, line: UInt = #line) {
+            let all = Checklist.all(frames, []), next = Checklist.newcomer(frames, number: names.count + 1)
+            XCTAssertEqual(all.map(\.species), names, line: line)
+            XCTAssertEqual(next?.species, newcomer, line: line)
+        }
+        let one = [screen(500, "하나몬"), screen(500, "하나몬"), screen(500, "하나몬")]
+        check([], [], nil)
+        check([one[0]], ["하나몬"], nil)
+        check(one, ["하나몬"], nil)
+        let two = one + [screen(700, "두몬")]
+        check(two, ["하나몬"], "두몬")
+        let newcomer = try XCTUnwrap(Checklist.newcomer(two, number: 2))
+        XCTAssertEqual(newcomer.read, [.detail])
+        XCTAssertFalse(newcomer.complete)
+        let blank = two + [screen(nil, nil)]
+        check(blank, ["하나몬"], "두몬")  // says nothing: still open
+        check(blank + [screen(700, "두몬")], ["하나몬", "두몬"], nil)
+        check(two + [screen(500, "하나몬")], ["하나몬"], nil)  // it was only misread
+        check(two + [screen(900, "세몬")], ["하나몬", "두몬"], "세몬")
+    }
+
+    func testAPokemonWithPicturesStillWaitingIsMarked() {
+        func screen(_ frame: Int, _ cp: Int, _ name: String) -> ScreenReading {
+            ScreenReading(frame: frame, cp: cp, maxHP: cp / 10, species: name)
+        }
+        let frames = [screen(3, 500, "하나몬"), screen(4, 500, "하나몬"), screen(9, 700, "두몬"), screen(10, 700, "두몬"),
+                      screen(20, 900, "세몬"), screen(21, 900, "세몬")]
+        func marks(_ unread: Int...) -> [Bool] { Checklist.all(frames, [], unread: unread).map(\.unread) }
+        XCTAssertEqual(marks(), [false, false, false])
+        XCTAssertEqual(marks(1), [true, false, false])
+        XCTAssertEqual(marks(6), [true, true, false])  // before the second one or after the first: not known yet
+        XCTAssertEqual(marks(12), [false, true, true])
+        XCTAssertEqual(marks(22), [false, false, true])
+    }
 }
 
 // MARK: - cases.json
@@ -109,7 +202,7 @@ private struct Cases: Decodable {
     struct Readings: Decodable { var fps: Double, readings: [Tick], answer: [Window] }
     struct Alike: Decodable { var names: [String], answer: Double }
 
-    var screens: [Screen], scans: [Scan], bars: [Image], readings: [Readings], alike: [Alike]
+    var screens: [Screen], scans: [Scan], bars: [Image], readings: [Readings], alike: [Alike], letters: [Alike]
 }
 
 /// [text, x, y, width, height]
@@ -171,19 +264,23 @@ private struct Window: Decodable {
 /// A parsed screen as harness/phone_cases.py writes it.
 private struct Short: Decodable, Equatable {
     var frame: Int?, cp: Int?, max_hp: Int?, species: String?, nickname: String?, code: String?, max_state: String?
-    var moves: [[String]]?, max_moves: [String]?
+    var moves: [[String]]?, move_names: [[String]]?, max_moves: [String]?
 
     init(_ found: ScreenReading) {
         (cp, max_hp, species, nickname) = (found.cp, found.maxHP, found.species, found.nickname)
         (code, max_state) = (found.code, found.maxState)
         moves = found.moves.isEmpty ? nil : found.moves.map { [$0.name, $0.role.rawValue] }
+        move_names = found.moveNames.isEmpty ? nil : found.moveNames.map { [$0.name, $0.role.rawValue] }
         max_moves = found.maxMoves.isEmpty ? nil : found.maxMoves
     }
 
     var reading: ScreenReading {
-        ScreenReading(frame: frame!, cp: cp, maxHP: max_hp, species: species, nickname: nickname, code: code,
-                      moves: (moves ?? []).map { .init(name: $0[0], role: .init(rawValue: $0[1])!) },
-                      maxState: max_state, maxMoves: max_moves ?? [])
+        func rows(_ short: [[String]]?) -> [ScreenReading.Move] {
+            (short ?? []).map { ScreenReading.Move(name: $0[0], role: ScreenReading.Move.Role(rawValue: $0[1])!) }
+        }
+        return ScreenReading(frame: frame!, cp: cp, maxHP: max_hp, species: species, nickname: nickname, code: code,
+                             moves: rows(moves), maxState: max_state, maxMoves: max_moves ?? [],
+                             moveNames: rows(move_names))
     }
 }
 

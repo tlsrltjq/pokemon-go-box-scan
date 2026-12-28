@@ -17,7 +17,8 @@ HP = re.compile(r"(\d{1,3})\s*/\s*(\d{1,3})\s*[Hh][Pp]")
 # Appraisal caption: "이 마기라스(을)를 잡은 날과 장소는 ..." names the species, not the nickname.
 # The appraisal caption names the species: "이 개구마르(을)를 잡은 날과 장소는 …" for a catch, and
 # "이 개구마르(은)는 2026-11-01에 … 근처" for one from an egg, research or a trade (2026-12-01 recording).
-SPECIES = re.compile(r"이\s+(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)")
+# The blank after 이 is sometimes lost ("이개구마르(을)를": 10 of 1,217 pictures with the Android app's recognizer).
+SPECIES = re.compile(r"(?:이\s+|^이)(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)")
 APPRAISAL_LABELS = {"공격", "방어", "방에", "HP", "Hp"}
 # "반짝반짝 포켓몬" under the name marks a lucky Pokémon; OCR sometimes garbles the last word.
 LUCKY = re.compile(r"반짝반짝\s*포")
@@ -86,6 +87,10 @@ MOVE_HEADER = re.compile(r"체육관|채육관|제육|레이드|레미드")
 # as the power, so 해무기 got a charged attack "츜결" with power 79). No move row is that high: the
 # band is a share of the width so that it holds for 332 and 720 px wide frames.
 STATUS_BAR = 0.1
+# The iPhone app's own window over the game is in its pictures too: the Pokémon's name and right under it a mark for
+# each screen (ios/BoxScan/StatusWindow.swift). They are no names of moves.
+WINDOW_MARKS = {"상세", "기술", "조사", "맥스"}
+WINDOW_FIRST_MARK = re.compile(r"^상세(?:\s|$)")
 
 
 def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -> list[dict]:
@@ -132,7 +137,13 @@ def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -
             continue
         if not powers and not any(other["box"][0] > 0.7 * width for other in same_row):
             plus = bool(re.search(r"[가-힣]\s*\+", line["text"]))
-            if not plus and not MAX_MOVE.match(name) and (max_header is None or centre(line) < max_header):
+            # The app's own window has its marks below the name, its strip to the left of it.
+            in_window = name in WINDOW_MARKS or any(
+                WINDOW_FIRST_MARK.match(other["text"].strip())
+                and (0 < centre(other) - centre(line) <= 3 * h or other in same_row and other["box"][0] < x)
+                for other in lines)
+            if not plus and not in_window and not MAX_MOVE.match(name) \
+                    and (max_header is None or centre(line) < max_header):
                 rows.append({"name": name, "power": None, "mega_plus": False, "boost": None, "boost_kind": None,
                              "y": centre(line), "height": h, "name_only": True})
             continue

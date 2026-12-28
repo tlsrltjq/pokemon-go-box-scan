@@ -11,6 +11,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.boxscan.core.Checklist
@@ -18,6 +19,8 @@ import app.boxscan.core.Manifest
 import app.boxscan.core.ScanFile
 import app.boxscan.core.ScanProgress
 import app.boxscan.core.ScanRunner
+import app.boxscan.core.ScanState
+import app.boxscan.core.ScanWriter
 import app.boxscan.core.Signals
 import app.boxscan.core.described
 import java.io.File
@@ -26,6 +29,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /** A scan file in the app's own folder, which the phone's file picker shows as "박스 스캔". */
 data class SavedScan(val file: File, val manifest: Manifest) {
@@ -65,6 +70,14 @@ class ScanModel(private val context: Context) {
     var pokemon by mutableStateOf<List<Checklist>>(emptyList())
         private set
     var missed by mutableStateOf<Checklist?>(null)
+        private set
+
+    /** Pictures whose text is still to be read: a slow phone gets behind, and reads the rest when the scan is over. */
+    var unread by mutableIntStateOf(0)
+        private set
+
+    /** While saving: it is a scan from before, which the app was ended in the middle of. */
+    var leftOver by mutableStateOf(false)
         private set
 
     /** The game is in front, so the screen is being read. */
@@ -125,7 +138,7 @@ class ScanModel(private val context: Context) {
     private var reader: TextReader? = null
     private var device: DeviceWatch? = null
     private var file: File? = null
-    private var release: (() -> Unit)? = null  // lets the service go
+    private var service: ScanService? = null
 
     /** One of the app's own screens can be seen. */
     private var front = false
@@ -140,7 +153,8 @@ class ScanModel(private val context: Context) {
                 if (size != null) it.windowSize = size
             }
         }
-        recover()
+        ScanService.clear(context)  // one may be left from an app that was ended while it saved
+        takeUp()
         refresh()
     }
 
@@ -152,6 +166,7 @@ class ScanModel(private val context: Context) {
         message = null
         pokemon = emptyList()
         missed = null
+        unread = 0
         signals = Signals()
         shown = null
         contentVisible = true
@@ -173,14 +188,14 @@ class ScanModel(private val context: Context) {
         }
     }
 
-    /** From the service, once the system lets it capture. `release` lets the service go when the scan is over. */
-    fun capture(projection: MediaProjection, release: () -> Unit) {
+    /** From the service, once the system lets it capture. It is let go when the scan is saved. */
+    fun capture(projection: MediaProjection, service: ScanService) {
         if (phase != Phase.Starting) {
             projection.stop()
-            release()
+            service.release()
             return
         }
-        this.release = release
+        this.service = service
         try {
             sounds.begin()
             val created = Instant.now().truncatedTo(ChronoUnit.SECONDS)
@@ -196,9 +211,9 @@ class ScanModel(private val context: Context) {
                 ),
                 reader, Pictures,
             ) { Process.getElapsedCpuTime() / 1000.0 }
-            runner.changed = { found -> main.post { update(found) } }
+            runner.changed = { state -> main.post { update(state) } }
             runner.limit = {
-                main.post { finish("10분을 다 읽어서 저장했습니다. 이어서 하려면 다시 시작해 주세요.", alone = true) }
+                main.post { finish("10분이 다 되어 스캔을 끝냈습니다.", "이어서 하려면 다시 시작해 주세요.") }
             }
             this.runner = runner
             file = File(ScanFiles.folder(context).apply { mkdirs() }, name + ScanFile.SUFFIX)
@@ -228,9 +243,7 @@ class ScanModel(private val context: Context) {
         }
     }
 
-    fun stop() {
-        if (phase == Phase.Scanning) finish(null, alone = false)
-    }
+    fun stop() = finish(null)
 
     /** The scan did not get going. What was made for it is taken away again. */
     fun fail(reason: String?) {
@@ -258,8 +271,8 @@ class ScanModel(private val context: Context) {
         } else {
             reader?.close()
         }
-        release?.invoke()
-        release = null
+        service?.release()
+        service = null
     }
 
     /** From the app: one of its screens came in front or the last one left. */
@@ -272,7 +285,7 @@ class ScanModel(private val context: Context) {
     private fun captureEnded(end: CaptureEnd) {
         when (phase) {
             Phase.Starting -> fail(if (end.byUser) null else end.message)
-            Phase.Scanning -> finish(end.message + " 읽은 데까지 저장했습니다.", alone = true)
+            Phase.Scanning -> finish(end.message)
             Phase.Home, Phase.Saving -> Unit
         }
     }
@@ -282,13 +295,22 @@ class ScanModel(private val context: Context) {
         if (phase != Phase.Scanning) return
         reading = !front && contentVisible
         runner?.read(reading)
-        window.visible(!front)
+        window.visible(reading)
     }
 
-    private fun update(found: List<Checklist>) {
-        pokemon = found
+    private fun update(state: ScanState) {
+        pokemon = state.pokemon
+        unread = state.unread
+        if (phase == Phase.Saving) service?.saving(unread)
         if (phase != Phase.Scanning) return
-        val progress = ScanProgress.of(found) ?: return
+        val progress = ScanProgress.of(state.pokemon)
+        if (progress == null || state.late || state.newcomer != null) {
+            // No sound as long as it is not certain which Pokémon is on the screen.
+            missed = null
+            val newcomer = state.newcomer.takeUnless { state.late }
+            show(newcomer?.state(missed = null) ?: StatusWindow.State(late = state.late))
+            return
+        }
         val signal = signals.next(progress)
         missed = signal.missed
         val tone = when (signal.sound) {
@@ -307,8 +329,11 @@ class ScanModel(private val context: Context) {
         window.show(state)
     }
 
-    /** `alone`: the scan ended without the user asking for it in this app, so a sound says so. */
-    private fun finish(reason: String?, alone: Boolean) {
+    /**
+     * `reason`: why the scan ended without the user asking for it in this app, which a sound tells too. `advice` goes
+     * with it once the scan is saved.
+     */
+    private fun finish(reason: String?, advice: String? = null) {
         val runner = runner
         val file = file
         if (phase != Phase.Scanning || runner == null || file == null) return
@@ -316,7 +341,7 @@ class ScanModel(private val context: Context) {
         reading = false
         started = null
         message = reason
-        if (alone && sound) sounds.play(Sounds.Tone.Ended)
+        if (reason != null && sound) sounds.play(Sounds.Tone.Ended)
         device?.stop()
         device = null
         runner.measure { it.stopped = reason ?: "사용자가 중지" }
@@ -324,6 +349,7 @@ class ScanModel(private val context: Context) {
         capture = null
         window.close()
         // The service stays until the file is written: the screens still waiting are read first, behind the game.
+        service?.saving(unread)
         runner.finish(file) { result ->
             main.post {
                 this.runner = null
@@ -335,12 +361,13 @@ class ScanModel(private val context: Context) {
                 ScanFiles.changed(context)
                 val error = result.exceptionOrNull()
                 if (error == null) {
+                    message = reason?.let { listOfNotNull(it, "읽은 데까지 저장했습니다.", advice).joinToString(" ") }
                     opened = saved.firstOrNull { it.file.name == file.name }
                 } else {
-                    message = "저장하지 못했습니다: ${error.described}"
+                    message = "저장하지 못했습니다: ${error.described}. $KEPT"
                 }
-                release?.invoke()
-                release = null
+                service?.release()
+                service = null
             }
         }
     }
@@ -362,22 +389,47 @@ class ScanModel(private val context: Context) {
         ScanFiles.changed(context)
     }
 
-    /** A scan the app was stopped in the middle of: what was read until then becomes a file. */
-    private fun recover() {
-        for (folder in ScanFiles.working(context).listFiles() ?: emptyArray()) {
-            val manifest = File(folder, ScanFile.MANIFEST)
-            val found = runCatching { Manifest.decoded(manifest.readBytes()) }.getOrNull()
-            if (found != null && found.seconds > 0) {
-                found.measured.stopped = "앱이 도중에 꺼짐"
-                val packed = runCatching {
-                    manifest.writeBytes(found.encoded())
-                    val scans = ScanFiles.folder(context).apply { mkdirs() }
-                    ScanFile.pack(folder, File(scans, folder.name + ScanFile.SUFFIX))
-                }
-                if (packed.isSuccess) message = "지난 스캔 도중에 앱이 꺼졌습니다. 그때까지 읽은 것은 아래에 저장해 두었습니다."
-            }
-            folder.deleteRecursively()
+    /**
+     * Scans that the app was ended in the middle of. Their pictures that were still waiting are read now, and then
+     * each becomes a file. When the app is ended in this too, the next start goes on where it was.
+     */
+    private fun takeUp() {
+        val folders = ScanFiles.working(context).listFiles()?.sorted().orEmpty()
+        if (folders.isEmpty()) return
+        phase = Phase.Saving
+        leftOver = true
+        takeUp(folders, Executors.newSingleThreadExecutor { Thread(it, "boxscan.left") }, TextReader(), 0, null)
+    }
+
+    /** One folder after the other. `count` of them became files; `problem` is why another one did not. */
+    private fun takeUp(
+        folders: List<File>, queue: ExecutorService, reader: TextReader, count: Int, problem: Throwable?,
+    ) {
+        val folder = folders.firstOrNull()
+        if (folder == null) {
+            reader.close()
+            queue.shutdown()
+            tookUp(count, problem)
+            return
         }
+        val file = File(ScanFiles.folder(context).apply { mkdirs() }, folder.name + ScanFile.SUFFIX)
+        ScanWriter.takeUp(folder, file, queue, reader, { state -> main.post { update(state) } }) { result ->
+            main.post {
+                val more = if (result.getOrNull() != null) 1 else 0
+                takeUp(folders.drop(1), queue, reader, count + more, result.exceptionOrNull() ?: problem)
+            }
+        }
+    }
+
+    private fun tookUp(count: Int, problem: Throwable?) {
+        phase = Phase.Home
+        leftOver = false
+        pokemon = emptyList()
+        unread = 0
+        if (count > 0) message = "지난 스캔이 끝나기 전에 앱이 꺼졌습니다. 그때까지 찍은 화면을 읽어 아래에 저장해 두었습니다."
+        if (problem != null) message = "지난 스캔을 저장하지 못했습니다: ${problem.described}. $KEPT"
+        refresh()
+        ScanFiles.changed(context)
     }
 
     /** Made-up scans, for looking at the screens without a game (debug builds only, see Pretend). */
@@ -392,6 +444,7 @@ class ScanModel(private val context: Context) {
 
     private companion object {
         val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss", Locale.ROOT)
+        const val KEPT = "찍은 화면은 지우지 않았으니, 저장 공간을 확인하고 앱을 껐다가 다시 열어 주세요."
     }
 }
 
@@ -409,7 +462,7 @@ fun Checklist.state(missed: Checklist?) = StatusWindow.State(
     screens = Checklist.Screen.entries.filter { it in wanted || it == Checklist.Screen.Moves }
         .map { StatusWindow.Mark(it.title, it in read) },
     complete = complete,
-    missed = missed?.let { one -> "앞 포켓몬: ${one.missing.joinToString("·") { it.title }} 못 읽음" },
+    missed = missed?.let { one -> one.missing.joinToString("·") { it.title } },
     count = number,
 )
 

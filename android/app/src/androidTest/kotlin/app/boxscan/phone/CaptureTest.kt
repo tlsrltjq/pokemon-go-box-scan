@@ -106,8 +106,8 @@ class CaptureTest {
         assertEquals(saved.manifest, ScanFile.manifest(saved.file))
         assertEquals(BuildConfig.RECOGNIZER, saved.manifest.recognizer)
         assertTrue("screens ${measured.screens}", measured.screens > 0)
-        assertTrue("text ${measured.textRuns}", measured.textRuns > 0)
-        assertEquals(measured.textRuns, measured.textRunsBehind)
+        // Behind the other app; what was still waiting then is read after the stop.
+        assertTrue("text ${measured.textRunsBehind}", measured.textRunsBehind in 1..measured.textRuns)
         assertEquals(measured.textError.orEmpty(), 0, measured.textFailures)
         assertEquals("사용자가 중지", measured.stopped)
         assertTrue("${measured.screenFormat}", Regex("""720×\d+ RGBA_8888""").matches(measured.screenFormat.orEmpty()))

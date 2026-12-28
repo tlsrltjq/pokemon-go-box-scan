@@ -47,19 +47,24 @@ class FilesTest {
         val roots = rows(DocumentsContract.buildRootsUri(ScanFiles.AUTHORITY))
         assertEquals(listOf("박스 스캔"), roots.map { it[Root.COLUMN_TITLE] })
         val root = roots[0].getValue(Root.COLUMN_DOCUMENT_ID).orEmpty()
-        assertEquals(Root.FLAG_LOCAL_ONLY.toString(), roots[0][Root.COLUMN_FLAGS])  // nothing can be made or put there
+        // Nothing can be made or put there.
+        assertEquals("${Root.FLAG_LOCAL_ONLY or Root.FLAG_SUPPORTS_RECENTS}", roots[0][Root.COLUMN_FLAGS])
 
         val place = rows(DocumentsContract.buildDocumentUri(ScanFiles.AUTHORITY, root))
         assertEquals(listOf(Document.MIME_TYPE_DIR), place.map { it[Document.COLUMN_MIME_TYPE] })
 
         val children = rows(DocumentsContract.buildChildDocumentsUri(ScanFiles.AUTHORITY, root))
-        val mine = children.filter { it[Document.COLUMN_DISPLAY_NAME] == scan.name }
+        // The picker cuts a long name off, so the time comes first there.
+        val mine = children.filter { it[Document.COLUMN_DISPLAY_NAME] == "1월 15일 8시 00분 박스 스캔.boxscan" }
         assertEquals(children.toString(), 1, mine.size)
         assertEquals(ScanFiles.MIME, mine[0][Document.COLUMN_MIME_TYPE])
         assertEquals("5", mine[0][Document.COLUMN_SIZE])
         assertEquals("0", mine[0][Document.COLUMN_FLAGS])  // not to be written, renamed or removed
         val names = children.map { it[Document.COLUMN_DISPLAY_NAME].orEmpty() }
         assertTrue(names.toString(), names.all { it.endsWith(".boxscan") })
+        val recent = rows(DocumentsContract.buildRecentDocumentsUri(ScanFiles.AUTHORITY, root))
+        assertEquals(children.take(10), recent)
+        assertEquals("other.boxscan", ScanFiles.title("other.boxscan"))
     }
 
     @Test

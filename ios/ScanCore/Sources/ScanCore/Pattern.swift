@@ -58,3 +58,28 @@ func similarity(_ first: String, _ second: String) -> Double {
     }
     return 2 * Double(matching(0..<a.count, 0..<b.count)) / Double(a.count + b.count)
 }
+
+private let initials = Array("ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ".unicodeScalars)
+private let finals = Array("ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ".unicodeScalars)
+private let medials = Array("ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ".unicodeScalars)
+
+/// A name letter by letter (자모), as boxscan/scan/hangul.py takes it apart: 뮤츠 is ㅁㅠㅊㅡ.
+func letters(_ name: String) -> String {
+    var found = String.UnicodeScalarView()
+    for scalar in name.unicodeScalars {
+        let code = Int(scalar.value) - 0xAC00
+        guard (0..<11172).contains(code) else {
+            found.append(scalar)
+            continue
+        }
+        found.append(initials[code / 588])
+        found.append(medials[code % 588 / 28])
+        if code % 28 > 0 { found.append(finals[code % 28 - 1]) }
+    }
+    return String(found)
+}
+
+/// One name read twice, of which one letter in four may be misread (hangul.NAME_SIMILARITY).
+func sameName(_ first: String, _ second: String) -> Bool {
+    first == second || similarity(letters(first), letters(second)) >= 0.75
+}

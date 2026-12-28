@@ -19,7 +19,7 @@ enum Grouping {
         var groups: [[ScreenReading]] = []
         for (index, frame) in frames.enumerated() {
             if let current = groups.last,
-               !(conflicts(current, frame) && confirmed(current, frames[(index + 1)...])) {
+               !(conflicts(current, frame) && confirmed(current, frames[(index + 1)...]) == true) {
                 groups[groups.count - 1].append(frame)
             } else {
                 groups.append([frame])
@@ -28,17 +28,33 @@ enum Grouping {
         return groups
     }
 
-    /// Whether the next screen with a value conflicts with the group too; one stray reading starts no new Pokémon.
-    private static func confirmed(_ group: [ScreenReading], _ following: ArraySlice<ScreenReading>) -> Bool {
-        for frame in following {
-            if frame.cp != nil || frame.maxHP != nil || frame.species != nil || frame.code != nil {
-                return conflicts(group, frame)
+    /// The last screens, from one on that seems to show another Pokémon than the group they are in, as long as no
+    /// later one says whether it was only misread. Empty when all is decided.
+    static func undecided(_ frames: [ScreenReading]) -> [ScreenReading] {
+        guard let group = groups(frames).last else { return [] }
+        for index in max(1, group.lastIndex(where: decides) ?? 1)..<max(1, group.count) {
+            let before = Array(group[..<index])
+            if conflicts(before, group[index]), confirmed(before, group[(index + 1)...]) == nil {
+                return Array(group[index...])
             }
+        }
+        return []
+    }
+
+    private static func decides(_ frame: ScreenReading) -> Bool {
+        frame.cp != nil || frame.maxHP != nil || frame.species != nil || frame.code != nil
+    }
+
+    /// Whether the next screen with a value conflicts with the group too; one stray reading starts no new Pokémon.
+    /// Nil when no such screen has come yet.
+    private static func confirmed(_ group: [ScreenReading], _ following: ArraySlice<ScreenReading>) -> Bool? {
+        for frame in following {
+            if decides(frame) { return conflicts(group, frame) }
             guard let fast = frame.fast else { continue }
             if conflicts(group, frame) { return true }
             if vote(group.compactMap(\.fast))?.value == fast { return false }
         }
-        return false
+        return nil
     }
 
     private static func conflicts(_ group: [ScreenReading], _ frame: ScreenReading) -> Bool {
@@ -49,11 +65,15 @@ enum Grouping {
         }
         if let fast = frame.fast, let seen = vote(group.compactMap(\.fast)), seen.votes >= 2, fast != seen.value,
            similarity(fast, seen.value) < 0.75 { return true }
-        for key in [\ScreenReading.species, \ScreenReading.code] {
-            let seen = Set(group.compactMap { $0[keyPath: key] })
-            if let value = frame[keyPath: key], !value.isEmpty, !seen.isEmpty, !seen.contains(value) { return true }
-        }
-        return false
+        // The computer puts a misread species right with the list of all species before it groups the screens
+        // (analysis.correct_species_names). There is no such list here.
+        return isNew(frame.species, group.compactMap(\.species), same: sameName)
+            || isNew(frame.code, group.compactMap(\.code), same: ==)
+    }
+
+    private static func isNew(_ value: String?, _ seen: [String], same: (String, String) -> Bool) -> Bool {
+        guard let value, !value.isEmpty, !seen.isEmpty, !seen.contains(value) else { return false }
+        return !Set(seen).contains { same(value, $0) }
     }
 
     /// One CP is the other with its last digit cut off (2787 read as 278 behind the Pokémon).

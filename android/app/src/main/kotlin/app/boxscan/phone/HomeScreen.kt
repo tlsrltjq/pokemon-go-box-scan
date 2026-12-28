@@ -57,6 +57,7 @@ fun HomeScreen(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> Unit)
             Header()
             PageContent(padding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 40.dp)) {
                 model.message?.let { Notice(it) }
+                if (model.phase == ScanModel.Phase.Saving) Saving(model)
                 NewScan(model, onStart, onAllowWindow)
                 if (model.saved.isNotEmpty()) SavedScans(model)
             }
@@ -90,6 +91,27 @@ private fun Header() {
     }
 }
 
+/** The scan is over but not in a file yet: how much is left, and that nothing has to be done. */
+@Composable
+private fun Saving(model: ScanModel) {
+    Card(title = if (model.leftOver) "지난 스캔을 저장하는 중" else "스캔을 저장하는 중") {
+        Text(
+            if (model.unread > 0) "남은 화면 ${model.unread}장을 읽고 있습니다" else "곧 끝납니다",
+            style = Type.body,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            if (model.leftOver) {
+                "지난 스캔이 끝나기 전에 앱이 꺼져서, 그때 찍어 둔 화면을 마저 읽습니다. 이 앱을 열어 두면 끝까지 읽습니다."
+            } else {
+                "넘기는 속도를 휴대폰이 따라가지 못한 만큼은 이렇게 끝난 뒤에 읽습니다. 다 읽으면 저장한 스캔이 열립니다."
+            },
+            color = colours.quiet,
+            style = Type.footnote,
+        )
+    }
+}
+
 @Composable
 private fun NewScan(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> Unit) {
     Card(title = "포켓몬마다 이 순서로 보여 주세요") {
@@ -103,13 +125,16 @@ private fun NewScan(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> 
         SwitchRow("소리로 알리기", model.sound) { model.sound = it }
         ShapeChooser(model.shape) { model.shape = it }
         if (model.shape != StatusWindow.Shape.None && !model.windowAllowed) {
-            Notice("게임 위에 창을 띄우려면 ‘다른 앱 위에 표시’를 허용해야 합니다. 허용하지 않아도 소리로 알려 줍니다.")
+            Notice(
+                "게임 위에 창을 띄우려면 ‘다른 앱 위에 표시’를 허용해야 합니다. 아래 버튼을 누르면 나오는 목록에서 " +
+                    "‘박스 스캔’을 찾아 켜 주세요. 허용하지 않아도 소리로 알려 줍니다.",
+            )
             QuietButton("허용하러 가기", onClick = onAllowWindow)
         }
         SwitchRow("모두 이로치", model.allShiny, caption = "게임에서 ‘이로치’로 검색한 상태로 찍을 때만") { model.allShiny = it }
         MainButton(
             when (model.phase) {
-                ScanModel.Phase.Saving -> "남은 화면을 읽고 저장하는 중"
+                ScanModel.Phase.Saving -> if (model.unread > 0) "저장하는 중 · 남은 화면 ${model.unread}장" else "저장하는 중"
                 ScanModel.Phase.Starting -> "화면 공유를 기다리는 중"
                 else -> "스캔 시작"
             },

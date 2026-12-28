@@ -48,7 +48,7 @@ data class Measurements(
     // Does the window cover what must be read?
     var window: String? = null,
     @SerialName("window_size") var windowSize: String? = null,
-    var details: Int = 0,  // screens that showed the HP
+    var details: Int = 0,  // screens that showed the HP, not scrolled down
     @SerialName("details_unread") var detailsUnread: Int = 0,  // the CP was not read on them
     var appraised: Int = 0,
     @SerialName("appraised_unread") var appraisedUnread: Int = 0,  // the Pokémon was never named
@@ -103,6 +103,19 @@ object ScanFile {
 
     fun picture(frame: Int): String = String.format(Locale.ROOT, "frame-%03d.jpg", frame)
 
+    /** Writes a file in one step: when the app ends in the middle, the old one is still there. */
+    fun replace(target: File, data: ByteArray) {
+        val partial = File(target.path + ".partial")
+        partial.writeBytes(data)
+        move(partial, target)
+    }
+
+    private fun move(partial: File, target: File) {
+        if (partial.renameTo(target)) return
+        target.delete()
+        if (!partial.renameTo(target)) throw IOException("${target.name}: 파일을 옮기지 못함")
+    }
+
     fun pack(folder: File, target: File) {
         val names = folder.list() ?: emptyArray()
         val pictures = names.filter { it.startsWith("frame-") && it.endsWith(".jpg") }.sorted()
@@ -121,8 +134,7 @@ object ScanFile {
                 zip.closeEntry()
             }
         }
-        target.delete()
-        if (!partial.renameTo(target)) throw IOException("${target.name}: 파일을 옮기지 못함")
+        move(partial, target)
     }
 
     /** The manifest of a packed file, without reading the rest. */

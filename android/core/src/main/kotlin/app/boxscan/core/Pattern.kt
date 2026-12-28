@@ -68,3 +68,23 @@ internal fun similarity(first: String, second: String): Double {
     }
     return 2.0 * matching(0, a.size, 0, b.size) / (a.size + b.size)
 }
+
+private const val INITIALS = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+private const val FINALS = "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
+
+/** A name letter by letter (자모), as boxscan/scan/hangul.py takes it apart: 뮤츠 is ㅁㅠㅊㅡ. */
+internal fun letters(name: String): String = buildString {
+    for (char in name) {
+        val code = char.code - 0xAC00
+        if (code !in 0 until 11172) {
+            append(char)
+            continue
+        }
+        append(INITIALS[code / 588]).append('ㅏ' + code % 588 / 28)
+        if (code % 28 > 0) append(FINALS[code % 28 - 1])
+    }
+}
+
+/** One name read twice, of which one letter in four may be misread (hangul.NAME_SIMILARITY). */
+internal fun sameName(first: String, second: String): Boolean =
+    first == second || similarity(letters(first), letters(second)) >= 0.75

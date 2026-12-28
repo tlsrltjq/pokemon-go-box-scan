@@ -182,12 +182,17 @@ enum StatusPicture {
             : state.complete ? UIColor(red: 0.11, green: 0.48, blue: 0.25, alpha: 1) : UIColor(Palette.teal)
         ground.setFill()
         UIRectFill(CGRect(origin: .zero, size: size))
-        let title = state.missed ?? state.name.map { state.complete ? "\($0) 다 읽음" : $0 } ?? "상세 화면을 열어 주세요"
         let strip = shape == .strip
+        // The strip has room for some eleven letters beside its marks.
+        let warning = strip ? state.missed.map { "앞: \($0) 빠짐" } : state.warning
+        let late = strip ? "나중에 읽음" : ScanActivity.ContentState.lateWords
+        let known = warning ?? state.name.map { state.complete ? "\($0) 다 읽음" : $0 }
+            ?? (strip ? "상세 화면 열기" : "상세 화면을 열어 주세요")
+        let title = state.late ? late : known
         let marks = CGRect(x: 10, y: strip ? 8 : 42, width: strip ? 240 : size.width - 20, height: strip ? 32 : 32)
-        text(title, UIFont.systemFont(ofSize: strip ? 20 : 18, weight: .bold), .white, .left,
-             strip ? CGRect(x: 264, y: 11, width: size.width - 274, height: 26)
-                 : CGRect(x: 12, y: 10, width: size.width - 24, height: 24))
+        let line = strip ? CGRect(x: 264, y: 11, width: size.width - 274, height: 26)
+            : CGRect(x: 12, y: 10, width: size.width - 24, height: 24)
+        text(title, fitting(title, strip ? 20 : 18, line.width), .white, .left, line)
         let gap: CGFloat = 6, count = CGFloat(state.screens.count)
         let piece = (marks.width - gap * (count - 1)) / count
         for (index, screen) in state.screens.enumerated() {
@@ -207,6 +212,13 @@ enum StatusPicture {
                  CGRect(x: box.minX, y: box.midY - 11, width: box.width, height: 22))
         }
         return buffer
+    }
+
+    /// A bold font of this size, or a smaller one when the words need more than this width.
+    private static func fitting(_ words: String, _ size: CGFloat, _ width: CGFloat) -> UIFont {
+        let font = UIFont.systemFont(ofSize: size, weight: .bold)
+        let needed = (words as NSString).size(withAttributes: [.font: font]).width
+        return needed <= width ? font : font.withSize(max(13, (size * width / needed).rounded(.down)))
     }
 
     private static func text(_ text: String, _ font: UIFont, _ colour: UIColor, _ alignment: NSTextAlignment,

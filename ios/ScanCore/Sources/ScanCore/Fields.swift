@@ -16,6 +16,14 @@ struct TextLine: Codable, Equatable {
     var centreY: Double { top + height / 2 }
 }
 
+/// The lines on one saved screen, a line of ocr.jsonl.
+struct TextFrame: Codable, Equatable {
+    var frame: Int
+    var width: Int
+    var height: Int
+    var lines: [TextLine]
+}
+
 /// What one saved screen shows, as far as the phone needs it to say which screens of a Pokémon have been read.
 /// The computer reads the values again from the same lines when the scan is brought over.
 struct ScreenReading: Equatable {
@@ -34,6 +42,8 @@ struct ScreenReading: Equatable {
     var moves: [Move] = []
     var maxState: String?
     var maxMoves: [String] = []
+    /// Moves whose name was read but not the power at the right of it.
+    var moveNames: [Move] = []
 
     var seconds: Double { Double(frame - 1) }
     var fast: String? { moves.first { $0.role == .fast }?.name }
@@ -45,7 +55,7 @@ enum Fields {
     private static let cp = Pattern(#"[cC][pP]\s*(\d{3,4})\b"#)
     private static let hp = Pattern(#"(\d{1,3})\s*/\s*(\d{1,3})\s*[Hh][Pp]"#)
     private static let species = Pattern(
-        #"이\s+(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)"#)
+        #"(?:이\s+|^이)(\S.*?)\s*\((?:(?:을|를)\)(?:를|을)?\s*잡은|(?:은|는)\)(?:는|은)?\s*\d{4}\s*[-•.]\s*\d)"#)
     private static let lucky = Pattern(#"반짝반짝\s*포"#)
     private static let dynamax = Pattern(#"^다이맥스$"#)
     private static let gigantamax = Pattern(#"^거다이맥"#)
@@ -70,13 +80,18 @@ enum Fields {
     private static let middleCost = Pattern(#"^[^가-힣]{0,3}\d{1,3}$"#)
     private static let moveHeader = Pattern(#"체육관|채육관|제육|레이드|레미드"#)
     private static let statusBar = 0.1
+    // The words of the app's own window, which is in the pictures (ios/BoxScan/StatusWindow.swift).
+    private static let windowMarks: Set<String> = ["상세", "기술", "조사", "맥스"]
+    private static let windowFirstMark = Pattern(#"^상세(?:\s|$)"#)
+    private static let head = 0.9
     private static let buttons: Set<String> = [
         "해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화",
         "사용한다", "사용하다"]
 
     static func read(_ lines: [TextLine], frame: Int, width: Int) -> ScreenReading {
         var found = ScreenReading(frame: frame)
-        found.moves = moves(lines, width: Double(width))
+        let rows = moves(lines, width: Double(width))
+        (found.moves, found.moveNames) = (rows.powered, rows.names)
         found.maxMoves = maxMoves(lines, width: Double(width))
         found.nickname = nickname(lines)
         found.code = code(lines, nickname: found.nickname)
@@ -96,16 +111,32 @@ enum Fields {
         return found
     }
 
-    /// Move rows with a power at the right, top to bottom (fields.parse_moves). Names read without a power are left
-    /// to the computer, which knows what each species can learn.
-    static func moves(_ lines: [TextLine], width: Double) -> [ScreenReading.Move] {
-        struct Row { var name: String, plus: Bool, y: Double, height: Double }
+    /// Whether a detail screen stands as it opened. The CP is 0.89 of the width above the HP line, which then lies one
+    /// width down. Once the user scrolls to the moves the CP is out of the picture first, and nothing covers it.
+    static func headShown(_ text: TextFrame) -> Bool {
+        guard let line = text.lines.first(where: { hp.matches($0.text) }) else { return false }
+        return line.top >= head * Double(text.width)
+    }
+
+    /// The rows with a power at the right, and those whose name alone was read.
+    struct Moves {
+        var powered: [ScreenReading.Move], names: [ScreenReading.Move]
+    }
+
+    private struct Row { var name: String, plus: Bool, y: Double, height: Double, alone: Bool }
+
+    /// Move rows, top to bottom (fields.parse_moves). The small digits of the power are missed more often than the
+    /// name. The computer then takes the name when the species can learn the move; the phone has no list of these and
+    /// counts every name.
+    static func moves(_ lines: [TextLine], width: Double) -> Moves {
+        let maxPart = lines.filter { maxHeader.matches($0.text.stripped) }.map(\.centreY).min() ?? Double.infinity
         var rows: [Row] = []
         for (index, line) in lines.enumerated() {
-            var name = nameEdges.removed(from: line.text.stripped)
+            var name = nameEdges.removed(from: line.text.stripped), spaced = false
             if !moveName.matches(name) {
                 let compact = spaces.removed(from: name)  // "오버히 트" for 오버히트
-                if moveName.matches(compact) { name = compact }
+                spaced = moveName.matches(compact)
+                if spaced { name = compact }
             }
             if name.hasPrefix("만"),
                Pattern(#"(?<!\d)1[0O]\s*"# + NSRegularExpression.escapedPattern(for: name)).matches(line.text) {
@@ -120,7 +151,21 @@ enum Fields {
             if sameRow.contains(where: {
                 0.3 * width < $0.left && $0.right < 0.7 * width && middleCost.matches($0.text.stripped)
             }) { continue }
-            let powers = sameRow.filter { $0.left > 0.7 * width }.compactMap { power.search($0.text.stripped) }
+            let atRight = sameRow.filter { $0.left > 0.7 * width }
+            let powers = atRight.compactMap { power.search($0.text.stripped) }
+            if atRight.isEmpty {
+                // The app's own window has its marks below the name, its strip to the left of it.
+                let marks = lines.filter {
+                    0 < $0.centreY - line.centreY && $0.centreY - line.centreY <= 3 * line.height
+                } + sameRow.filter { $0.left < line.left }
+                let inWindow = windowMarks.contains(name)
+                    || marks.contains { windowFirstMark.matches($0.text.stripped) }
+                if !spaced, !inWindow, !plusName.matches(line.text),
+                   !maxMove.matches(name), line.centreY < maxPart {
+                    rows.append(Row(name: name, plus: false, y: line.centreY, height: line.height, alone: true))
+                }
+                continue
+            }
             guard powers.count == 1 else { continue }
             var mega = false
             if powers[0][2] != nil {
@@ -130,19 +175,33 @@ enum Fields {
                 }
             }
             rows.append(Row(name: name, plus: plusName.matches(line.text) || mega, y: line.centreY,
-                            height: line.height))
+                            height: line.height, alone: false))
         }
         rows = rows.enumerated().sorted { ($0.element.y, $0.offset) < ($1.element.y, $1.offset) }.map(\.element)
-        guard let last = rows.last else { return [] }
+        let powered = rows.filter { !$0.alone }, names = rows.filter { $0.alone }
         // The tab header is the lowest line with its words that still has move rows below it.
-        let header = lines.filter { moveHeader.matches($0.text) }.map(\.centreY).filter { $0 < last.y }.max()
-        let shown = rows.filter { header == nil || $0.y > header! }
-        return shown.map { row in
+        let headers = lines.filter { moveHeader.matches($0.text) }.map(\.centreY)
+        func header(of rows: [Row]) -> Double? {
+            guard let last = rows.last else { return nil }
+            return headers.filter { $0 < last.y }.max()
+        }
+        let overNames = header(of: names)
+        return Moves(
+            powered: roles(powered, header: header(of: powered), all: powered),
+            // Without the header it is not known which move a name is; other captions look the same.
+            names: overNames == nil ? [] : roles(names, header: overNames, all: rows))
+    }
+
+    /// The normal attack is the first of `all` rows, right below the header.
+    private static func roles(_ rows: [Row], header: Double?, all: [Row]) -> [ScreenReading.Move] {
+        let top = header ?? -Double.infinity
+        let first = all.first(where: { $0.y > top })?.y
+        return rows.filter { $0.y > top }.map { row in
             let role: ScreenReading.Move.Role
             if row.plus {
                 role = .megaPlus
             } else if let header {
-                role = row.y == shown[0].y && row.y - header <= 3 * row.height ? .fast : .charged
+                role = row.y == first && row.y - header <= 3 * row.height ? .fast : .charged
             } else {
                 role = .unknown
             }

@@ -275,14 +275,22 @@ fun ScreenMarks(pokemon: Checklist, modifier: Modifier = Modifier) {
     Wrapping(5.dp, modifier) {
         Checklist.Screen.entries.filter { it in pokemon.wanted }.forEach { screen ->
             val read = screen in pokemon.read
+            // Its pictures are not all read yet, so nothing is known to be missing.
+            val waiting = !read && pokemon.unread
+            val (ground, ink) = when {
+                read -> colours.doneSoft to colours.doneText
+                waiting -> colours.ground to colours.quiet
+                else -> colours.warnSoft to colours.warnText
+            }
+            val spoken = if (read) "읽음" else if (waiting) "아직 안 읽음" else "못 읽음"
             Text(
                 screen.title,
-                Modifier.background(if (read) colours.doneSoft else colours.warnSoft, RoundedCornerShape(5.dp))
+                Modifier.background(ground, RoundedCornerShape(5.dp))
                     .padding(horizontal = 7.dp, vertical = 3.dp)
-                    .clearAndSetSemantics { contentDescription = "${screen.title} ${if (read) "읽음" else "못 읽음"}" },
-                color = if (read) colours.doneText else colours.warnText,
+                    .clearAndSetSemantics { contentDescription = "${screen.title} $spoken" },
+                color = ink,
                 style = Type.caption,
-                fontWeight = if (read) FontWeight.SemiBold else FontWeight.Bold,
+                fontWeight = if (read || waiting) FontWeight.SemiBold else FontWeight.Bold,
                 softWrap = false,
                 maxLines = 1,
             )

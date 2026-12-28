@@ -33,7 +33,7 @@ struct Measurements: Codable, Equatable {
     // Does the window cover what must be read?
     var window: String?
     var windowSize: String?
-    var details = 0  // screens that showed the HP
+    var details = 0  // screens that showed the HP, not scrolled down
     var detailsUnread = 0  // the CP was not read on them
     var appraised = 0
     var appraisedUnread = 0  // the Pokémon was never named

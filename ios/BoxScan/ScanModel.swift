@@ -25,6 +25,10 @@ final class ScanModel: ObservableObject {
     @Published private(set) var phase = Phase.home
     @Published private(set) var pokemon: [Checklist] = []
     @Published private(set) var missed: Checklist?
+    /// Pictures whose text is still to be read: when the reading gets behind, the rest is read when the scan is over.
+    @Published private(set) var unread = 0
+    /// While saving: it is a scan from before, which the app was ended in the middle of.
+    @Published private(set) var leftOver = false
     /// The game is in front, so the screen is being read.
     @Published private(set) var reading = false
     @Published private(set) var started: Date?
@@ -63,7 +67,7 @@ final class ScanModel: ObservableObject {
                 if let size { $0.windowSize = size }
             }
         }
-        recover()
+        takeUp()
         load()
     }
 
@@ -73,7 +77,7 @@ final class ScanModel: ObservableObject {
         guard phase == .home else { return }
         message = ScreenCapture.unavailable
         guard message == nil else { return }
-        (pokemon, missed, signals, shown) = ([], nil, Signals(), nil)
+        (pokemon, missed, unread, signals, shown) = ([], nil, 0, Signals(), nil)
         phase = .starting
         do {
             try sounds.begin()
@@ -84,12 +88,12 @@ final class ScanModel: ObservableObject {
                 folder: Self.working.appendingPathComponent(name),
                 manifest: Manifest(app: Self.version, system: "iOS \(UIDevice.current.systemVersion)",
                                    recognizer: "", created: created, allShiny: allShiny))
-            runner.changed = { [weak self] found in
-                DispatchQueue.main.async { self?.update(found) }
+            runner.changed = { [weak self] state in
+                DispatchQueue.main.async { self?.update(state) }
             }
             runner.limit = { [weak self] in
                 DispatchQueue.main.async {
-                    self?.finish("10분을 다 읽어서 저장했습니다. 이어서 하려면 다시 시작해 주세요.", alone: true)
+                    self?.finish("10분이 다 되어 스캔을 끝냈습니다.", advice: "이어서 하려면 다시 시작해 주세요.")
                 }
             }
             self.runner = runner
@@ -109,10 +113,7 @@ final class ScanModel: ObservableObject {
         capture.choose()
     }
 
-    func stop() {
-        guard phase == .scanning else { return }
-        finish(nil, alone: false)
-    }
+    func stop() { finish(nil) }
 
     private func captureStarted(_ source: String) {
         guard phase == .starting else { return }
@@ -133,7 +134,7 @@ final class ScanModel: ObservableObject {
     private func captureEnded(_ end: CaptureEnd) {
         switch phase {
         case .starting: fail(end.byUser ? nil : end.message)
-        case .scanning: finish(end.message + " 읽은 데까지 저장했습니다.", alone: true)
+        case .scanning: finish(end.message)
         case .home, .saving: break
         }
     }
@@ -145,9 +146,16 @@ final class ScanModel: ObservableObject {
         if !front { window.check() }
     }
 
-    private func update(_ found: [Checklist]) {
-        pokemon = found
-        guard phase == .scanning, let progress = ScanProgress(found) else { return }
+    private func update(_ state: ScanState) {
+        (pokemon, unread) = (state.pokemon, state.unread)
+        guard phase == .scanning else { return }
+        guard !state.late, state.newcomer == nil, let progress = ScanProgress(state.pokemon) else {
+            // No sound as long as it is not certain which Pokémon is on the screen.
+            missed = nil
+            let newcomer = state.late ? nil : state.newcomer
+            show(newcomer?.state(missed: nil) ?? .init(late: state.late))
+            return
+        }
         let signal = signals.next(progress)
         missed = signal.missed
         if sound, let tone = signal.sound {
@@ -163,13 +171,14 @@ final class ScanModel: ObservableObject {
         if let activity { Task { await activity.update(ActivityContent(state: state, staleDate: nil)) } }
     }
 
-    /// `alone`: the scan ended without the user asking for it in this app, so a sound says so.
-    private func finish(_ reason: String?, alone: Bool) {
+    /// `reason`: why the scan ended without the user asking for it in this app, which a sound tells too. `advice` goes
+    /// with it once the scan is saved.
+    private func finish(_ reason: String?, advice: String? = nil) {
         guard phase == .scanning, let runner, let file else { return }
         phase = .saving
         reading = false
         message = reason
-        if alone, sound { sounds.play(.ended) }
+        if reason != nil, sound { sounds.play(.ended) }
         device?.stop()
         device = nil
         let stopped = reason ?? "사용자가 중지"
@@ -187,8 +196,13 @@ final class ScanModel: ObservableObject {
                 sounds.end()
                 load()
                 switch result {
-                case .success: path = saved.filter { $0.url.lastPathComponent == file.lastPathComponent }
-                case .failure(let error): message = "저장하지 못했습니다: \(error.localizedDescription)"
+                case .success:
+                    if let reason {
+                        message = [reason, "읽은 데까지 저장했습니다.", advice].compactMap { $0 }.joined(separator: " ")
+                    }
+                    path = saved.filter { $0.url.lastPathComponent == file.lastPathComponent }
+                case .failure(let error):
+                    message = "저장하지 못했습니다: \(error.localizedDescription) \(Self.kept)"
                 }
                 mayRest()
             }
@@ -222,6 +236,7 @@ final class ScanModel: ObservableObject {
 
     private static let folder = URL.documentsDirectory
     private static let working = URL.applicationSupportDirectory.appendingPathComponent("scans")
+    private static let kept = "찍은 화면은 지우지 않았으니, 저장 공간을 확인하고 앱을 껐다가 다시 열어 주세요."
     private static let stamp: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -249,24 +264,52 @@ final class ScanModel: ObservableObject {
         load()
     }
 
-    /// A scan the app was stopped in the middle of: what was read until then becomes a file.
-    private func recover() {
+    /// Scans that the app was ended in the middle of. Their pictures that were still waiting are read now, and then
+    /// each becomes a file. When the app is ended in this too, the next start goes on where it was.
+    private func takeUp() {
         for activity in Activity<ScanActivity>.activities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
         let folders = (try? FileManager.default.contentsOfDirectory(at: Self.working, includingPropertiesForKeys: nil))
             ?? []
-        for folder in folders {
-            let manifest = folder.appendingPathComponent(ScanFile.manifest)
-            if var found = (try? Data(contentsOf: manifest)).flatMap({ try? Manifest($0) }), found.seconds > 0 {
-                found.measured.stopped = "앱이 도중에 꺼짐"
-                try? found.encoded().write(to: manifest)
-                let name = folder.lastPathComponent
-                try? ScanFile.pack(folder, to: Self.folder.appendingPathComponent(name).appendingPathExtension("boxscan"))
-                message = "지난 스캔 도중에 앱이 꺼졌습니다. 그때까지 읽은 것은 아래에 저장해 두었습니다."
-            }
-            try? FileManager.default.removeItem(at: folder)
+        guard !folders.isEmpty else { return }
+        phase = .saving
+        leftOver = true
+        takeUp(folders.sorted { $0.lastPathComponent < $1.lastPathComponent },
+               DispatchQueue(label: "boxscan.left", qos: .userInitiated), TextReader(), count: 0, problem: nil)
+    }
+
+    /// One folder after the other. `count` of them became files; `problem` is why another one did not.
+    private func takeUp(_ folders: [URL], _ queue: DispatchQueue, _ reader: TextReader, count: Int, problem: Error?) {
+        guard let folder = folders.first else {
+            tookUp(count, problem)
+            return
         }
+        let rest = Array(folders.dropFirst())
+        let file = Self.folder.appendingPathComponent(folder.lastPathComponent).appendingPathExtension("boxscan")
+        ScanWriter.takeUp(folder, to: file, queue: queue, reader: reader, changed: { [weak self] state in
+            DispatchQueue.main.async { self?.update(state) }
+        }, completion: { result in
+            DispatchQueue.main.async { [self] in
+                switch result {
+                case .success(let manifest):
+                    takeUp(rest, queue, reader, count: count + (manifest == nil ? 0 : 1), problem: problem)
+                case .failure(let error):
+                    takeUp(rest, queue, reader, count: count, problem: error)
+                }
+            }
+        })
+    }
+
+    private func tookUp(_ count: Int, _ problem: Error?) {
+        phase = .home
+        leftOver = false
+        (pokemon, unread) = ([], 0)
+        if count > 0 {
+            message = "지난 스캔이 끝나기 전에 앱이 꺼졌습니다. 그때까지 찍은 화면을 읽어 아래에 저장해 두었습니다."
+        }
+        if let problem { message = "지난 스캔을 저장하지 못했습니다: \(problem.localizedDescription) \(Self.kept)" }
+        load()
     }
 
     #if DEBUG
@@ -291,7 +334,7 @@ extension Checklist {
               screens: Screen.allCases.filter { wanted.contains($0) || $0 == .moves }
                 .map { ScreenMark(name: $0.name, read: read.contains($0)) },
               complete: complete,
-              missed: missed.map { "앞 포켓몬: \($0.missing.map(\.name).joined(separator: "·")) 못 읽음" },
+              missed: missed.map { $0.missing.map(\.name).joined(separator: "·") },
               count: number)
     }
 }

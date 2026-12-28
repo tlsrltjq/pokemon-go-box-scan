@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,13 +91,19 @@ class RulesTest {
 
     @Test
     fun alike() {
-        val all = cases.items("alike")
-        assertTrue(all.isNotEmpty())
-        for (item in all) {
-            val names = item.getValue("names").jsonArray.map { it.jsonPrimitive.content }
-            val answer = item.getValue("answer").jsonPrimitive.double
-            assertEquals("$names", answer, similarity(names[0], names[1]), 0.00001)
+        fun check(kind: String, measure: (String, String) -> Double) {
+            val all = cases.items(kind)
+            assertTrue(all.isNotEmpty())
+            for (item in all) {
+                val (first, second) = item.getValue("names").jsonArray.map { it.jsonPrimitive.content }
+                val answer = item.getValue("answer").jsonPrimitive.double
+                assertEquals("$kind: $first, $second", answer, measure(first, second), 0.00001)
+            }
         }
+        check("alike", ::similarity)
+        check("letters") { first, second -> similarity(letters(first), letters(second)) }
+        assertTrue(sameName("테오키스", "테호키스"))
+        assertFalse(sameName("이상해풀", "이상해꽃"))
     }
 }
 
@@ -128,6 +135,89 @@ class SignalsTest {
         val back = pokemon(4, 20, detail).copy(species = half.species)
         assertEquals(Signals.Sound.Tick, sound(pokemon(3, 30, detail), back))
     }
+
+    /** On a slow phone the newest picture is read first, and what lies before it later. */
+    @Test
+    fun picturesReadLaterMakeNoSoundTwiceAndNoFalseWarning() {
+        val signals = Signals()
+        fun next(vararg all: Checklist) = signals.next(ScanProgress.of(all.toList())!!)
+        val detail = setOf(Checklist.Screen.Detail)
+        val both = setOf(Checklist.Screen.Detail, Checklist.Screen.Appraisal)
+        // Pictures of the first one are still waiting when the second is on the screen: nothing is said about it.
+        val waiting = pokemon(1, 10, detail).copy(unread = true)
+        assertEquals(Signals.Signal(Signals.Sound.Chime, null), next(waiting, pokemon(2, 20, both)))
+        // One more turns up between the two, so the second is the third now, and an earlier picture of it is read.
+        val later = pokemon(2, 20, both).copy(number = 3, start = 17.0)
+        assertEquals(Signals.Signal(null, null), next(waiting, pokemon(2, 15, both).copy(start = 14.0), later))
+        // All are read, and the one before still lacks a screen: now it is said, once.
+        val between = pokemon(2, 15, detail).copy(start = 14.0)
+        assertEquals(Signals.Signal(Signals.Sound.Missed, between), next(waiting, between, later))
+        val earlier = between.copy(start = 13.0)
+        assertEquals(Signals.Signal(null, earlier), next(waiting, earlier, later))
+    }
+
+    @Test
+    fun lateIsMeasuredByTheUsersPace() {
+        fun said(stay: Double, vararg newer: Int): List<Boolean> {
+            var late = false
+            return newer.map { count -> ScanState.late(List(count) { 100 + it }, stay, late).also { late = it } }
+        }
+        assertEquals(listOf(false, false, false, true, true, true, false, false, true, false),
+            said(8.0, 0, 1, 3, 4, 3, 2, 1, 3, 4, 0))
+        assertEquals(listOf(false, false, true, true, false), said(16.0, 4, 7, 8, 4, 3))  // slower: more may wait
+        assertFalse(ScanState.late(listOf(90), 8.0, false))  // the screen stood still for long, then it changed
+        assertTrue(ScanState.late(listOf(90, 93), 8.0, false))
+        // The first one was swiped past in two seconds. A phone that keeps up always has one picture that is just taken.
+        assertEquals(listOf(false, false, false, true, true, false, false), said(2.0, 1, 0, 1, 2, 1, 0, 1))
+        assertFalse(ScanState.late(emptyList(), 0.0, true))
+
+        fun shown(vararg starts: Int) = starts.mapIndexed { index, start ->
+            pokemon(index + 1, 10, emptySet()).copy(start = start.toDouble())
+        }
+        assertEquals(8.0, ScanState.stay(emptyList()), 0.0)
+        assertEquals(8.0, ScanState.stay(shown(5)), 0.0)
+        assertEquals(12.0, ScanState.stay(shown(5, 17)), 0.0)
+        assertEquals(6.0, ScanState.stay(shown(0, 100, 105, 111, 171, 176, 182)), 0.0)  // one long look changes little
+    }
+
+    @Test
+    fun aNewPokemonIsShownAtOnceAndCountsWithItsSecondScreen() {
+        var frame = 0
+        fun screen(cp: Int?, name: String?) = ScreenReading(++frame, cp = cp, maxHP = cp?.div(10), species = name)
+        fun blank() = ScreenReading(++frame)
+        val one = List(3) { screen(500, "하나몬") }
+        fun check(frames: List<ScreenReading>, names: List<String>, newcomer: String?) {
+            assertEquals(names, Checklist.all(frames, emptyList()).map { it.name })
+            assertEquals(newcomer, Checklist.newcomer(frames, names.size + 1)?.name)
+        }
+        check(emptyList(), emptyList(), null)
+        check(one.take(1), listOf("하나몬"), null)
+        check(one, listOf("하나몬"), null)
+        val two = one + screen(700, "두몬")
+        check(two, listOf("하나몬"), "두몬")
+        val newcomer = Checklist.newcomer(two, 2)!!
+        assertEquals(setOf(Checklist.Screen.Detail), newcomer.read)
+        assertFalse(newcomer.complete)
+        check(two + blank(), listOf("하나몬"), "두몬")  // says nothing: still open
+        check(two + blank() + screen(700, "두몬"), listOf("하나몬", "두몬"), null)
+        check(two + screen(500, "하나몬"), listOf("하나몬"), null)  // it was only misread
+        check(two + screen(900, "세몬"), listOf("하나몬", "두몬"), "세몬")
+    }
+
+    @Test
+    fun aPokemonWithPicturesStillWaitingIsMarked() {
+        fun screen(frame: Int, cp: Int, name: String) = ScreenReading(frame, cp = cp, maxHP = cp / 10, species = name)
+        val frames = listOf(
+            screen(3, 500, "하나몬"), screen(4, 500, "하나몬"), screen(9, 700, "두몬"), screen(10, 700, "두몬"),
+            screen(20, 900, "세몬"), screen(21, 900, "세몬"),
+        )
+        fun marks(vararg unread: Int) = Checklist.all(frames, emptyList(), unread.toList()).map { it.unread }
+        assertEquals(listOf(false, false, false), marks())
+        assertEquals(listOf(true, false, false), marks(1))
+        assertEquals(listOf(true, true, false), marks(6))  // before the second one or after the first: not known yet
+        assertEquals(listOf(false, true, true), marks(12))
+        assertEquals(listOf(false, false, true), marks(22))
+    }
 }
 
 class LinesTest {
@@ -146,7 +236,22 @@ class LinesTest {
         assertEquals(listOf(60, 1408, 240, 32), found[3].box)
         // As the rules read it: the name at the left with its power at the right.
         val moves = Fields.moves(found + TextLine("체육관 배틀 & 레이드", 1.0, listOf(60, 485, 300, 30)), 720.0)
-        assertEquals(listOf(ScreenReading.Move("스톤에지", ScreenReading.Role.Charged)), moves)
+        assertEquals(listOf(ScreenReading.Move("스톤에지", ScreenReading.Role.Charged)), moves.powered)
+        assertEquals(emptyList<ScreenReading.Move>(), moves.names)
+    }
+
+    /** The CP leaves the picture first when the user scrolls; only before that a missing one says something. */
+    @Test
+    fun aScrolledScreenIsToldApart() {
+        fun shown(y: Int, width: Int = 720) = Fields.headShown(
+            TextFrame(1, width, width * 2, listOf(TextLine("CP500", 1.0, listOf(9, 9, 9, 9)),
+                TextLine("90 / 90 HP", 1.0, listOf(300, y, 120, 24)))),
+        )
+        assertTrue(shown(726))
+        assertTrue(shown(335, width = 332))
+        assertFalse(shown(500))
+        assertFalse(shown(90))
+        assertFalse(Fields.headShown(TextFrame(1, 720, 1560, emptyList())))
     }
 
     @Test

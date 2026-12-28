@@ -12,6 +12,10 @@ struct SavedScanView: View {
         ScrollView {
             VStack(spacing: 14) {
                 if let message = model.message { Notice(text: message) }
+                if scan.manifest.pokemon.isEmpty {
+                    Notice(text: "포켓몬 화면을 하나도 읽지 못했습니다. 스캔하는 동안 포켓몬 GO가 앞에 있었는지, "
+                           + "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요.")
+                }
                 Card(title: scan.summary) {
                     PokemonList(pokemon: scan.manifest.pokemon)
                     ShareLink(item: scan.url) { Text("컴퓨터로 보내기") }
@@ -24,9 +28,11 @@ struct SavedScanView: View {
                     ForEach(Report(scan.manifest).items) { item in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: item.good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundStyle(item.good ? Color.doneText : .warnText)
-                                    .accessibilityLabel(item.good ? "좋음" : "확인 필요")
+                                if let good = item.good {
+                                    Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                        .foregroundStyle(good ? Color.doneText : .warnText)
+                                        .accessibilityLabel(good ? "좋음" : "확인 필요")
+                                }
                                 Text(item.question).font(.body.weight(.semibold))
                             }
                             Text(item.answer).font(.subheadline).foregroundStyle(Color.quiet)
@@ -57,9 +63,15 @@ struct SavedScanView: View {
 /// The measurements as answers to the four things the first version has to find out.
 struct Report {
     struct Item: Identifiable {
-        var question: String, answer: String, good: Bool
+        var question: String, answer: String
+        var good: Bool?  // nil when there was nothing to judge
         var id: String { question }
+
+        var verdict: String { good.map { $0 ? "좋음" : "확인" } ?? "해당 없음" }
     }
+
+    /// With more pictures waiting than this the phone did not keep up, and saving took a while.
+    private static let behind = 10
 
     private let manifest: Manifest
     let items: [Item]
@@ -91,23 +103,31 @@ struct Report {
                     + (m.processorBusiest > 60 ? "(80%쯤이면 iOS가 앱을 끕니다)" : ""))
         heat.append("메모리 최대 \(m.memoryMegabytes)MB")
 
+        // A single picture without the CP is common: the Pokémon moves in front of it. Covered is a CP that was not on
+        // any of a Pokémon's pictures.
+        let all = manifest.pokemon.count, withoutCP = manifest.pokemon.filter { $0.cp == nil }.count
+        let screens = "상세 화면 \(m.details)장 중 \(m.detailsUnread)장에서 못 읽음"
         let covered = [m.window.map { $0 + (m.windowSize.map { " (\($0))" } ?? "") } ?? "창 기록 없음",
-                       "상세 화면 \(m.details)장 중 CP를 못 읽은 것 \(m.detailsUnread)장",
+                       "CP를 끝내 못 읽은 포켓몬 \(all)마리 중 \(withoutCP)마리(\(screens))",
                        "조사 화면 \(m.appraised)마리 중 이름을 못 읽은 것 \(m.appraisedUnread)마리"]
+        // A window that did not open covers nothing, and without a Pokémon there was nothing to cover.
+        let judged = m.windowSize != nil && all > 0
+        let clear = withoutCP * 10 <= all && m.appraisedUnread * 10 <= m.appraised
         items = [
             Item(question: "게임 뒤에서 글자를 읽었나", answer: text.joined(separator: " · "),
-                 good: m.textRunsBehind > 0 && m.textFailures == 0),
-            Item(question: "끊기지 않았나", answer: capture.joined(separator: " · "), good: m.pauses == 0 && m.screens > 0),
+                 good: m.textRunsBehind > 0 && m.textFailures == 0 && m.textWaiting <= Self.behind),
+            // A screen is on for one or two seconds, so none is lost in a pause shorter than that.
+            Item(question: "끊기지 않았나", answer: capture.joined(separator: " · "), good: m.longestPause < 1 && m.screens > 0),
             Item(question: "뜨거워지거나 배터리가 많이 닳았나", answer: heat.joined(separator: " · "),
                  good: !m.heat.contains { $0.hasSuffix(" 뜨거움") } && m.processorBusiest <= 60),
             Item(question: "작은 창이 글자를 가렸나", answer: covered.joined(separator: " · "),
-                 good: m.details > 0 && m.detailsUnread * 10 <= m.details && m.appraisedUnread * 10 <= m.appraised),
+                 good: judged ? clear : nil),
         ]
     }
 
     var text: String {
         (["박스 스캔 \(manifest.app) · \(manifest.system) · \(manifest.recognizer)"]
-            + items.map { "[\($0.good ? "좋음" : "확인")] \($0.question): \($0.answer)" }).joined(separator: "\n")
+            + items.map { "[\($0.verdict)] \($0.question): \($0.answer)" }).joined(separator: "\n")
     }
 }
 

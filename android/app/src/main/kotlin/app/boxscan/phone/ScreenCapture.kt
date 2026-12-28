@@ -45,8 +45,10 @@ class ScreenCapture(private val context: Context, private val projection: MediaP
     private var finished = false
 
     private val callback = object : MediaProjection.Callback() {
-        /** The user ended the sharing in the system's own controls, or the phone was locked. */
-        override fun onStop() = end(CaptureEnd("화면 공유가 끝났습니다(중지했거나 화면이 잠겼습니다).", byUser = true))
+        /** The user ended the sharing in the system's own controls or closed the shared app, or the phone was locked. */
+        override fun onStop() = end(
+            CaptureEnd("화면 공유가 끝났습니다(공유를 멈췄거나, 공유한 앱을 닫았거나, 화면이 잠겼습니다).", byUser = true),
+        )
 
         /** The size of what the user chose, also when it turns or changes its size. */
         override fun onCapturedContentResize(width: Int, height: Int) = resize(width, height)

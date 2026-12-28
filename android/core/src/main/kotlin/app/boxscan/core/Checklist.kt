@@ -2,6 +2,7 @@ package app.boxscan.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlin.math.max
 import kotlin.math.min
 
@@ -15,6 +16,8 @@ data class Checklist(
     val start: Double,
     val read: Set<Screen>,
     val wanted: Set<Screen>,
+    /** Pictures from its time are still to be read, so what is missing here may be on them. */
+    @Transient val unread: Boolean = false,
 ) {
     @Serializable
     enum class Screen(val raw: String) {
@@ -31,8 +34,15 @@ data class Checklist(
     val name get() = species ?: nickname
 
     companion object {
-        /** Every Pokémon of the scan so far, in the order it was shown. */
-        fun all(frames: List<ScreenReading>, appraisals: List<Appraisal>): List<Checklist> {
+        /**
+         * Every Pokémon of the scan so far, in the order it was shown. `unread` are the numbers of the pictures whose
+         * text is still to be read.
+         */
+        fun all(
+            frames: List<ScreenReading>,
+            appraisals: List<Appraisal>,
+            unread: Collection<Int> = emptyList(),
+        ): List<Checklist> {
             // A stretch without a max HP or a species is no Pokémon of its own: a transition, the box list.
             val groups = Grouping.groups(frames).filter { group ->
                 group.any { it.maxHP != null } || group.any { it.species != null }
@@ -50,15 +60,33 @@ data class Checklist(
                 }
                 if (best >= 0 && appraisal.iv != null) ivs[best] = true
             }
-            return groups.mapIndexed { index, group -> of(group, index + 1, ivs[index]) }
+            return groups.mapIndexed { index, group ->
+                val after = groups.getOrNull(index - 1)?.last()?.frame ?: 0
+                val before = groups.getOrNull(index + 1)?.first()?.frame ?: Int.MAX_VALUE
+                of(group, index + 1, ivs[index], unread.any { it in after + 1 until before })
+            }
         }
 
-        private fun of(group: List<ScreenReading>, number: Int, iv: Boolean): Checklist {
-            val moves = group.flatMap { it.moves }
-            val fast = vote(moves.filter { it.role == ScreenReading.Role.Fast }.map { it.name })?.first
-            val charged = moves.any {
+        /**
+         * The Pokémon that the newest screen seems to show after the ones in `all`. It gets its place there when one
+         * more screen says so, because a single one may be misread.
+         */
+        fun newcomer(frames: List<ScreenReading>, number: Int): Checklist? {
+            val screens = Grouping.undecided(frames)
+            return if (screens.isEmpty()) null else of(screens, number, iv = false, unread = true)
+        }
+
+        private fun of(group: List<ScreenReading>, number: Int, iv: Boolean, unread: Boolean): Checklist {
+            fun fast(moves: List<ScreenReading.Move>) =
+                vote(moves.filter { it.role == ScreenReading.Role.Fast }.map { it.name })?.first
+            fun charged(moves: List<ScreenReading.Move>, fast: String?) = moves.any {
                 it.name != fast && (it.role == ScreenReading.Role.Charged || it.role == ScreenReading.Role.Unknown)
             }
+            val moves = group.flatMap { it.moves }
+            // A name read without its power fills an empty place, as on the computer (analysis.fill_from_names).
+            val names = group.flatMap { it.moveNames }
+            val fast = fast(moves) ?: fast(names)
+            val charged = charged(moves, fast(moves)) || charged(names, fast)
             val cp = Grouping.cp(group)
             val read = mutableSetOf<Screen>()
             val wanted = mutableSetOf(Screen.Detail, Screen.Appraisal)
@@ -76,7 +104,7 @@ data class Checklist(
             }
             return Checklist(
                 number, vote(group.mapNotNull { it.species })?.first, vote(group.mapNotNull { it.nickname })?.first,
-                cp, group[0].seconds, read, wanted,
+                cp, group[0].seconds, read, wanted, unread,
             )
         }
     }
@@ -94,6 +122,9 @@ class ScanProgress private constructor(val current: Checklist, val previous: Che
  * Which sound an update deserves, one at a time and the most important first (web/scan.js showProgress): a low tone
  * when the user moved on before the previous Pokémon was complete, a chime when one is complete, a tick when one more
  * screen was read.
+ *
+ * On a slow phone older pictures are read after newer ones. They can put another Pokémon in between, which gives the
+ * later ones new numbers, or show that one began earlier. So a Pokémon is known here by a second at which it was seen.
  */
 class Signals {
     enum class Sound { Tick, Chime, Missed }
@@ -101,36 +132,36 @@ class Signals {
     /** The sound, and the previous Pokémon while it still lacks a screen. */
     data class Signal(val sound: Sound?, val missed: Checklist?)
 
-    private val heard = HashMap<String, MutableSet<Checklist.Screen>>()
-    private val announced = HashSet<String>()
+    private val heard = mutableListOf<Pair<Double, Checklist.Screen>>()
+    private val announced = mutableListOf<Double>()
     private val warned = mutableListOf<Checklist>()
 
     fun next(progress: ScanProgress): Signal {
         val current = progress.current
-        val key = key(current)
         val missed = missedPrevious(progress)
-        val known = heard.getOrPut(key) { mutableSetOf() }
-        val fresh = current.read - known
-        known.addAll(fresh)
-        if (missed != null && warned.none { key(it) == key(missed) }) {
+        // Whatever was heard since the Pokémon on the screen began was about it.
+        val fresh = current.read - heard.filter { it.first >= current.start }.map { it.second }.toSet()
+        fresh.forEach { heard.add(current.start to it) }
+        if (missed != null && warned.none { it.start >= missed.start && it.start < current.start }) {
             warned.add(missed)
             return Signal(Sound.Missed, missed)
         }
-        if (current.complete && announced.add(key)) return Signal(Sound.Chime, missed)
+        if (current.complete && announced.none { it >= current.start }) {
+            announced.add(current.start)
+            return Signal(Sound.Chime, missed)
+        }
         return Signal(if (fresh.isEmpty()) null else Sound.Tick, missed)
     }
 
     /**
-     * Only once the new one's CP is read (a stray screen is not a new Pokémon), and not when the user went back to
-     * one already warned about.
+     * Only once the new one's CP is read (a stray screen is not a new Pokémon) and all pictures of the one before it
+     * are, and not when the user went back to one already warned about.
      */
     private fun missedPrevious(progress: ScanProgress): Checklist? {
         val previous = progress.previous ?: return null
         val cp = progress.current.cp
-        if (previous.complete || cp == null) return null
+        if (previous.complete || previous.unread || cp == null) return null
         val name = progress.current.name
         return if (warned.any { it.cp == cp && it.name == name }) null else previous
     }
-
-    private fun key(pokemon: Checklist) = "${pokemon.number}:${pokemon.start}"
 }

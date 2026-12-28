@@ -27,7 +27,7 @@ struct ScanLiveActivity: Widget {
             } compactLeading: {
                 ScreenRing(state: context.state).frame(width: 22, height: 22)
             } compactTrailing: {
-                Text("\(context.state.count)").font(.callout.weight(.bold)).monospacedDigit()
+                Text(context.state.late ? "…" : "\(context.state.count)").font(.callout.weight(.bold)).monospacedDigit()
                     .foregroundStyle(context.state.complete ? Palette.grass : Palette.sun)
             } minimal: {
                 ScreenRing(state: context.state).frame(width: 22, height: 22)
@@ -42,9 +42,10 @@ private struct ScanLines: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(state.name ?? "포켓몬 상세 화면을 열어 주세요").font(.headline)
-            if let missed = state.missed {
-                Text(missed).font(.subheadline).foregroundStyle(Palette.amber)
+            Text(state.late ? ScanActivity.ContentState.lateWords : state.name ?? "포켓몬 상세 화면을 열어 주세요")
+                .font(.headline)
+            if let warning = state.warning {
+                Text(warning).font(.subheadline).foregroundStyle(Palette.amber)
             } else {
                 HStack(spacing: 8) {
                     ForEach(state.screens) { screen in

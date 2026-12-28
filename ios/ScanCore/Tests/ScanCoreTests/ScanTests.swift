@@ -25,7 +25,7 @@ final class ScanTests: XCTestCase {
     /// The file is left at BOXSCAN_PHONE_FILE for tests/test_phone.py, which brings it into the computer's program.
     func testAScanOfTwoPokemonBecomesAFile() throws {
         let file = ProcessInfo.processInfo.environment["BOXSCAN_PHONE_FILE"].map { URL(fileURLWithPath: $0) }
-        try scan(with: Drawn(Made.all.flatMap(\.screens)), to: file ?? folder.appendingPathComponent("scan.boxscan"))
+        try scan(with: Drawn(), to: file ?? folder.appendingPathComponent("scan.boxscan"))
     }
 
     func testAppleVisionReadsTheSame() throws {
@@ -44,18 +44,32 @@ final class ScanTests: XCTestCase {
         let queue = DispatchQueue(label: "test")
         let working = folder.appendingPathComponent("scan")
         let writer = try ScanWriter(folder: working, manifest: manifest, queue: queue, reader: reader)
-        var tick = 0
-        func show(_ picture: Picture, seconds: Int) throws {
-            let screen = try XCTUnwrap(Screen(picture.buffer(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)))
-            queue.sync {
-                // A phone sends no new frame while nothing moves.
-                for n in 0..<(seconds * ScanLimits.ticksPerSecond) {
-                    writer.tick(tick, n == 0 ? screen : nil)
-                    tick += 1
-                }
-            }
+        for frame in Self.frames { try show(frame, writer, queue) }
+        let saved = try finished(writer, queue, to: file)
+        print(saved.recognizer, saved.measured.textRuns, "screens in", saved.measured.textSeconds, "seconds")
+        checkThatEverythingWasRead(saved)
+        XCTAssertEqual(writer.pictures, 6)
+        XCTAssertEqual(saved.measured.details, 4)
+        XCTAssertEqual(saved.measured.detailsUnread, 0)
+        XCTAssertEqual(saved.measured.appraised, 2)
+        XCTAssertEqual(try ScanFile.manifest(of: file), saved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: working.path))
+    }
+
+    /// The made-up screens, and the numbers of their pictures: each stays for three seconds.
+    private static let made = Made.all.flatMap(\.screens), frames = [1, 4, 7, 10, 13, 16]
+
+    /// A phone sends no new frame while nothing moves.
+    private func show(_ frame: Int, _ writer: ScanWriter, _ queue: DispatchQueue) throws {
+        let picture = Self.made[(frame - 1) / 3]
+        let screen = try XCTUnwrap(Screen(picture.buffer(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)))
+        let first = (frame - 1) * ScanLimits.ticksPerSecond
+        queue.sync {
+            for n in 0..<(3 * ScanLimits.ticksPerSecond) { writer.tick(first + n, n == 0 ? screen : nil) }
         }
-        for picture in Made.all.flatMap(\.screens) { try show(picture, seconds: 3) }
+    }
+
+    private func finished(_ writer: ScanWriter, _ queue: DispatchQueue, to file: URL) throws -> Manifest {
         let done = expectation(description: "saved")
         var result: Result<Manifest, Error>?
         queue.async {
@@ -65,22 +79,206 @@ final class ScanTests: XCTestCase {
             }
         }
         wait(for: [done], timeout: 120)
-        let saved = try XCTUnwrap(result).get()
-        print(saved.recognizer, saved.measured.textRuns, "screens in", saved.measured.textSeconds, "seconds")
+        return try XCTUnwrap(result).get()
+    }
+
+    private func checkThatEverythingWasRead(_ saved: Manifest) {
         XCTAssertEqual(saved.measured.textFailures, 0, saved.measured.textError ?? "")
         XCTAssertEqual(saved.seconds, 18)
-        XCTAssertEqual(writer.pictures, 6)
         XCTAssertEqual(saved.pokemon.map(\.cp), Made.all.map(\.cp))
         XCTAssertEqual(saved.pokemon.map(\.species), Made.all.map(\.name))
         XCTAssertEqual(saved.pokemon.map(\.missing), [[], []])
         XCTAssertEqual(saved.pokemon.map { $0.wanted.count }, [3, 3])
+    }
+
+    /// Reading takes longer than looking: the newest picture is read next, the older ones after it.
+    func testASlowPhoneReadsTheNewestPictureFirst() throws {
+        let queue = DispatchQueue(label: "test"), slow = DispatchSemaphore(value: 0)
+        let reader = Drawn { _ in
+            slow.wait()
+            slow.signal()  // for the next one
+        }
+        let writer = try ScanWriter(folder: folder.appendingPathComponent("scan"), manifest: manifest, queue: queue,
+                                    reader: reader)
+        var states: [ScanState] = []
+        writer.changed = { states.append($0) }
+        for frame in Self.frames {
+            try show(frame, writer, queue)
+            while reader.order.isEmpty { Thread.sleep(forTimeInterval: 0.005) }  // begun before the second comes
+        }
+        slow.signal()
+        let saved = try finished(writer, queue, to: folder.appendingPathComponent("scan.boxscan"))
+        XCTAssertEqual(reader.order, [1, 16, 13, 10, 7, 4])
+        XCTAssertEqual(saved.measured.textWaiting, 6)
+        checkThatEverythingWasRead(saved)
+        var waiting: [Int] = []
+        for state in states where waiting.last != state.unread { waiting.append(state.unread) }
+        XCTAssertEqual(waiting, [1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0])
+        // Late until the newest picture is read. Then the Pokémon on the screen is known, though from one picture.
+        let first = try XCTUnwrap(states.firstIndex { $0.late }), last = try XCTUnwrap(states.lastIndex { $0.late })
+        XCTAssertEqual(states[first...last].map(\.unread), [2, 3, 4, 5, 6, 5])  // they are three seconds apart
+        XCTAssertTrue(states[first...last].allSatisfy(\.late))
+        XCTAssertEqual(states[last + 1].newcomer?.species, Made.all.last?.name)
+        XCTAssertNil(states.last?.newcomer)
+        // As long as a Pokémon lacks something it is known that this may still come, and no sound warns about it.
+        var signals = Signals()
+        for state in states {
+            for one in state.pokemon { XCTAssertTrue(one.complete || one.unread, "\(one)") }
+            if let progress = ScanProgress(state.pokemon) { XCTAssertNil(signals.next(progress).missed) }
+        }
+    }
+
+    func testLateIsMeasuredByTheUsersPace() {
+        func said(_ stay: Double, _ newer: [Int]) -> [Bool] {
+            var late = false, all: [Bool] = []
+            for count in newer {
+                late = ScanState.isLate(Array(100..<(100 + count)), stay: stay, already: late)
+                all.append(late)
+            }
+            return all
+        }
+        XCTAssertEqual(said(8, [0, 1, 3, 4, 3, 2, 1, 3, 4, 0]),
+                       [false, false, false, true, true, true, false, false, true, false])
+        XCTAssertEqual(said(16, [4, 7, 8, 4, 3]), [false, false, true, true, false])  // slower: more may wait
+        XCTAssertFalse(ScanState.isLate([90], stay: 8, already: false))  // it stood still for long, then it changed
+        XCTAssertTrue(ScanState.isLate([90, 93], stay: 8, already: false))
+        // The first one was swiped past in two seconds. A phone that keeps up always has one picture that is just taken.
+        XCTAssertEqual(said(2, [1, 0, 1, 2, 1, 0, 1]), [false, false, false, true, true, false, false])
+        XCTAssertFalse(ScanState.isLate([], stay: 0, already: true))
+
+        func shown(_ starts: [Double]) -> [Checklist] {
+            starts.map { start in
+                var one = Checklist.all([ScreenReading(frame: 1, cp: 10, maxHP: 10, species: "하나몬")], [])[0]
+                one.start = start
+                return one
+            }
+        }
+        XCTAssertEqual(ScanState.stay([]), 8)
+        XCTAssertEqual(ScanState.stay(shown([5])), 8)
+        XCTAssertEqual(ScanState.stay(shown([5, 17])), 12)
+        XCTAssertEqual(ScanState.stay(shown([0, 100, 105, 111, 171, 176, 182])), 6)  // one long look changes little
+    }
+
+    /// The app is ended in the middle of a scan. What it leaves in the folder is taken up again at the next start.
+    func testAScanThatWasCutOffIsReadToTheEnd() throws {
+        let left = try cutOff("사용자가 중지"), reader = Drawn()
+        var states: [ScanState] = []
+        let saved = try XCTUnwrap(try takenUp(left, reader) { states.append($0) })
+        checkThatEverythingWasRead(saved)
+        XCTAssertEqual(reader.order, [16, 13, 10, 7])
+        XCTAssertEqual(states.first?.unread, 4)
+        XCTAssertEqual(states.last?.unread, 0)
+        XCTAssertEqual(saved.measured.stopped, "사용자가 중지, 저장하는 도중에 앱이 꺼짐")
+        XCTAssertEqual(saved.measured.details, 4)
         XCTAssertEqual(try ScanFile.manifest(of: file), saved)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: working.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+        let data = try Data(contentsOf: file)
+        XCTAssertNotNil(data.range(of: Data(ScanFile.picture(16).utf8)))
+        XCTAssertNil(data.range(of: Data(ScanFile.picture(19).utf8)))  // the one that was cut off
+        XCTAssertNotNil(data.range(of: Data(#""tick":179"#.utf8)))
+        XCTAssertNil(data.range(of: Data(#""tick":180"#.utf8)))
+    }
+
+    /// Every picture that ended the app twice is left out, however many there are, or it would end at every start.
+    func testPicturesThatEndTheAppAreLeftOut() throws {
+        let bad = [7, 13]
+        var left = try cutOff(nil), ends = [7]
+        while ends.count < 10 {
+            let queue = DispatchQueue(label: "test"), never = DispatchSemaphore(value: 0)
+            let over = expectation(description: "the app ended or got through")
+            let reader = Drawn { frame in
+                guard bad.contains(frame) else { return }
+                over.fulfill()
+                never.wait()
+            }
+            ScanWriter.takeUp(left, to: file, queue: queue, reader: reader, changed: { _ in }) { _ in over.fulfill() }
+            wait(for: [over], timeout: 120)
+            guard let end = reader.order.last, bad.contains(end) else { break }
+            ends.append(end)
+            queue.sync {}  // the texts that were read before it are written there
+            let next = folder.appendingPathComponent("left \(ends.count)")
+            try FileManager.default.copyItem(at: left, to: next)
+            left = next
+        }
+        XCTAssertEqual(ends, [7, 13, 13, 7])
+        let saved = try ScanFile.manifest(of: file)
+        XCTAssertEqual(saved.measured.textFailures, 2)
+        XCTAssertEqual(saved.measured.textError, "두 번 시도해도 읽지 못한 그림: 7, 13")
+        XCTAssertEqual(saved.measured.stopped, "앱이 도중에 꺼짐, 저장하는 도중에 앱이 꺼짐")
+        XCTAssertEqual(saved.pokemon.map(\.cp), Made.all.map(\.cp))
+        let data = try Data(contentsOf: file)
+        for frame in bad { XCTAssertNotNil(data.range(of: Data(ScanFile.picture(frame).utf8))) }
+    }
+
+    func testAFolderWithoutAPictureIsNoScan() throws {
+        let empty = folder.appendingPathComponent("empty")
+        XCTAssertNil(try takenUp(empty, Drawn()))
+        _ = try ScanWriter(folder: empty, manifest: manifest, queue: DispatchQueue(label: "test"), reader: Drawn())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: empty.path))
+        XCTAssertNil(try takenUp(empty, Drawn()))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: empty.path))
+    }
+
+    /// The app ended while the folder of a scan that was already packed was being removed.
+    func testWhatIsLeftOfARemovedFolderDoesNotReplaceTheFile() throws {
+        let left = try cutOff(nil), whole = Data("the whole scan".utf8)
+        try whole.write(to: file)
+        try FileManager.default.removeItem(at: left.appendingPathComponent(ScanFile.manifest))  // goes first
+        XCTAssertNil(try takenUp(left, Drawn()))
+        XCTAssertEqual(try Data(contentsOf: file), whole)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
+    /// Where `takenUp` puts the scan.
+    private var file: URL { folder.appendingPathComponent("left.boxscan") }
+
+    /// The folder of a scan whose app ended while the third of six pictures was being read, with the last line of each
+    /// file and the last picture cut off in the middle.
+    private func cutOff(_ stopped: String?) throws -> URL {
+        let queue = DispatchQueue(label: "test"), never = DispatchSemaphore(value: 0)
+        let reader = Drawn { frame in
+            if frame > 4 { never.wait() }
+        }
+        let working = folder.appendingPathComponent("scan")
+        let writer = try ScanWriter(folder: working, manifest: manifest, queue: queue, reader: reader)
+        for frame in Self.frames {
+            try show(frame, writer, queue)
+            while frame <= 7, reader.order.count < (frame + 2) / 3 { Thread.sleep(forTimeInterval: 0.005) }
+        }
+        queue.sync {  // the first two texts are written there
+            writer.measure { $0.stopped = stopped }
+            writer.saveManifest()
+        }
+        // A copy, as the next start would find it: this process still holds the first folder's files.
+        let left = folder.appendingPathComponent("left")
+        try FileManager.default.copyItem(at: working, to: left)
+        func append(_ words: String, to name: String) throws {
+            let url = left.appendingPathComponent(name)
+            var data = try Data(contentsOf: url)
+            data.append(Data(words.utf8))
+            try data.write(to: url)
+        }
+        try append(#"{"frame":7,"width":720,"hei"#, to: ScanFile.text)
+        try append(#"{"tick":180,"iv":[1"#, to: ScanFile.bars)
+        let whole = try Data(contentsOf: left.appendingPathComponent(ScanFile.picture(16)))
+        try Data(whole.prefix(900)).write(to: left.appendingPathComponent(ScanFile.picture(19)))
+        return left
+    }
+
+    private func takenUp(_ left: URL, _ reader: ScreenReader,
+                         changed: @escaping (ScanState) -> Void = { _ in }) throws -> Manifest? {
+        let done = expectation(description: "taken up")
+        var result: Result<Manifest?, Error>?
+        ScanWriter.takeUp(left, to: file, queue: DispatchQueue(label: "test"), reader: reader, changed: changed) {
+            result = $0
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 120)
+        return try XCTUnwrap(result).get()
     }
 
     func testOnlyTheGameIsRead() throws {
-        let runner = try ScanRunner(folder: folder.appendingPathComponent("scan"), manifest: manifest,
-                                    reader: Drawn([Made.all[0].detail]))
+        let runner = try ScanRunner(folder: folder.appendingPathComponent("scan"), manifest: manifest, reader: Drawn())
         let type = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
         runner.offer(Made.all[1].detail.buffer(type))  // this app in front: left alone
         Thread.sleep(forTimeInterval: 0.6)
@@ -184,18 +382,26 @@ private struct Made {
     }
 }
 
-/// Stands in for Apple Vision: gives back the words that were drawn, picture by picture.
+/// Stands in for Apple Vision: gives back the words that were drawn on the picture with this number, after `wait`.
 private final class Drawn: ScreenReader {
     let version = "drawn", chipError: String? = nil
-    private var pictures: [Picture]
+    /// The pictures in the order in which they were begun.
+    var order: [Int] { lock.withLock { begun } }
 
-    init(_ pictures: [Picture]) { self.pictures = pictures }
+    private let pictures = Made.all.flatMap(\.screens)
+    private let wait: (Int) -> Void
+    private let lock = NSLock()
+    private var begun: [Int] = []
+
+    init(wait: @escaping (Int) -> Void = { _ in }) { self.wait = wait }
 
     func read(_ url: URL, frame: Int) throws -> TextFrame {
+        lock.withLock { begun.append(frame) }
+        wait(frame)
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil), !pictures.isEmpty
-        else { throw CocoaError(.fileReadCorruptFile) }
-        return TextFrame(frame: frame, width: image.width, height: image.height, lines: pictures.removeFirst().lines)
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw CocoaError(.fileReadCorruptFile) }
+        return TextFrame(frame: frame, width: image.width, height: image.height,
+                         lines: pictures[(frame - 1) / 3].lines)
     }
 }
 
