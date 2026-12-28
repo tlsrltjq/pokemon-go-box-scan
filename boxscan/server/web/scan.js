@@ -731,6 +731,7 @@ function showAutoSave(analysis, info) {
   const removed = analysis.individuals.filter(item => item.approval?.deleted).length;
   const save = element("button", { type: "button" }, `${ready.length}마리 한꺼번에 저장`);
   const message = element("span", { class: "muted", role: "status" });
+  // What an app has read is always looked at first (video.run_next), so there the setting has nothing to set.
   const toggle = checkbox("다음부터 검사를 통과한 포켓몬은 자동으로 저장", "auto_save", info.enabled);
   save.addEventListener("click", async () => {
     save.disabled = true;
@@ -759,8 +760,8 @@ function showAutoSave(analysis, info) {
     element("p", {}, ...scanSummary(analysis.individuals.length, open.length - ready.length, ready.length, saved, removed)),
     info.reference ? null : element("p", { class: "warn-text" }, "기준 데이터가 없어 레벨을 확인할 수 없으므로 저장하지 않습니다. 위쪽의 '기준 데이터 받기'를 눌러 주세요."),
     ready.length && info.reference ? element("div", { class: "actions" }, save) : null,
-    foldable("settings", { class: "help" }, ["자동 저장 설정과 검사 기준"],
-      toggle,
+    foldable("settings", { class: "help" }, [IN_APP ? "검사 기준" : "자동 저장 설정과 검사 기준"],
+      ...(IN_APP ? [] : [toggle]),
       element("p", {}, "종·CP·최대 HP·IV로 레벨이 하나로 정해지고, 배울 수 있는 기술이며, 여러 장의 판독이 일치하고, " +
         "별명 번호의 개체와 값이 맞거나(갱신) 박스에 같은 종·IV 개체가 없을 때(새 개체) 통과합니다. " +
         `저장한 개체는 바뀌기 전까지 되돌릴 수 있습니다. (규칙 ${info.rule})`)),
@@ -903,12 +904,13 @@ async function monitor(id) {
     }
     if (scan.status === "ready") {
       currentScan = scan.id;
-      status.textContent = scan.filename + (scan.options?.all_shiny ? " · 모두 이로치로 읽음" : "");
+      status.textContent = [IN_APP ? null : scan.filename, scan.options?.all_shiny ? "모두 이로치로 읽음" : null]
+        .filter(Boolean).join(" · ");  // the app has the scan's name above the page
       framesSection.hidden = false;
       const shown = scan.live ? scan.frames.slice(-LIVE_RECENT) : scan.frames;
       framesStatus.textContent = scan.live
         ? `실시간 캡처 ${scan.frames.length}장` + (shown.length < scan.frames.length ? ` 중 최근 ${shown.length}장` : "")
-        : `1초마다 추출한 ${scan.frames.length}장` + (scan.notice ? ` · ${scan.notice}` : "");
+        : `${IN_APP ? "스캔하며 읽은 화면" : "1초마다 추출한"} ${scan.frames.length}장` + (scan.notice ? ` · ${scan.notice}` : "");
       if (gallery.lastElementChild?.querySelector("a")?.getAttribute("href") !== shown.at(-1)
           || gallery.childElementCount !== shown.length) showFrames(shown);
       showAnalysis(scan.analysis, scan.auto_save);
@@ -918,14 +920,17 @@ async function monitor(id) {
         showBoxList(scan.id).catch(() => {});
         return;
       }
+    } else if (IN_APP) {  // the app's own Python reads it, there is no worker to start
+      status.textContent = "스캔한 화면을 정리하고 있습니다.";
     } else {
       if (scan.status === "queued") await refreshSetup();  // also shows how to start the worker when it is off
       status.textContent = scan.status !== "queued" ? "프레임을 추출하고 있습니다."
         : workerMissing() ? "파일은 저장했습니다. 분석 프로그램(워커)이 꺼져 있어 기다리는 중입니다. 위쪽 안내대로 켜면 이어서 읽습니다."
         : "파일 저장 완료. 분석이 시작되기를 기다리는 중입니다.";
     }
-    // While capturing, ask often so a check appears soon after the screen is read (was 700 ms).
-    await new Promise(resolve => setTimeout(resolve, scan.live?.running ? 250 : 1500));
+    // While capturing, ask often so a check appears soon after the screen is read (was 700 ms). What an app has read is
+    // sorted within a second or two.
+    await new Promise(resolve => setTimeout(resolve, scan.live?.running ? 250 : IN_APP ? 300 : 1500));
   }
 }
 
@@ -1250,7 +1255,7 @@ liveStop.addEventListener("click", async () => {
 });
 
 document.querySelector("#live-refresh").addEventListener("click", loadWindows);
-fetch("api/live").then(jsonResponse).then(({ session, unavailable }) => {
+if (!IN_APP) fetch("api/live").then(jsonResponse).then(({ session, unavailable }) => {
   if (unavailable) {
     // Live capture needs a Mac: say so where the button would be and open the upload tab. The window list
     // is not asked for then (it answered 409 on every visit on Windows, 2026-12-10).
@@ -1309,6 +1314,7 @@ function scanItem(scan) {
 }
 
 async function loadScans(updateSummary = true) {
+  if (IN_APP) return;  // the app lists the scans itself
   try {
     const data = await jsonResponse(await fetch("api/scans"));
     if (updateSummary) {

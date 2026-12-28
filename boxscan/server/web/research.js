@@ -65,7 +65,7 @@ async function loadResearch() {
   const source = document.querySelector("#research-source");
   const credit = document.querySelector("#research-credit");
   if (!research?.version) {
-    source.textContent = "리서치 목록을 아직 받지 않았습니다. 갱신을 누르면 받습니다.";
+    source.textContent = IN_APP ? "저장된 리서치 목록이 없습니다." : "리서치 목록을 아직 받지 않았습니다. 갱신을 누르면 받습니다.";
     credit.textContent = "";
     questTabs.replaceChildren();
     questList.replaceChildren();

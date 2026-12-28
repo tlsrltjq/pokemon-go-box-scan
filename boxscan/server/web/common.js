@@ -1,4 +1,9 @@
 // Helpers shared by the scan page and the box page.
+
+// Whether a phone app shows this page: its Python marks every page (server/phone.py). The app has bars of its own for the
+// menu, the search and the profiles, reads the screen itself and does not go to the internet. The style sheet hides what
+// it has no use for (html.in-app, .only-computer); in the scripts this is about words and about what is not even asked.
+const IN_APP = document.documentElement.classList.contains("in-app");
 const IV_KEYS = [["attack", "공격"], ["defense", "방어"], ["stamina", "HP"]];
 // Marks after the species name: 이로치 *, 반짝반짝 포켓몬 ♣, 배경 ◆ (in this order).
 const NAME_MARKS = [["shiny", "*", "이로치"], ["lucky", "♣", "반짝반짝 포켓몬"], ["background", "◆", "배경"]];
@@ -67,6 +72,13 @@ function bringIntoSight(node, block = "nearest") {
 // A part of the page that a press has filled: read from its heading on, when most of it would be below the screen.
 function showFrom(heading) {
   if (heading.getBoundingClientRect().top > innerHeight * 0.6) bringIntoSight(heading, "start");
+}
+
+// A press beside a dialog closes it. One on its own empty part, below a short content, has the same target and does not.
+function pressedBeside(dialog, event) {
+  if (event.target !== dialog) return false;
+  const { left, right, top, bottom } = dialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
 }
 
 function field(label, name, value, attributes = {}) {
@@ -468,6 +480,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // "포켓몬 이미지 받기": shows how many images are missing and fetches them on a press.
 function spriteDownloader(holder) {
+  if (IN_APP) { holder.hidden = true; return; }
   const button = element("button", { type: "button", class: "secondary" }, "포켓몬 이미지 확인 중");
   const note = element("span", { class: "muted sprite-note", role: "status" });
   holder.replaceChildren(button, note);
@@ -518,7 +531,8 @@ function firstProfilePrompt(send, go) {
   const name = element("input", { type: "text", maxlength: "20", placeholder: "예: 본계", "aria-label": "프로필 이름" });
   const form = element("form", { class: "first-profile" },
     element("h1", {}, "프로필을 먼저 만드세요"),
-    element("p", { class: "muted" }, "게임 계정마다 박스를 따로 둡니다. 이 컴퓨터에만 있는 이름표이며 로그인이 아닙니다. 계정이 여럿이면 나중에 위쪽 프로필 메뉴의 '새 프로필'로 하나씩 더합니다."),
+    element("p", { class: "muted" }, `게임 계정마다 박스를 따로 둡니다. 이 기기에만 있는 이름표이며 로그인이 아닙니다. 계정이 여럿이면 나중에 ${
+      IN_APP ? "앱 설정의" : "위쪽 프로필 메뉴의"} '새 프로필'로 하나씩 더합니다.`),
     element("label", { class: "field" }, element("span", {}, "프로필 이름"), name),
     element("div", { class: "actions" }, element("button", { type: "submit" }, "만들기")),
     status);
@@ -571,7 +585,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       element("span", { class: "profile-dot", style: `background:${current.color}` }),
       element("span", { class: "profile-name" }, current.name)),
     element("div", { class: "profile-panel" },
-      element("p", { class: "muted" }, "게임 계정마다 박스를 따로 둡니다. 이 컴퓨터에만 있는 이름표이며 로그인이 아닙니다."),
+      element("p", { class: "muted" }, "게임 계정마다 박스를 따로 둡니다. 이 기기에만 있는 이름표이며 로그인이 아닙니다."),
       list,
       element("div", { class: "actions" },
         action("새 프로필", async () => {

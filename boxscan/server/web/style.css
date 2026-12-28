@@ -65,6 +65,8 @@ h1 small { margin-left: .25rem; font-size: 1rem; font-weight: 500; letter-spacin
 h2 { margin: 0 0 .6rem; font-size: 1.35rem; letter-spacing: -.01em; }
 h3 { letter-spacing: -.01em; }
 p { margin: .4rem 0 1rem; }
+/* Korean may break anywhere; a sentence reads better broken between words. A word that is wider than its place still breaks. */
+p, li, dd, .warn-text { word-break: keep-all; overflow-wrap: break-word; }
 form, .card { background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
 label { font-weight: 700; }
 input { display: block; width: 100%; margin-bottom: 1rem; font: inherit; color: inherit; }
@@ -617,6 +619,7 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 .tools > summary { font-weight: 700; cursor: pointer; }
 .tools > summary .summary-meta { font-weight: 400; color: var(--muted); font-size: .85rem; margin-left: .4rem; }
 .tools-exports { margin: .8rem 0 .4rem; }
+.tools-exports + .muted { margin-bottom: .8rem; }
 
 /* The panel: a dialog on the right half of a wide screen, a sheet from the bottom on a phone. */
 dialog.sheet { width: min(44rem, 100vw); max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0 0 0 auto; padding: 0; border: 0;
@@ -797,6 +800,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 .facts dd > .type-chip { margin-right: .5rem; }
 .sheet-body { padding: .9rem 1rem 2rem; }
 .sheet-body h3 { font-size: 1rem; margin: 1.1rem 0 .3rem; }
+#backup-form .checks { margin-bottom: .8rem; }
 #manual-dialog .raid-form { border: 0; padding: 0; box-shadow: none; }
 @media (min-width: 60rem) { #manual-dialog { width: min(56rem, 100vw); } }
 
@@ -1078,3 +1082,19 @@ button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
 }
 /* Half as tall as the screen of a phone: there it would stay over the candidate it leads to. */
 @media (max-width: 30rem), (max-height: 30rem) { .live-progress.floating { position: static; } }
+
+/* ================================================================ in a phone app (html.in-app, server/phone.py)
+   The app's own bars hold the menu, the pages of a section, the search and the profiles. What needs the internet, the
+   worker or a file from elsewhere is not on the pages there; .only-app says instead how it is in the app. */
+.only-app { display: none; }
+.in-app .only-app { display: revert; }
+.in-app :is(.only-computer, .appbar, #refresh, #setup, .new-scan, #live-progress, #scans-section) { display: none; }
+/* The app's tab bar floats over the end of the page and of a sheet: what is in them ends above it. */
+.in-app { --appbar-height: 0px; scroll-padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+.in-app body { padding-bottom: env(safe-area-inset-bottom); }
+.in-app dialog.sheet { scroll-padding-bottom: calc(1.2rem + env(safe-area-inset-bottom)); }
+.in-app dialog.sheet > :is(.sheet-body, .entry-panel, .edit-form) { padding-bottom: calc(2rem + env(safe-area-inset-bottom)); }
+/* A scan is opened from the app's list under a title of its own: the page begins with what there is to do. */
+.in-app body[data-scene="scan"] .page-head { display: none; }
+.in-app #analysis-section { margin-top: .9rem; }
+.in-app #analysis-section > .section-head { display: none; }

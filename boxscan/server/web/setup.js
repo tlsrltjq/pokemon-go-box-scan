@@ -80,7 +80,7 @@ async function downloadReference() {
   showSetup();
 }
 
-(async () => {
+if (!IN_APP) (async () => {
   await refreshSetup();
   // Looks again only while the checklist is on screen with something left to do.
   const timer = setInterval(() => {

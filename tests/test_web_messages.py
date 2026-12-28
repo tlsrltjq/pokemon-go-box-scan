@@ -55,6 +55,32 @@ class EmptyPartTests(unittest.TestCase):
         self.assertGreater(calls, 50)
 
 
+class SheetTests(unittest.TestCase):
+    def test_only_a_press_beside_a_sheet_closes_it(self):
+        # In the iPhone app: below a short content it is the sheet itself that is pressed, and it closed.
+        sheets = 0
+        for path in sorted(WEB.glob("*.js")):
+            text = path.read_text(encoding="utf-8")
+            for name in sorted(set(re.findall(r"(\w+)\.showModal\(\)", text))):
+                self.assertIn(f"if (pressedBeside({name}, event))", text, path.name)
+                sheets += 1
+        self.assertEqual(sheets, 4)
+
+
+class InAppTests(unittest.TestCase):
+    def test_a_phone_app_does_not_ask_for_a_download(self):
+        # Its Python does not go to the internet, and its pages have no button for it (html.in-app #refresh).
+        self.assertRegex(read("style.css"), r"\.in-app :is\([^)]*#refresh[^)]*\) \{ display: none; \}")
+        hints = 0
+        for path in sorted(WEB.glob("*.js")):
+            lines = path.read_text(encoding="utf-8").splitlines()
+            for number, line in enumerate(lines):
+                if re.search(r"갱신(을 누르|을 눌러|하세요|해 보세요)", line):
+                    self.assertIn("IN_APP", " ".join(lines[max(0, number - 1):number + 1]), f"{path.name}:{number + 1}")
+                    hints += 1
+        self.assertGreaterEqual(hints, 7)
+
+
 class RefusalTests(unittest.TestCase):
     def has(self, source: str, pattern: str):
         self.assertTrue(re.search(pattern, source), f"not there: {pattern}")
@@ -80,10 +106,14 @@ class RefusalTests(unittest.TestCase):
                 handler = source[source.index('form.addEventListener("submit"'):]
                 handler = handler[:handler.index("\n});")]
                 self.has(handler, r"tell\(status, error\.message\)")
-                # Pressed by the user: go to the result. Started by the page itself: the filled-in form stays in view.
+                # Pressed by the user: go to the result.
                 self.has(handler, r"const pressed = Boolean\(event\.submitter\)")
                 self.has(handler, r'if \(pressed\) showFrom\(document\.querySelector\("#result-title"\)\)')
-                self.has(source, r"form\.requestSubmit\(\);")  # without a button, so there is no submitter
+                # The search and links ask for the party, as if pressed. A boss's "직접 계산" is for changing the filled-in
+                # form, which stays in view: without a button there is no submitter.
+                self.has(source, r"form\.requestSubmit\(button\);")
+                self.has(source, r'return prefill\(asked, form\.querySelector\("button"\)\);')
+                self.has(source, r"optionsReady\.then\(\(\) => prefill\(params\)\)")
 
     def test_the_keyboard_is_closed_before_the_page_moves(self):
         source = function("common.js", "function bringIntoSight(")

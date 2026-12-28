@@ -149,7 +149,7 @@ form.addEventListener("submit", async event => {
   event.preventDefault();
   const button = form.querySelector("button");
   button.disabled = true;
-  const pressed = Boolean(event.submitter);  // not when the page fills the form in and starts it itself (prefill)
+  const pressed = Boolean(event.submitter);  // not from a boss's "직접 계산": the filled-in form stays in view
   if (pressed) tell(status, "계산하고 있습니다.");
   else status.textContent = "계산하고 있습니다.";
   try {
@@ -180,7 +180,7 @@ form.addEventListener("submit", async event => {
 
 // Opened with the boss filled in (/max?species=…&tier=…&form=…&weather=…&trainers=…), from a current
 // boss's "직접 계산" link (openMaxBoss, called by raids.js) or the address.
-async function prefill(params = new URLSearchParams(location.search)) {
+async function prefill(params, button) {
   if (!params.get("species")) return;
   form.elements.species.value = params.get("species");
   if (params.get("tier") && tierDefaults[params.get("tier")]) {
@@ -191,7 +191,7 @@ async function prefill(params = new URLSearchParams(location.search)) {
   if (params.get("trainers")) form.elements.trainers.value = params.get("trainers");
   await loadBoss();
   if (params.get("form")) form.elements.form.value = params.get("form");
-  form.requestSubmit();
+  form.requestSubmit(button);
 }
 
 const optionsReady = loadOptions();
@@ -207,7 +207,7 @@ document.querySelector("#manual-open").addEventListener("click", () => {
   form.elements.species.focus();
 });
 document.querySelector("#manual-close").addEventListener("click", () => manualDialog.close());
-manualDialog.addEventListener("click", event => { if (event.target === manualDialog) manualDialog.close(); });
+manualDialog.addEventListener("click", event => { if (pressedBeside(manualDialog, event)) manualDialog.close(); });
 manualDialog.addEventListener("close", () => {
   if (location.search) history.replaceState(null, "", location.pathname);
 });
@@ -220,6 +220,7 @@ function openMaxBoss(params) {
 }
 
 optionsReady.then(() => {
-  if (new URLSearchParams(location.search).get("species")) openManual();
-  return prefill();
+  const asked = new URLSearchParams(location.search);
+  if (asked.get("species")) openManual();
+  return prefill(asked, form.querySelector("button"));  // the search and links ask for the party: as if pressed
 }).catch(error => { status.textContent = error.message; });

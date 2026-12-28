@@ -313,7 +313,7 @@ dialog.addEventListener("cancel", event => {
   event.preventDefault();
   closePanel();
 });
-dialog.addEventListener("click", event => { if (event.target === dialog) closePanel(); });
+dialog.addEventListener("click", event => { if (pressedBeside(dialog, event)) closePanel(); });
 dialog.addEventListener("close", () => {
   dialog.replaceChildren();
   if (roomy.matches) return;  // the side panel keeps the chosen one
@@ -848,7 +848,8 @@ candySearch.addEventListener("input", filterCandies);
 const toolsButton = document.querySelector("#tools-button");
 const toolsMenu = document.querySelector("#tools-menu");
 const toolsDialog = document.querySelector("#tools-dialog");
-const TOOL_TITLES = { candy: "사탕·에너지", items: "강화 아이템", files: "내보내기·포켓몬 이미지", backup: "백업과 복원", marks: "번호와 기호 뜻" };
+const TOOL_TITLES = { candy: "사탕·에너지", items: "강화 아이템", files: IN_APP ? "내보내기" : "내보내기·포켓몬 이미지", backup: "백업과 복원",
+  marks: "번호와 기호 뜻" };
 
 function showMenu(open) {
   toolsMenu.hidden = !open;
@@ -882,7 +883,7 @@ document.addEventListener("click", event => {
   if (!toolsMenu.hidden && !event.target.closest(".tools-wrap")) showMenu(false);
 });
 document.querySelector("#tools-close").addEventListener("click", () => toolsDialog.close());
-toolsDialog.addEventListener("click", event => { if (event.target === toolsDialog) toolsDialog.close(); });
+toolsDialog.addEventListener("click", event => { if (pressedBeside(toolsDialog, event)) toolsDialog.close(); });
 
 // Add a Pokémon by hand (without a scan), in the same panel.
 document.querySelector("#add-button").addEventListener("click", openAdd);
@@ -930,36 +931,43 @@ document.querySelector("#backup-form").addEventListener("submit", async event =>
   }
 });
 
+const APP_FILE_BYTES = 64 * 1024 * 1024;  // Pages.limit (ios/BoxScan/WebScreen.swift)
+
 restoreInput.addEventListener("change", async () => {
   const file = restoreInput.files[0];
   restorePreview.replaceChildren();
   if (!file) return;
   restorePreview.textContent = "백업 파일을 검사하고 있습니다.";
   try {
+    if (IN_APP && file.size > APP_FILE_BYTES) {
+      throw new Error("휴대폰 앱에는 너무 큰 파일입니다. 판독 프레임을 빼고 만든 백업을 고르세요.");
+    }
     const { token, summary } = await jsonResponse(await fetch("api/backups/preview", {
-      method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+      method: "POST", headers: { "Content-Type": "application/octet-stream" },
+      body: IN_APP ? await file.arrayBuffer() : file,  // an app's web view gets a file as an empty body
     }));
     const confirmButton = element("button", { type: "button", class: "danger" }, "이 백업으로 복원");
     restorePreview.replaceChildren(
       element("p", {}, `검사 통과: ${summaryText(summary)}`),
       element("p", { class: "muted" }, "복원하면 현재 박스를 이 백업으로 바꿉니다. 현재 박스는 먼저 자동으로 백업합니다. 스캔은 없는 것만 추가합니다."),
       confirmButton);
+    bringIntoSight(confirmButton);
     confirmButton.addEventListener("click", async () => {
       confirmButton.disabled = true;
       try {
         const result = await jsonResponse(await fetch("api/backups/restore", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
         }));
-        restorePreview.replaceChildren(element("p", {},
-          `복원했습니다. 복원 전 박스는 ${result.safety_backup}로 저장했습니다. 추가한 스캔 ${result.scans_added}개.`));
         restoreInput.value = "";
         await Promise.all([load(), loadBackups()]);
+        tell(restorePreview,
+          `복원했습니다. 복원 전 박스는 ${result.safety_backup}로 저장했습니다. 추가한 스캔 ${result.scans_added}개.`);
       } catch (error) {
-        restorePreview.textContent = error.message;
+        tell(restorePreview, error.message);
       }
     });
   } catch (error) {
-    restorePreview.textContent = `사용할 수 없는 백업입니다: ${error.message}`;
+    tell(restorePreview, `사용할 수 없는 백업입니다: ${error.message}`);
   }
 });
 
@@ -971,4 +979,10 @@ sort.addEventListener("change", () => {
   reversed = false;
   render();
 });
-load().then(() => { status.textContent = ""; }).catch(error => { status.textContent = error.message; });
+load().then(() => {
+  status.textContent = "";
+  const tool = location.hash.slice(1);  // box#backup opens that tool, for a link from elsewhere
+  if (!Object.hasOwn(TOOL_TITLES, tool)) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  openTool(tool);
+}).catch(error => { status.textContent = error.message; });

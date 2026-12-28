@@ -136,7 +136,8 @@ function renderListCheck(box, check) {
   if (check.started_after_fetch.length) {
     lines.push(element("p", { class: "warn-text" }, `목록을 받은 ${atLocal(check.list_fetched_at)} 뒤에 시작한 레이드 일정이 있습니다: ` +
       check.started_after_fetch.map(e => `${e.bosses.join(", ") || e.name} (${atLocal(e.start)} 시작)`).join(", ") +
-      ". 5성·메가·그림자 보스와 이벤트 페이지에 실린 1성·3성 보스는 맞췄지만, 그 밖의 1성·3성 보스는 출처 목록에서만 오므로 갱신해 보세요."));
+      ". 5성·메가·그림자 보스와 이벤트 페이지에 실린 1성·3성 보스는 맞췄지만, 그 밖의 1성·3성 보스는 출처 목록에서만 "
+      + (IN_APP ? "오므로 게임과 다를 수 있습니다." : "오므로 갱신해 보세요.")));
   }
   if (check.unmapped.length) {
     lines.push(element("p", { class: "muted" }, `이름을 바꾸지 못해 비교하지 못한 달력 보스: ${check.unmapped.join(", ")}`));
@@ -179,7 +180,7 @@ function showCalendar() {
   const later = document.querySelector("#calendar-later");
   if (!nowBox) return;  // a page without the calendar
   if (!calendar?.version) {
-    source.textContent = "저장된 이벤트 달력이 없습니다. 갱신을 누르면 보스 목록과 함께 받습니다.";
+    source.textContent = `저장된 이벤트 달력이 없습니다.${IN_APP ? "" : " 갱신을 누르면 보스 목록과 함께 받습니다."}`;
     [todayBox, nowBox, daysBox, later].forEach(node => node.replaceChildren());
     return;
   }

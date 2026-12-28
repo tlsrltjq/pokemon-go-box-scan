@@ -24,7 +24,7 @@
           <div id="tools-menu" class="tools-menu" role="menu" aria-label="도구" hidden>
             <button type="button" role="menuitem" data-tool="candy">사탕·에너지 <span class="menu-meta" data-meta="candy"></span></button>
             <button type="button" role="menuitem" data-tool="items">강화 아이템 <span class="menu-meta" data-meta="items"></span></button>
-            <button type="button" role="menuitem" data-tool="files">내보내기·포켓몬 이미지</button>
+            <button type="button" role="menuitem" data-tool="files">내보내기<span class="only-computer">·포켓몬 이미지</span></button>
             <button type="button" role="menuitem" data-tool="backup">백업과 복원</button>
             <button type="button" role="menuitem" data-tool="marks">번호와 기호 뜻</button>
           </div>
@@ -73,9 +73,9 @@
       <section class="sheet-body tool" data-tool="files" hidden>
         <div class="actions tools-exports">
           <a class="button secondary" href="api/exports/box.xlsx" download>Excel로 내보내기</a>
-          <a class="button secondary" href="api/exports/box-ai.md" download
-            title="내 Claude·ChatGPT에 올려서 물어볼 수 있게, 박스와 현재 레이드 추천을 md 파일 하나로 받습니다. 앱이 AI에 보내지는 않습니다.">AI용 md 내보내기</a>
+          <a class="button secondary" href="api/exports/box-ai.md" download>AI용 md 내보내기</a>
         </div>
+        <p class="muted">AI용 md는 내 Claude·ChatGPT에 올려 물어볼 수 있게 박스와 현재 레이드 추천을 담은 파일입니다. 앱이 AI에 보내지는 않습니다. 보스마다 추천을 계산하느라 시간이 걸릴 수 있습니다.</p>
         <div class="sprite-tools" id="sprite-tools"></div>
         <p class="info">게임 별명을 <strong>종 이름 + 번호</strong>로 바꿔 두면(예: 망나뇽 01번 → 별명 <strong>망나뇽01</strong>) 다음 스캔 때 그 개체를 자동으로 고릅니다. 번호는 종마다 따로 셉니다.</p>
       </section>
@@ -84,7 +84,7 @@
           <p>박스(개체·이력·관리 번호)와 기준 데이터를 zip 파일 하나로 저장합니다. Excel과 달리 그대로 복원할 수 있습니다.</p>
           <div class="checks">
             <label class="check"><input type="checkbox" name="with_scans"><span>판독 프레임·분석 결과 포함</span></label>
-            <label class="check"><input type="checkbox" name="with_videos"><span>원본 영상도 포함 (용량이 큼)</span></label>
+            <label class="check only-computer"><input type="checkbox" name="with_videos"><span>원본 영상도 포함 (용량이 큼)</span></label>
           </div>
           <button>백업 만들기</button>
           <p id="backup-status" role="status"></p>

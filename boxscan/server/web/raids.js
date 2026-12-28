@@ -81,7 +81,7 @@ function showSource() {
   const source = document.querySelector("#source");
   const detail = document.querySelector("#source-detail");
   if (!listing.version) {
-    source.textContent = "저장된 보스 목록이 없습니다. 갱신을 눌러 오늘 목록을 받으세요.";
+    source.textContent = IN_APP ? "저장된 보스 목록이 없습니다." : "저장된 보스 목록이 없습니다. 갱신을 눌러 오늘 목록을 받으세요.";
     detail.textContent = "";
     return;
   }
@@ -89,7 +89,7 @@ function showSource() {
   const old = (Date.now() - fetched.getTime()) / 3_600_000 >= 24;
   const time = fetched.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   source.replaceChildren(element("span", { title: `${time} 받음` }, `보스 목록 ${ago(listing.fetched_at)} 받음`),
-    old ? element("span", { class: "warn-text" }, " · 하루 넘게 지났습니다. 갱신하세요.") : "",
+    old ? element("span", { class: "warn-text" }, ` · 하루 넘게 지났습니다.${IN_APP ? "" : " 갱신하세요."}`) : "",
     ...Object.entries(listing.errors || {}).map(([name, error]) => element("span", { class: "warn-text" }, ` · ${name}을(를) 받지 못함: ${error}`)));
   const failed = listing.raids.filter(b => b.status !== "ok");
   detail.replaceChildren("출처 ", element("a", { href: listing.source_home, target: "_blank", rel: "noopener" }, listing.source),
@@ -288,7 +288,8 @@ function renderTabs() {
 function renderList() {
   if (!listing?.version) {
     tabs.replaceChildren();
-    list.replaceChildren(element("p", { class: "empty" }, "저장된 보스 목록이 없습니다. 갱신을 눌러 받으세요."));
+    list.replaceChildren(element("p", { class: "empty" }, IN_APP ? "저장된 보스 목록이 없습니다. '다른 보스 계산'으로는 계산할 수 있습니다."
+      : "저장된 보스 목록이 없습니다. 갱신을 눌러 받으세요."));
     renderNext();
     return;
   }

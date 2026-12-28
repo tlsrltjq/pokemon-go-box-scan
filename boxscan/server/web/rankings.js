@@ -145,7 +145,8 @@ function rankSources() {
   const warn = document.getElementById("rank-warn");
   warn.hidden = !missing.length;
   warn.textContent = missing.length
-    ? `${missing.join("과 ")} 출시 목록을 아직 받지 않아 게임에 없는 포켓몬도 순위에 나올 수 있습니다. 레이드 추천에서 갱신을 누르면 함께 받습니다.`
+    ? `${missing.join("과 ")} 출시 목록이 없어 게임에 없는 포켓몬도 순위에 나올 수 있습니다.${
+      IN_APP ? "" : " 레이드 추천에서 갱신을 누르면 함께 받습니다."}`
     : "";
 }
 
