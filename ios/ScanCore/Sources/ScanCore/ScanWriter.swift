@@ -39,6 +39,8 @@ final class ScanWriter {
     private(set) var manifest: Manifest
     private(set) var pictures = 0
     private(set) var state = ScanState()
+    /// The number of the first picture whose text is still to be read.
+    var firstUnread: Int? { unread.min() }
     /// Called on `queue` when a Pokémon's checklist changed or a picture came or was read.
     var changed: ((ScanState) -> Void)?
     /// Whether the game is in front.
@@ -51,6 +53,8 @@ final class ScanWriter {
     private let queue: DispatchQueue
     private let textQueue = DispatchQueue(label: "boxscan.text", qos: .userInitiated)
     private let reader: ScreenReader
+    /// The oldest picture is read first: a recording waits for the reader, so nothing has to keep up with it.
+    private let inOrder: Bool
     private let textFile: FileHandle
     private let barFile: FileHandle
     private let begunFile: FileHandle  // for the next start, if the app ends: which pictures' text was begun
@@ -67,8 +71,9 @@ final class ScanWriter {
     private var appraisals = 0  // how many the checklists were made with
 
     init(folder: URL, manifest: Manifest, queue: DispatchQueue, reader: ScreenReader = TextReader(),
-         left: LeftOver? = nil) throws {
+         left: LeftOver? = nil, inOrder: Bool = false) throws {
         (self.folder, self.manifest, self.queue, self.reader) = (folder, manifest, queue, reader)
+        self.inOrder = inOrder
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try left?.rewrite(folder)
         func open(_ name: String) throws -> FileHandle {
@@ -182,6 +187,18 @@ final class ScanWriter {
         }
     }
 
+    /// Gives the scan up: nothing of it is kept, the folder is removed.
+    func drop(completion: @escaping () -> Void) {
+        toRead = []
+        textQueue.async { [self] in  // after the picture that is just being read
+            queue.async { [self] in
+                for file in [textFile, barFile, begunFile] { try? file.close() }
+                try? FileManager.default.removeItem(at: folder)
+                completion()
+            }
+        }
+    }
+
     private func save(_ screen: Screen, frame: Int) {
         let copy = screen.thumbnail
         if Screen.same(copy, savedCopy) { return }
@@ -209,8 +226,11 @@ final class ScanWriter {
 
     /// On the text's queue, once for every picture.
     private func readNewest() {
-        let next = queue.sync { (frame: toRead.popLast(), behind: behind) }
-        guard let frame = next.frame else { return }
+        let next = queue.sync { () -> (frame: Int, behind: Bool)? in
+            toRead.isEmpty ? nil : (inOrder ? toRead.removeFirst() : toRead.removeLast(), behind)
+        }
+        guard let next else { return }
+        let frame = next.frame
         let url = folder.appendingPathComponent(ScanFile.picture(frame))
         let start = DispatchTime.now(), spent = Processor.seconds
         // Here the next start finds the picture at which the app ended.

@@ -125,6 +125,8 @@ struct HomeView: View {
                 }
             }
             .tint(Color.accent)
+            Divider().overlay(Color.rule)
+            RecordingPicker()
         }
     }
 
@@ -132,7 +134,7 @@ struct HomeView: View {
         switch model.phase {
         case .saving: model.unread > 0 ? "저장하는 중 · 남은 화면 \(model.unread)장" : "저장하는 중"
         case .starting: "화면 공유를 기다리는 중"
-        case .home, .scanning: "스캔 시작"
+        case .home, .scanning, .recording: "스캔 시작"
         }
     }
 

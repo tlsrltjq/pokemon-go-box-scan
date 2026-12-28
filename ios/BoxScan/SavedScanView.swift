@@ -24,8 +24,11 @@ struct SavedScanView: View {
     @ViewBuilder private func parts(of scan: SavedScan) -> some View {
         if let message = model.message { Notice(text: message) }
         if scan.manifest.pokemon.isEmpty {
-            Notice(text: "포켓몬 화면을 하나도 읽지 못했습니다. 스캔하는 동안 포켓몬 GO가 앞에 있었는지, "
-                   + "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요.")
+            Notice(text: scan.manifest.measured.recording == nil
+                   ? "포켓몬 화면을 하나도 읽지 못했습니다. 스캔하는 동안 포켓몬 GO가 앞에 있었는지, "
+                   + "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요."
+                   : "이 영상에서 포켓몬 화면을 하나도 읽지 못했습니다. 포켓몬 GO를 찍은 화면 기록인지, "
+                   + "포켓몬마다 상세 화면을 1~2초 보여 주었는지 봐 주세요.")
         }
         Card(title: scan.summary) {
             PokemonList(pokemon: scan.manifest.pokemon)
@@ -58,7 +61,7 @@ struct SavedScanView: View {
     }
 }
 
-/// The measurements as answers to the four things the first version has to find out.
+/// The measurements as answers to the four things the first version has to find out. Of a recording there are others.
 struct Report {
     struct Item: Identifiable {
         var question: String, answer: String
@@ -82,7 +85,7 @@ struct Report {
             text.append("한 번에 평균 \((m.textSeconds / Double(m.textRuns)).short)초, 가장 느릴 때 \(m.textSlowest.short)초")
         }
         text.append("실패 \(m.textFailures)번")
-        if m.textWaiting > 2 { text.append("가장 밀렸을 때 \(m.textWaiting)장") }
+        if m.recording == nil, m.textWaiting > 2 { text.append("가장 밀렸을 때 \(m.textWaiting)장") }
         if let error = m.textChipError { text.append("CPU로만 읽음: \(error)") }
         if let error = m.textError { text.append("오류: \(error)") }
 
@@ -98,8 +101,24 @@ struct Report {
         }
         heat.append("CPU 평균 \(m.processorAverage)%"
                     + (m.processorBusiest > 0 ? ", 가장 바쁜 1분 \(m.processorBusiest)%" : "")
-                    + (m.processorBusiest > 60 ? "(80%쯤이면 iOS가 앱을 끕니다)" : ""))
+                    + (m.processorBusiest > 60 && m.recording == nil ? "(80%쯤이면 iOS가 앱을 끕니다)" : ""))
         heat.append("메모리 최대 \(m.memoryMegabytes)MB")
+
+        if let recording = m.recording {
+            text[0] = "\(m.textRuns)번 읽음"
+            var film = ["\(recording.size), \(recording.length.spelled)", "\(manifest.seconds.spelled)까지 읽음"]
+            film.append(recording.took.map { "읽는 데 \($0.spelled)" } ?? "도중에 앱이 꺼져 걸린 시간은 모름")
+            film.append("끝난 까닭: \(m.stopped ?? "모름")")
+            items = [
+                Item(question: "글자를 읽었나", answer: text.joined(separator: " · "),
+                     good: m.textRuns > 0 && m.textFailures == 0),
+                Item(question: "영상을 얼마나 빨리 읽었나", answer: film.joined(separator: " · "),
+                     good: recording.took.map { $0 <= manifest.seconds }),
+                Item(question: "뜨거워지거나 배터리가 많이 닳았나", answer: heat.joined(separator: " · "),
+                     good: !m.heat.contains { $0.hasSuffix(" 뜨거움") }),
+            ]
+            return
+        }
 
         // A single picture without the CP is common: the Pokémon moves in front of it. Covered is a CP that was not on
         // any of a Pokémon's pictures.

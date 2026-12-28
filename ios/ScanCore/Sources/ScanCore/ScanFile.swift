@@ -13,6 +13,15 @@ struct Measurements: Codable, Equatable {
     var textSlowest = 0.0
     var textWaiting = 0  // the most screens waiting to be read at one time
 
+    /// A recording that was read in place of the screen.
+    struct Recording: Codable, Equatable {
+        var size: String  // "1170×2532"
+        var length: Double
+        /// How long the phone read it, in seconds. Not known when the app was ended in the middle.
+        var took: Double?
+    }
+    var recording: Recording?
+
     // Does the capture run without a break?
     var screens = 0
     var source: String?  // what the user chose to share

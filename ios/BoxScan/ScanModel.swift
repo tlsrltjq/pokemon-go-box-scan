@@ -1,4 +1,5 @@
 import ActivityKit
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -19,7 +20,8 @@ struct SavedScan: Identifiable, Hashable {
 /// Runs a scan from the start button to the saved file.
 @MainActor
 final class ScanModel: ObservableObject {
-    enum Phase { case home, starting, scanning, saving }
+    /// `recording`: a recording is read in place of the screen.
+    enum Phase { case home, starting, scanning, saving, recording }
 
     /// What the app remembers of a scan beside its file, by the file's name.
     struct Note: Codable, Equatable {
@@ -34,8 +36,10 @@ final class ScanModel: ObservableObject {
     @Published private(set) var missed: Checklist?
     /// Pictures whose text is still to be read: when the reading gets behind, the rest is read when the scan is over.
     @Published private(set) var unread = 0
-    /// While saving: it is a scan from before, which the app was ended in the middle of.
+    /// While saving or reading a recording: it is one from before, which the app was ended in the middle of.
     @Published private(set) var leftOver = false
+    /// How far a recording was read.
+    @Published private(set) var progress = RecordingReader.Progress()
     /// The game is in front, so the screen is being read.
     @Published private(set) var reading = false
     @Published private(set) var started: Date?
@@ -58,6 +62,8 @@ final class ScanModel: ObservableObject {
     private var signals = Signals()
     private var capture: ScreenCapture?
     private var runner: ScanRunner?
+    private var recording: RecordingReader?
+    private var bringing: Task<Void, Never>?
     private var activity: Activity<ScanActivity>?
     private var shown: ScanActivity.ContentState?
     private var device: DeviceWatch?
@@ -91,17 +97,12 @@ final class ScanModel: ObservableObject {
         phase = .starting
         do {
             try sounds.begin()
-            let created = Date()
-            let name = "박스 스캔 " + Self.stamp.string(from: created)
-            file = Self.folder.appendingPathComponent(name).appendingPathExtension("boxscan")
-            let runner = try ScanRunner(
-                folder: Self.working.appendingPathComponent(name),
-                manifest: Manifest(app: Self.version, system: "iOS \(UIDevice.current.systemVersion)",
-                                   recognizer: "", created: created, allShiny: allShiny))
+            let new = newScan(for: profile)
+            file = new.file
+            let runner = try ScanRunner(folder: new.folder, manifest: new.manifest)
             runner.changed = { [weak self] state in
                 DispatchQueue.main.async { self?.update(state) }
             }
-            note(name + ".boxscan") { $0.profile = profile }
             runner.limit = { [weak self] in
                 DispatchQueue.main.async {
                     self?.finish("10분이 다 되어 스캔을 끝냈습니다.", advice: "이어서 하려면 다시 시작해 주세요.")
@@ -126,12 +127,22 @@ final class ScanModel: ObservableObject {
 
     func stop() { finish(nil) }
 
+    /// Where a new scan is made and where its file goes. Remembers whose box it is for.
+    private func newScan(for profile: String?) -> (folder: URL, file: URL, manifest: Manifest) {
+        let created = Date(), name = "박스 스캔 " + Self.stamp.string(from: created)
+        note(name + ".boxscan") { $0.profile = profile }
+        return (Self.working.appendingPathComponent(name),
+                Self.folder.appendingPathComponent(name).appendingPathExtension("boxscan"),
+                Manifest(app: Self.version, system: "iOS \(UIDevice.current.systemVersion)", recognizer: "",
+                         created: created, allShiny: allShiny))
+    }
+
     private func captureStarted(_ source: String) {
         guard phase == .starting else { return }
         phase = .scanning
         started = Date()
         if let runner {
-            device = DeviceWatch(runner)
+            device = DeviceWatch { [weak runner] in runner?.measure($0) }
             runner.measure { $0.source = source }
         }
         if island, ActivityAuthorizationInfo().areActivitiesEnabled {
@@ -146,11 +157,12 @@ final class ScanModel: ObservableObject {
         switch phase {
         case .starting: fail(end.byUser ? nil : end.message)
         case .scanning: finish(end.message)
-        case .home, .saving: break
+        case .home, .saving, .recording: break
         }
     }
 
     private func appIsInFront(_ front: Bool) {
+        recording?.rest(!front)
         guard phase == .scanning else { return }
         reading = !front
         runner?.read(!front)
@@ -243,6 +255,87 @@ final class ScanModel: ObservableObject {
         Task { await activity.end(nil, dismissalPolicy: .immediate) }
     }
 
+    // MARK: - A recording
+
+    /// Reads a recording that was chosen in Photos, in place of the screen.
+    func read(_ chosen: PhotosPickerItem, for profile: String?) {
+        guard phase == .home else { return }
+        (message, pokemon, unread, progress) = (nil, [], 0, .init())
+        phase = .recording
+        bringing = Task {
+            let brought = await Result { try await chosen.loadTransferable(type: Movie.self) }
+            let movie = try? brought.get()?.file
+            guard !Task.isCancelled else {
+                if let movie { try? FileManager.default.removeItem(at: movie) }
+                return
+            }
+            phase = .home
+            if let movie { return read(movie, for: profile) }
+            message = "영상을 가져오지 못했습니다. iCloud에만 있는 영상이면 사진 앱에서 한 번 열어 내려받은 뒤 다시 골라 주세요."
+        }
+    }
+
+    /// `movie` is the app's own copy. It goes when it has been read.
+    func read(_ movie: URL, for profile: String?) {
+        guard phase == .home else { return }
+        (message, pokemon, unread, progress) = (nil, [], 0, .init())
+        let new = newScan(for: profile)
+        do {
+            // In the scan's folder, so that the next start goes on with it when the app is ended in the middle.
+            try FileManager.default.createDirectory(at: new.folder, withIntermediateDirectories: true)
+            let place = new.folder.appendingPathComponent(RecordingReader.name).appendingPathExtension(movie.pathExtension)
+            try FileManager.default.moveItem(at: movie, to: place)
+            run(try RecordingReader(place, folder: new.folder, manifest: new.manifest), to: new.file)
+        } catch {
+            try? FileManager.default.removeItem(at: movie)
+            try? FileManager.default.removeItem(at: new.folder)
+            message = "영상을 읽을 준비를 하지 못했습니다: \(error.localizedDescription)"
+        }
+    }
+
+    private func run(_ recording: RecordingReader, to file: URL) {
+        (self.recording, self.file, phase) = (recording, file, .recording)
+        UIApplication.shared.isIdleTimerDisabled = true  // a phone that locks its screen would stop the reading
+        device = DeviceWatch { [weak recording] in recording?.measure($0) }
+        recording.changed = { [weak self] state, progress in
+            DispatchQueue.main.async {
+                guard let self, self.phase == .recording else { return }
+                (self.pokemon, self.unread, self.progress) = (state.pokemon, state.unread, progress)
+            }
+        }
+        recording.read(to: file) { result in
+            DispatchQueue.main.async { [self] in recordingEnded(result, file) }
+        }
+    }
+
+    /// Ends the reading of a recording: what was read so far becomes the scan, or nothing is kept.
+    func stopRecording(keeping: Bool) {
+        guard phase == .recording else { return }
+        if let recording { return recording.stop(keeping: keeping) }
+        bringing?.cancel()  // it is not here yet
+        phase = .home
+    }
+
+    private func recordingEnded(_ result: Result<Manifest, Error>, _ file: URL) {
+        device?.stop()
+        (device, recording) = (nil, nil)
+        UIApplication.shared.isIdleTimerDisabled = false
+        phase = .home
+        leftOver = false
+        load()
+        switch result {
+        case .success(let manifest):
+            if let whole = manifest.measured.recording?.length, whole > Double(ScanLimits.maxSeconds) + 1 {
+                message = "영상이 \(ScanLimits.maxSeconds / 60)분보다 길어 앞의 \(ScanLimits.maxSeconds / 60)분만 읽었습니다. 뒷부분은 사진 앱에서 잘라 따로 골라 주세요."
+            }
+            if let scan = saved.first(where: { $0.id == file.lastPathComponent }) { ended(scan) }
+        case .failure(let why as RecordingReader.Refusal):
+            if why != .dropped { message = why.localizedDescription }
+        case .failure(let error):
+            message = "저장하지 못했습니다: \(error.localizedDescription) \(Self.kept)"
+        }
+    }
+
     // MARK: - Saved files
 
     private static let folder = URL.documentsDirectory
@@ -305,8 +398,18 @@ final class ScanModel: ObservableObject {
         guard !folders.isEmpty else { return }
         phase = .saving
         leftOver = true
-        takeUp(folders.sorted { $0.lastPathComponent < $1.lastPathComponent },
-               DispatchQueue(label: "boxscan.left", qos: .userInitiated), TextReader(), count: 0, problem: nil)
+        Task {
+            var rest = folders.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            // A recording goes on after the others. One that cannot is a scan that was cut off, like them.
+            if let folder = rest.first(where: { RecordingReader.movie(in: $0) != nil }) {
+                recording = await away { try? RecordingReader.takeUp(folder) }
+                if recording != nil {
+                    rest.removeAll { $0 == folder }
+                    file = Self.folder.appendingPathComponent(folder.lastPathComponent).appendingPathExtension("boxscan")
+                }
+            }
+            takeUp(rest, DispatchQueue(label: "boxscan.left", qos: .userInitiated), TextReader(), count: 0, problem: nil)
+        }
     }
 
     /// One folder after the other. `count` of them became files; `problem` is why another one did not.
@@ -340,6 +443,10 @@ final class ScanModel: ObservableObject {
         }
         if let problem { message = "지난 스캔을 저장하지 못했습니다: \(problem.localizedDescription) \(Self.kept)" }
         load()
+        if let recording, let file {
+            leftOver = true
+            run(recording, to: file)
+        }
     }
 
     #if DEBUG
@@ -387,13 +494,13 @@ extension Checklist.Screen {
 /// Heat, battery, processor and memory while a scan runs, every five seconds.
 @MainActor
 final class DeviceWatch {
-    private let runner: ScanRunner
+    private let measure: (@escaping (inout Measurements) -> Void) -> Void
     private let start = Date()
     private var spent: [(at: Date, seconds: Double)] = []
     private var timer: Timer?
 
-    init(_ runner: ScanRunner) {
-        self.runner = runner
+    init(_ measure: @escaping (@escaping (inout Measurements) -> Void) -> Void) {
+        self.measure = measure
         UIDevice.current.isBatteryMonitoringEnabled = true
         look()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -415,7 +522,7 @@ final class DeviceWatch {
         let average = share(since: spent[0])
         let long = now.timeIntervalSince(spent[0].at) >= 30  // the first seconds alone say little
         let minute = long ? share(since: spent.last { now.timeIntervalSince($0.at) >= 60 } ?? spent[0]) : 0
-        runner.measure {
+        measure {
             if level >= 0 {
                 $0.batteryStart = $0.batteryStart ?? level
                 $0.batteryEnd = level

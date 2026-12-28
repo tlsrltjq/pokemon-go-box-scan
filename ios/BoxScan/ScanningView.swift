@@ -30,7 +30,7 @@ struct ScanningView: View {
                     }
                 }
                 Card(title: model.pokemon.isEmpty ? "아직 읽은 포켓몬이 없습니다" : "읽은 포켓몬 \(model.pokemon.count)마리") {
-                    PokemonList(pokemon: model.pokemon.reversed())
+                    if !model.pokemon.isEmpty { PokemonList(pokemon: model.pokemon.reversed()) }
                 }
             }
             .padding(16)

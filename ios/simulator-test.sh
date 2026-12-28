@@ -4,16 +4,16 @@
 #
 #   bash ios/simulator-test.sh OUT
 #
-# Builds the app for an iPhone simulator as Xcode's Run button builds it (Release), with one addition: the
-# SELFTEST condition, which compiles the app's own test in (ios/BoxScan/SelfTest.swift). It puts a scan file with two
-# drawn Pokémon into the app's folder and starts the app with BOXSCAN_SELFTEST set. The app then starts Python, times a
+# Builds the app for an iPhone simulator as Xcode's Run button builds it (Release), with one addition: the SELFTEST
+# condition, which compiles the app's own test in (ios/BoxScan/SelfTest.swift). It puts a scan file with two drawn
+# Pokémon into the app's folder and starts the app with BOXSCAN_SELFTEST set. The app then starts Python, times a
 # recommendation, lets the battle screen calculate one by itself, follows an address that the server moved, has a
 # download and a body that is too large refused, hands a file to the iPhone's share sheet, saves a Pokémon of the scan
-# to the box, deletes the scan, gives a second profile a box of its own and takes it away, and opens every page. Last,
-# the app is built again with another made-up box, which must not take the place of the one that something was saved
-# into. OUT gets what the app said, the builds' logs and a picture of each screen that the app asked a picture of.
-# GitHub keeps those, so this runs with the made-up data only. An app that is on that simulator already goes first,
-# with its data.
+# to the box, deletes the scan, reads a recording of the same two Pokémon with the iPhone's own functions, gives a
+# second profile a box of its own and takes it away, and opens every page. Last, the app is built again with another
+# made-up box, which must not take the place of the one that something was saved into. OUT gets what the app said, the
+# builds' logs and a picture of each screen that the app asked a picture of. GitHub keeps those, so this runs with the
+# made-up data only. An app that is on that simulator already goes first, with its data.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -28,10 +28,13 @@ if ! grep -q '"made_up": true' "$HERE/python-build/seed/seed.json"; then
     exit 1
 fi
 
-# The scan: the file that ScanCore's own test leaves behind (GitHub ran it just before), or a new one.
+# The scan and the recording: the files that ScanCore's own tests leave behind (GitHub ran them just before), or new
+# ones.
 SCAN="${BOXSCAN_PHONE_FILE:-$OUT/made-up.boxscan}"
-if [ ! -s "$SCAN" ]; then
-    (cd "$HERE/ScanCore" && BOXSCAN_PHONE_FILE="$SCAN" swift test --filter testAScanOfTwoPokemonBecomesAFile) \
+MOVIE="${BOXSCAN_RECORDING_FILE:-$OUT/made-up.mov}"
+if [ ! -s "$SCAN" ] || [ ! -s "$MOVIE" ]; then
+    (cd "$HERE/ScanCore" && BOXSCAN_PHONE_FILE="$SCAN" BOXSCAN_RECORDING_FILE="$MOVIE" swift test \
+        --filter 'testAScanOfTwoPokemonBecomesAFile|testARecordingGivesTheSameScanAsTheScreen') \
         > "$OUT/scan-file.txt" 2>&1 || { tail -20 "$OUT/scan-file.txt"; exit 1; }
 fi
 
@@ -115,8 +118,10 @@ launch() {  # KIND LOG: one start of the app, until it says that it is done or t
     fi
 }
 
-cp "$SCAN" "$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)/Documents/박스 스캔 2026-12-28 211305.boxscan"
-echo "== the first start after installing: Python, three recommendations, a scan, every page"
+DATA="$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)"
+cp "$SCAN" "$DATA/Documents/박스 스캔 2026-12-28 211305.boxscan"
+cp "$MOVIE" "$DATA/tmp/made-up.mov"
+echo "== the first start after installing: Python, three recommendations, a scan, a recording, every page"
 launch all "$OUT/selftest.txt"
 # Python keeps the modules it compiled at the first start, so later starts tell how long a start usually takes.
 for round in 2 3; do

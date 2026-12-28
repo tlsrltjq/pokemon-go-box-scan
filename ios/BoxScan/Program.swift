@@ -315,8 +315,10 @@ final class Program: ObservableObject {
         return id
     }
 
-    /// The scan is saved: what was read of it opens, to be looked at and put into the box.
+    /// The scan is saved: what was read of it opens, to be looked at and put into the box. A recording takes a while
+    /// to be read, and whoever does something else meanwhile stays there: the scan tab shows that one is waiting.
     private func scanEnded(_ scan: SavedScan) {
+        if scan.manifest.measured.recording != nil, part != .scan || !way.isEmpty { return look() }
         part = .scan
         way = scan.manifest.pokemon.isEmpty ? [.record(scan.id)] : [.review(scan.id)]
     }

@@ -346,7 +346,7 @@ final class ScanTests: XCTestCase {
 }
 
 /// What the made-up screens show. tests/test_phone.py expects the same.
-private struct Made {
+struct Made {
     var name: String, cp: Int, hp: Int, fast: (String, Int), charged: (String, Int), iv: [Int]
     /// How many of its three mega level icons are full; nil when the game shows none.
     var mega: Int?
@@ -386,7 +386,7 @@ private struct Made {
 }
 
 /// Stands in for Apple Vision: gives back the words that were drawn on the picture with this number, after `wait`.
-private final class Drawn: ScreenReader {
+final class Drawn: ScreenReader {
     let version = "drawn", chipError: String? = nil
     /// The pictures in the order in which they were begun.
     var order: [Int] { lock.withLock { begun } }
@@ -422,7 +422,7 @@ private final class Busy: ScreenReader {
 }
 
 /// A screen of 720 × 1560 points and pixels, counted from the top left.
-private final class Picture {
+final class Picture {
     private let picture: CVPixelBuffer
     private let context: CGContext
     /// Points whose colour is known: x, y, [red, green, blue].

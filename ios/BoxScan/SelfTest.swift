@@ -21,6 +21,7 @@ struct SelfTest {
             await limits()
             await share()
             await scan()
+            await recording()
             await profiles()
             await pages()
             say("memory \(DeviceWatch.memory())MB with every tab open")
@@ -170,6 +171,46 @@ struct SelfTest {
         guard program.rows.isEmpty, !FileManager.default.fileExists(atPath: file.url.path)
         else { fail("the scan was not deleted: \(program.rows.map(\.summary))") }
         say("deleted, box \(await box())")
+    }
+
+    /// The recording of the same two Pokémon, which the script has put into the temporary folder. The iPhone's own
+    /// functions decode it and read its text here, so this is the way of a real one, but for choosing it in Photos.
+    private func recording() async {
+        let movie = URL.temporaryDirectory.appendingPathComponent("made-up.mov")
+        guard FileManager.default.fileExists(atPath: movie.path) else { fail("there is no recording to read") }
+        // Whoever looks at another tab meanwhile stays there. The scan waits in the list then, with a mark on its tab.
+        model.read(movie, for: program.profile)
+        guard model.phase == .recording, program.part == .box
+        else { fail("the recording is not read: \(model.message ?? "?")") }
+        guard await wait(300, { model.phase == .home && program.waiting == 1 }), program.part == .box, program.way.isEmpty
+        else { fail("the end of the recording took the user away from the box, or it does not wait in the list") }
+        program.choose(.scan)
+        await picture("recorded")
+        guard let row = program.rows.first, let manifest = row.file?.manifest,
+              let read = manifest.measured.recording
+        else { fail("no scan came of the recording: \(model.message ?? "?")") }
+        let measured = manifest.measured, all = manifest.pokemon.count
+        say("record " + Report(manifest).text.replacingOccurrences(of: "\n", with: " / "))
+        say("recording \(read.size) of \(read.length.two) s read in \(read.took?.two ?? "?") s: \(measured.textRuns)"
+            + " pictures, \(measured.textFailures) not read, \(all) Pokémon, \(measured.stopped ?? "?")")
+        if measured.textFailures > 0, measured.textFailures == measured.textRuns {
+            say("Apple Vision cannot read here: \(measured.textError ?? "?")")  // GitHub's virtual Macs
+        } else {
+            let values = """
+                [...document.querySelectorAll('article.cand form')].map(form => ['cp', 'max_hp', 'iv_attack', 'iv_defense',
+                'iv_stamina', 'fast_move', 'mega_level'].map(name => form.querySelector(`[name=${name}]`)?.value).join(' ')).join(' | ')
+                """
+            let wanted = "3818 187 15 14 13 물기 2 | 3104 158 1 12 0 애교부리기 "
+            program.open(row)
+            guard await wait(60, { await text(values, in: program.review) == wanted })
+            else { fail("the recording was read as [\(await text(values, in: program.review))]") }
+        }
+        let left = (try? FileManager.default.contentsOfDirectory(
+            atPath: URL.applicationSupportDirectory.appendingPathComponent("scans").path)) ?? []
+        guard left.isEmpty, !FileManager.default.fileExists(atPath: movie.path) else { fail("the recording is still here") }
+        await program.delete(row)
+        await pause(1)
+        guard program.rows.isEmpty else { fail("the recording's scan was not deleted") }
     }
 
     /// A second profile has a box of its own, and goes again.

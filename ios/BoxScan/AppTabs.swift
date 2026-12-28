@@ -54,7 +54,11 @@ struct ScanTab: View {
     var body: some View {
         NavigationStack(path: $program.way) {
             Group {
-                if model.phase == .scanning { ScanningView() } else { HomeView() }
+                switch model.phase {
+                case .scanning: ScanningView()
+                case .recording: RecordingView()
+                case .home, .starting, .saving: HomeView()
+                }
             }
             .navigationDestination(for: Program.Screen.self) { screen in
                 switch screen {
