@@ -65,7 +65,7 @@ class AutoSaveTests(unittest.TestCase):
                          {0: "new", 2: "update", 3: "update", 6: "new", 8: "new"})
         reasons = {item["index"]: " / ".join(item["reasons"]) for item in result["check"]}
         self.assertEqual(sorted(reasons), [1, 4, 5, 7])
-        self.assertIn("레벨 CONFLICT", reasons[1])
+        self.assertIn("레벨을 정하지 못함(맞는 레벨 없음)", reasons[1])
         self.assertIn("한 마리가 둘로 나뉘었을 수 있음", reasons[4])
         # 6: the box has no 다섯몬 01, so it is new and keeps the nickname's number (auto-save/4).
         self.assertEqual(self.box.by_code("다섯몬", "01")["cp"], 900)
@@ -179,7 +179,7 @@ class AutoSaveApiTests(unittest.TestCase):
         first, second = scan["analysis"]["individuals"]
         self.assertEqual((first["auto"]["status"], first["auto"]["action"]), ("ready", "new"))
         self.assertEqual(second["auto"]["status"], "check")
-        self.assertIn("레벨 CONFLICT", second["auto"]["reasons"])
+        self.assertIn("레벨을 정하지 못함(맞는 레벨 없음)", second["auto"]["reasons"])
 
         self.assertEqual(self.client.get("/api/settings").json(), {"auto_save": False})
         self.assertEqual(self.client.put("/api/settings", json={"auto_save": True}).json(), {"auto_save": True})

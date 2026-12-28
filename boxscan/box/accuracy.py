@@ -113,7 +113,7 @@ def gate(individual: dict) -> list[str]:
     if other_forms:
         reasons.append(f"다른 모습으로도 맞음({', '.join(other_forms)}): 모습 확인")
     elif status != level.RESOLVED:
-        reasons.append(f"레벨 {status or '없음'}")
+        reasons.append(f"레벨을 정하지 못함({level.WORDS.get(status, '계산 안 함')})")
     if "corrected_from" in (individual.get("cp") or {}):
         reasons.append("CP를 HP·IV·강화 비용으로 고침")
     if read_as := (individual.get("species") or {}).get("read_as"):

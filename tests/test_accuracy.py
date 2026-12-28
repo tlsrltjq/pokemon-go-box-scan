@@ -81,7 +81,7 @@ class AccuracyTests(unittest.TestCase):
         self.assertEqual(report["fields"]["charged"]["wrong"], 1)
         auto = report["auto"]
         self.assertEqual((auto["pass"], auto["pass_wrong"], auto["flagged"], auto["flagged_wrong"]), (3, 1, 1, 1))
-        self.assertEqual(auto["reasons"]["레벨 CONFLICT"], 1)
+        self.assertEqual(auto["reasons"]["레벨을 정하지 못함(맞는 레벨 없음)"], 1)
         self.assertEqual(report["unsaved"], {"count": 2, "would_pass": 1})
         self.assertEqual(report["matching"], {"updates": 1, "code_read": 1, "code_same": 1, "code_other": 0})
         wrong = {(m["scan_id"], m["individual"], m["field"]) for m in report["mismatches"]}

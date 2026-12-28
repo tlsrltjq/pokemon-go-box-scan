@@ -15,16 +15,9 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .box import ITEMS
+from ..gamedata import level as levels
 from ..gamedata.reference import Reference
 
-LEVEL_STATUS = {
-    "RESOLVED_BY_CONSTRAINTS": "하나로 정해짐",
-    "AMBIGUOUS": "후보 여러 개",
-    "CONFLICT": "맞는 레벨 없음",
-    "MISSING_INPUT": "값 부족",
-    "NO_REFERENCE": "기준 데이터 없음",
-    "UNKNOWN_SPECIES": "종 미확인",
-}
 HEADER_FILL = PatternFill("solid", fgColor="DBE7E2")
 DATE_FORMAT = "yyyy-mm-dd hh:mm"
 MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -122,7 +115,7 @@ def workbook_bytes(entries: list[dict], reference: Reference | None, app_version
             MAX_NAMES.get(entry.get("max_state")),
             entry.get("cp"), entry.get("max_hp"),
             {"calculated": "계산값", "manual": "직접 입력"}.get(entry.get("cp_source")),
-            level.get("value"), LEVEL_STATUS.get(level.get("status"), level.get("status")),
+            level.get("value"), levels.WORDS.get(level.get("status"), level.get("status")),
             ", ".join(f"{value:g}" for value in candidates) if len(candidates) > 1 else None,
             iv["attack"] if iv else None, iv["defense"] if iv else None, iv["stamina"] if iv else None,
             (iv["attack"] + iv["defense"] + iv["stamina"]) / 45 if iv else None,

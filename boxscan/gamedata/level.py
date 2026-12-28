@@ -18,6 +18,8 @@ CONFLICT = "CONFLICT"
 MISSING_INPUT = "MISSING_INPUT"
 NO_REFERENCE = "NO_REFERENCE"
 UNKNOWN_SPECIES = "UNKNOWN_SPECIES"
+WORDS = {RESOLVED: "하나로 정해짐", AMBIGUOUS: "후보 여러 개", CONFLICT: "맞는 레벨 없음", MISSING_INPUT: "값 부족",
+         NO_REFERENCE: "기준 데이터 없음", UNKNOWN_SPECIES: "종 미확인"}
 
 
 def cp(base: BaseStats, iv: dict, cpm: float) -> int:

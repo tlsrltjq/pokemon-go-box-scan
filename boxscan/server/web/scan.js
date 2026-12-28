@@ -759,7 +759,7 @@ function showAnalysis(analysis, autoSave = null) {
   const messages = {
     none: "이 스캔은 아직 분석하지 않았습니다.",
     queued: "분석을 기다리는 중입니다.",
-    running: "이 컴퓨터에서 글자와 IV 막대를 읽고 있습니다.",
+    running: "스캔한 화면을 읽어 포켓몬별로 정리하고 있습니다.",
     failed: analysis.error,
     skipped: analysis.error,
   };

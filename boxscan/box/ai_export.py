@@ -11,13 +11,12 @@ nickname cannot break the table.
 """
 from datetime import datetime
 
+from ..gamedata import level as levels
 from ..gamedata import species as species_names
 from .box import ITEMS
 from ..gamedata.reference import Reference
 
 MEDIA_TYPE = "text/markdown; charset=utf-8"
-LEVEL_NOTES = {"AMBIGUOUS": "후보 여러 개", "CONFLICT": "맞는 레벨 없음", "MISSING_INPUT": "값 부족",
-               "NO_REFERENCE": "기준 데이터 없음", "UNKNOWN_SPECIES": "종 미확인"}
 MAX_NAMES = {"dynamax": "다이맥스", "gigantamax": "거다이맥스"}
 NAME_MARKS = (("shiny", "*"), ("lucky", "♣"), ("background", "◆"))
 
@@ -110,7 +109,7 @@ def _level(level: dict | None) -> str | None:
     candidates = level.get("candidates") or []
     if len(candidates) > 1:
         return "후보 " + ", ".join(f"{value:g}" for value in candidates)
-    return LEVEL_NOTES.get(level.get("status"))
+    return levels.WORDS.get(level.get("status"))
 
 
 def _state(entry: dict, reference: Reference | None) -> str | None:
