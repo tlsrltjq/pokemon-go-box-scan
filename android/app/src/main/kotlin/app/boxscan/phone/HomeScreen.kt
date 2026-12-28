@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,14 +49,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 /** Where a scan starts: the order to show a Pokémon in, what the scan should do, and the scans kept on the phone. */
 @Composable
 fun HomeScreen(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> Unit) {
     val scroll = rememberScrollState()
     val scrolled by remember { derivedStateOf { scroll.value > 0 } }
-    // Why a scan did not start or ended is said at the top, and the button below works wherever the page stands.
-    LaunchedEffect(model.message) { if (model.message != null) scroll.animateScrollTo(0) }
+    val scope = rememberCoroutineScope()
+
+    // Why a scan did not start or ended is said at the top, and the start button works wherever the page stands.
+    fun showMessage() {
+        if (model.message != null) scope.launch { scroll.animateScrollTo(0) }
+    }
+    LaunchedEffect(model.message) { showMessage() }
     Column(Modifier.fillMaxSize().background(colours.ground)) {
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -78,7 +85,10 @@ fun HomeScreen(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> Unit)
                 Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(colours.sky))
             }
         }
-        StartBar(model, onStart)
+        StartBar(model) {
+            onStart()
+            showMessage()  // it may be the same one again
+        }
     }
 }
 

@@ -33,13 +33,15 @@ struct HomeView: View {
             .padding(.bottom, 16)
         }
         .scrollPosition($position)
-        // Why a scan did not start or ended is said at the top, and the button below works wherever the page stands.
-        .onChange(of: model.message) {
-            if model.message != nil { withAnimation { position.scrollTo(edge: .top) } }
-        }
+        .onChange(of: model.message) { showMessage() }
         .background(Color.ground)
         .safeAreaInset(edge: .bottom) { start }
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// Why a scan did not start or ended is said at the top, and the start button works wherever the page stands.
+    private func showMessage() {
+        if model.message != nil { withAnimation { position.scrollTo(edge: .top) } }
     }
 
     /// The scan is over but not in a file yet: how much is left, and that nothing has to be done.
@@ -61,7 +63,12 @@ struct HomeView: View {
             if model.phase == .home {
                 Text("나오는 창에서 ‘전체 화면 공유’를 고르세요").font(.footnote).foregroundStyle(Color.quiet)
             }
-            Button(buttonName, action: model.start).buttonStyle(MainButton()).disabled(model.phase != .home)
+            Button(buttonName) {
+                model.start()
+                showMessage()  // it may be the same one again
+            }
+            .buttonStyle(MainButton())
+            .disabled(model.phase != .home)
         }
     }
 
