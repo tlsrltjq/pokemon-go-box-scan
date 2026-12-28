@@ -1,5 +1,5 @@
-"""Operating-system modules. Only OCR and screen capture depend on the computer the app runs on;
-reading the screens, the box and the recommendations do not (docs/windows-scan.md).
+"""Operating-system modules. Only OCR, screen capture and, in the iPhone app, opening a picture depend on what the
+program runs on; reading the screens, the box and the recommendations do not (docs/windows-scan.md).
 
 Every OCR engine returns, for each image path, the same shape as the Apple Vision helper:
 {"path", "width", "height", "lines": [{"text", "confidence", "box": [x, y, w, h]}], "error"?}
@@ -8,6 +8,7 @@ with boxes in pixels of the image it was given, top-left origin, lines top to bo
 """
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
@@ -82,6 +83,14 @@ def default_engine_name(platform: str | None = None) -> str:
     if platform == "win32":
         return "windows-media-ocr"
     return "none"
+
+
+def picture_opener(platform: str | None = None) -> Callable[[Path, int, int], tuple[int, int, bytes]] | None:
+    """What opens a picture where there is no FFmpeg (ios.open_picture says how it is asked), or None on a computer."""
+    if (platform or sys.platform) != "ios":
+        return None
+    from .ios import open_picture
+    return open_picture
 
 
 def ocr_engine(name: str | None = None) -> OcrEngine:

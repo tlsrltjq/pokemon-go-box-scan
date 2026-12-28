@@ -2,10 +2,13 @@
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
+from boxscan import platforms
 from boxscan.box import accuracy, autosave, review
 from boxscan.scan import megaicons
 from boxscan.scan.fields import parse_frame
@@ -78,6 +81,36 @@ class MegaIconTests(unittest.TestCase):
             broken = [{"frame": 1, "mega_row": ROW / megaicons.WIDTH}]
             megaicons.attach(FFMPEG, broken, {1: path})
             self.assertNotIn("mega_icons", broken[0])
+
+    def test_only_the_iphone_app_opens_pictures_itself(self):
+        self.assertIsNone(platforms.picture_opener("darwin"))
+        self.assertIsNone(platforms.picture_opener("win32"))
+        self.assertIs(platforms.picture_opener("ios"), platforms.ios.open_picture)
+
+    @unittest.skipUnless(sys.platform == "darwin" and FFMPEG, "the iPhone's functions are on a Mac too")
+    def test_the_iphone_app_reads_the_same_without_ffmpeg(self):
+        opener = platforms.picture_opener("ios")
+        with TemporaryDirectory() as temporary, mock.patch.object(platforms, "picture_opener", return_value=opener):
+            path = Path(temporary) / "마기라스 frame-001.jpg"
+            for fills, level in (([0, 0, 0], 0), ([1, 1, 0], 2), ([1, 1, 0.6, 0], 2), ([1, 1, 1, 1], 4)):
+                frame = drawn(fills, width=megaicons.WIDTH)
+                # 720 is the app's own width; 332 and 1179 are those of a computer's frames and of an iPhone.
+                for width in (720, 332, 1179):
+                    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                                    "-s", f"{frame.width}x{HEIGHT}", "-i", "-", "-vf", f"scale={width}:-2",
+                                    "-q:v", "2", str(path)], input=frame.rgb, check=True)
+                    frames = [{"frame": 1, "mega_row": ROW / megaicons.WIDTH}]
+                    megaicons.attach("no-ffmpeg", frames, {1: path})
+                    self.assertEqual(frames[0]["mega_icons"]["level"], level, (fills, width))
+                    wide, high, rgb = opener(path, megaicons.WIDTH, megaicons.CROP)
+                    self.assertEqual((wide, high % 2, len(rgb)), (megaicons.CROP, 0, wide * high * 3))
+            path.write_bytes(b"broken")
+            for broken in (path, path.with_name("nothing.jpg")):
+                with self.assertRaises(ValueError):
+                    opener(broken, megaicons.WIDTH, megaicons.CROP)
+                frames = [{"frame": 1, "mega_row": ROW / megaicons.WIDTH}]
+                megaicons.attach("no-ffmpeg", frames, {1: broken})
+                self.assertNotIn("mega_icons", frames[0])
 
 
 class MegaLevelTests(unittest.TestCase):

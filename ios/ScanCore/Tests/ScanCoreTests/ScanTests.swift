@@ -348,9 +348,11 @@ final class ScanTests: XCTestCase {
 /// What the made-up screens show. tests/test_phone.py expects the same.
 private struct Made {
     var name: String, cp: Int, hp: Int, fast: (String, Int), charged: (String, Int), iv: [Int]
+    /// How many of its three mega level icons are full; nil when the game shows none.
+    var mega: Int?
 
     static let all = [
-        Made(name: "마기라스", cp: 3818, hp: 187, fast: ("물기", 6), charged: ("스톤에지", 100), iv: [15, 14, 13]),
+        Made(name: "마기라스", cp: 3818, hp: 187, fast: ("물기", 6), charged: ("스톤에지", 100), iv: [15, 14, 13], mega: 2),
         Made(name: "토게키스", cp: 3104, hp: 158, fast: ("애교부리기", 20), charged: ("에어슬래시", 90), iv: [1, 12, 0]),
     ]
 
@@ -359,6 +361,7 @@ private struct Made {
     var detail: Picture {
         let picture = Picture()
         picture.head(self)
+        if let mega { picture.megaRow(full: mega, 1230) }
         picture.text("이 \(name)(을)를 잡은 날과 장소는 2024-03-02", centre: 360, 1420, 24)
         return picture
     }
@@ -463,6 +466,18 @@ private final class Picture {
         text("CP\(made.cp)", centre: 360, 112, 46)
         text(made.name, centre: 360, 664, 44)
         text("\(made.hp) / \(made.hp) HP", centre: 360, 738, 24)
+    }
+
+    /// The row of round icons that megaicons.py reads, with the words of the game beside it.
+    func megaRow(full: Int, _ y: Int) {
+        for icon in 0..<3 {
+            let (red, green, blue) = icon < full ? (218, 48, 113) : (206, 210, 207)
+            context.setFillColor(CGColor(srgbRed: CGFloat(red) / 255, green: CGFloat(green) / 255,
+                                         blue: CGFloat(blue) / 255, alpha: 1))
+            context.fillEllipse(in: CGRect(x: 122 + 50 * Double(icon) - 19.5, y: Double(y) - 19.5, width: 39, height: 39))
+            fill([235, 235, 235], CGRect(x: 118 + 50 * icon, y: y - 8, width: 8, height: 16))
+        }
+        text("메가진화로 포켓몬의 사탕, CP 증가", left: 262, y, 24)
     }
 
     /// The bars where ivbars.py looks for them: 332 dots a row, from 62 % of the height down.

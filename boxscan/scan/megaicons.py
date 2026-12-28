@@ -12,6 +12,7 @@ import io
 import subprocess
 from pathlib import Path
 
+from .. import platforms
 from .ivbars import Frame, read_ppm_stream
 
 WIDTH = 720  # frames are scaled to this width before measuring
@@ -106,13 +107,20 @@ def read_row(frame: Frame, row: int) -> dict | None:
     return found
 
 
-def read_image(ffmpeg: str, path: Path, row_share: float) -> dict | None:
-    """Read one review frame; `row_share` is the row's height on screen divided by the screen width."""
+def _open(ffmpeg: str, path: Path) -> Frame | None:
+    """The left CROP px of a review frame that is WIDTH px wide."""
+    if (open_picture := platforms.picture_opener()) is not None:  # in the iPhone app, which has no FFmpeg
+        return Frame(*open_picture(path, WIDTH, CROP))
     raw = subprocess.run(
         [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", str(path),
          "-vf", f"scale={WIDTH}:-2,crop={CROP}:ih:0:0", "-frames:v", "1", "-f", "image2pipe", "-c:v", "ppm", "-"],
         check=True, capture_output=True, timeout=30).stdout
-    frame = next(read_ppm_stream(io.BytesIO(raw)), None)
+    return next(read_ppm_stream(io.BytesIO(raw)), None)
+
+
+def read_image(ffmpeg: str, path: Path, row_share: float) -> dict | None:
+    """Read one review frame; `row_share` is the row's height on screen divided by the screen width."""
+    frame = _open(ffmpeg, path)
     return read_row(frame, round(row_share * WIDTH)) if frame else None
 
 

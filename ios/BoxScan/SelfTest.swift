@@ -134,6 +134,11 @@ struct SelfTest {
         let cards = "String(document.querySelectorAll('article.cand').length)"
         guard await wait(60, { await text(cards, in: program.review) == String(all) })
         else { fail("the scan's page shows \(await text(cards, in: program.review)) of \(all)") }
+        // The icons of the first one's mega level are read from the picture, which the iPhone opens for Python.
+        let mega = await text("document.querySelector('article.cand [name=mega_level]')?.value ?? 'none'",
+                              in: program.review)
+        say("mega level of the first one: \(mega)")
+        guard mega == "2" else { fail("the mega level icons were not read") }
         await picture("review")
         // The page is as the user left it after a look at another tab.
         let field = "[...document.querySelectorAll('article.cand [name=nickname]')].at(-1)"

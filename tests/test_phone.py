@@ -12,6 +12,7 @@ from unittest import mock
 
 from starlette.testclient import TestClient
 
+from boxscan import platforms
 from boxscan.scan import analysis, cleanup, ocr, phone
 from boxscan.scan.fields import HP
 from boxscan.scan.video import run_next
@@ -116,12 +117,14 @@ class Fixture(unittest.TestCase):
         self.assertEqual(response.status_code, 202, response.text)
         return response.json()["id"]
 
-    def read(self, data, **params):
-        """Uploads the file and lets a worker without an OCR engine read it."""
+    def read(self, data, icons=False, **params):
+        """Uploads the file and lets a worker without an OCR engine read it. With `icons` (on a Mac) the mega level
+        icons are read from the pictures the way the iPhone app does it."""
         scan_id = self.upload(data, **params)
         automatic = mock.Mock()
+        opener = mock.patch.object(platforms, "picture_opener", return_value=platforms.picture_opener("ios"))
         with (mock.patch.object(ocr, "recognize", side_effect=AssertionError("read again here")),
-              mock.patch.object(analysis.megaicons, "attach")):
+              opener if icons else mock.patch.object(analysis.megaicons, "attach")):
             self.assertTrue(run_next(self.store, "no-ffmpeg", None, after=automatic,
                                      phone_analyzer=lambda scan: analysis.analyze_scan(self.store, scan, "no-ffmpeg")))
         automatic.assert_not_called()  # the automatic save: the app's readings are always looked at first
@@ -243,13 +246,18 @@ class AppFileTests(Fixture):
     (android/app, ReadingTest), where the app's own text engine read the pictures."""
 
     def test_the_app_and_the_computer_read_the_same(self):
-        scan = self.read(Path(os.environ["BOXSCAN_PHONE_FILE"]).read_bytes())
+        data = Path(os.environ["BOXSCAN_PHONE_FILE"]).read_bytes()
+        # The iPhone's test draws a row of mega level icons for the first one, the Android ones do not.
+        icons = sys.platform == "darwin" and "메가진화로".encode() in data
+        scan = self.read(data, icons)
         self.assertEqual(scan["analysis"]["status"], "done", scan["error"] or scan["analysis"]["error"])
         found = [(p["species"]["value"], p["cp"]["value"], p["max_hp"]["value"], p["moves"]["fast"]["value"],
                   [move["value"] for move in p["moves"]["charged"]], list(p["appraisals"][0]["iv"].values()))
                  for p in scan["analysis"]["individuals"]]
         self.assertEqual(found, [("마기라스", 3818, 187, "물기", ["스톤에지"], [15, 14, 13]),
                                  ("토게키스", 3104, 158, "애교부리기", ["에어슬래시"], [1, 12, 0])])
+        levels = [(p.get("mega_level") or {}).get("value") for p in scan["analysis"]["individuals"]]
+        self.assertEqual(levels, [2 if icons else None, None])
 
 
 @unittest.skipUnless(os.environ.get("BOXSCAN_CAPTURED_FILE"), "a scan of an emulator's own screen")
