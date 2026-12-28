@@ -21,7 +21,7 @@ function rankControls() {
   const picker = document.getElementById("type-picker");
   picker.replaceChildren(...rank.data.types.map(t => rankButton(t.name, t.code === rank.type,
     () => { rank.type = t.code; rankRender(); }, { class: `type-chip t-${typeCode(t.name)}` })));
-  picker.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  picker.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   const filters = document.getElementById("rank-filters");
   const raid = rank.kind === "raid";
   const mode = raid ? element("div", { class: "rank-mode", role: "group", "aria-label": "기술 조합" },

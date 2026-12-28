@@ -51,6 +51,7 @@ main { max-width: 68rem; margin: auto; padding: 0 clamp(1rem, 4vw, 2.5rem) 5rem;
   image-rendering: pixelated; }
 .page-head p { color: color-mix(in srgb, var(--text) 85%, var(--sky)); margin: .2rem 0 0; max-width: 44rem; text-wrap: pretty; }
 .page-head h1 small { color: color-mix(in srgb, var(--text) 75%, var(--sky)); }
+.head-info, #new-scan-open { display: none; }  /* only on a phone, below */
 body[data-scene="scan"] { --scene: url(art/scan.png); } body[data-scene="box"] { --scene: url(art/box.png); }
 body[data-scene="battle"] { --scene: url(art/battle.png); } body[data-scene="events"] { --scene: url(art/events.png); }
 body[data-scene="growth"] { --scene: url(art/growth.png); }
@@ -348,9 +349,26 @@ main.wide { max-width: 96rem; }
   .cand-main { grid-template-areas: "thumbs name name name cp hp iv" "thumbs fast fast fast c1 c1 c2" "thumbs save save save save save save" "sub sub sub sub sub sub sub"; }
 }
 @media (max-width: 44rem) {
-  .cand-main, .cand.saved .cand-main { grid-template-columns: 1fr 1fr 1fr; }
-  .cand-main { grid-template-areas: "thumbs thumbs thumbs" "name name name" "cp hp hp" "iv iv iv" "fast fast fast" "c1 c1 c2" "save save save" "sub sub sub"; }
-  .cand.saved .cand-main { grid-template-areas: "thumbs thumbs thumbs" "name name name" "cp hp hp" "iv iv iv" "moves moves moves" "save save save" "sub sub sub"; }
+  .cand-main, .cand.saved .cand-main { grid-template-columns: 6.6rem repeat(4, minmax(0, 1fr)); align-items: start; gap: .4rem .5rem; }
+  .cand-main { grid-template-areas: "thumbs name name name name" "thumbs cp cp hp hp" "iv iv iv fast fast" "c1 c1 c1 c2 c2" "save save save save save"
+    "sub sub sub sub sub"; }
+  .cand.saved .cand-main { grid-template-areas: "thumbs name name name name" "thumbs cp hp iv iv" "moves moves moves moves moves" "save save save save save"
+    "sub sub sub sub sub"; }
+  .cand-group { margin-top: 1.1rem; }
+  .auto-save { margin-bottom: 0; padding-block: .7rem; }
+  .c-thumbs { gap: .2rem; }
+  .c-thumbs img, .thumb-empty { box-sizing: border-box; width: 3.2rem; height: 7.6rem; }
+  .c-thumbs .row-no { display: none; }
+  .cand .iv-inputs { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+  .cand-sub { gap: .4rem .5rem; }
+  .cand-sub .check { box-sizing: border-box; flex: 1 1 auto; justify-content: center; gap: .25rem; padding: .3rem; font-size: .82rem; }
+  .cand-sub .check input { width: .95rem; height: .95rem; }
+  .cand-sub > select[name=max_state] { flex: 1 1 8rem; }
+  .cand-sub .inline-field:has([name=nickname]) { flex: 1 1 9.5rem; }
+  .cand-sub .inline-field input { flex: 1; width: 100% !important; min-width: 0; }
+  .c-result { flex-flow: row wrap; align-items: center; gap: .2rem .9rem; }
+  .cand-sub .max-move { flex: 1 1 100%; }
+  .cand-sub .max-move input { flex: 1; }
 }
 /* 내 박스 as a table on wide screens: sorted by a press on a heading. */
 .entry-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
@@ -410,7 +428,7 @@ p.empty::before { content: ""; display: block; width: 160px; height: 24px; margi
 .max-edit-label { font-weight: 600; color: var(--muted); font-size: .85rem; }
 .max-move { display: inline-flex; gap: .2rem; }
 .max-move input { width: 7rem !important; font-size: .85rem !important; padding: .2rem .4rem !important; }
-.max-move select { width: auto !important; font-size: .82rem !important; padding: .2rem .3rem !important; min-height: 2.3rem !important; }
+.max-move select { width: auto !important; font-size: .82rem !important; padding: .2rem 1.75rem .2rem .5rem !important; min-height: 2.3rem !important; }
 .edit-form .max-move input, .edit-form .max-move select { font: inherit; }
 
 .code-form { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .6rem; padding: 0; border: 0; background: none; border-radius: 0; }
@@ -495,7 +513,8 @@ details.cand-group > summary > strong { margin-right: .5rem; }
 .search-trigger kbd { background: none; border-color: rgb(255 255 255 / .3); color: inherit; }
 kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: .2rem .35rem; border-radius: .35rem;
   background: var(--surface); border: 1px solid var(--border); border-bottom-width: 2px; color: var(--muted); }
-.palette-glyph { font-size: 1.1rem; line-height: 1; }
+.search-icon { display: inline-flex; }
+.search-icon svg { width: 1.15rem; height: 1.15rem; }
 /* Profile menu: which game account's box this tab shows. */
 .profile-menu { position: relative; }
 .profile-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: .4rem; min-height: 2.3rem; padding: .3rem .7rem;
@@ -521,7 +540,8 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 .palette { width: min(40rem, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
   box-shadow: 0 24px 60px rgb(20 18 16 / .25); overflow: hidden; display: flex; flex-direction: column; max-height: 70vh; }
 .palette-input { display: flex; align-items: center; gap: .6rem; padding: .8rem 1rem; border-bottom: 1px solid var(--line); }
-.palette-input input { flex: 1; margin: 0; border: 0; outline: 0; background: none; font-size: 1.1rem; padding: .2rem 0; }
+.palette-input input { flex: 1; min-width: 0; margin: 0; border: 0; outline: 0; background: none; font-size: 1.1rem; padding: .2rem 0; text-overflow: ellipsis; }
+.palette-close { display: none; }  /* a phone has no Esc key */
 .palette-list { overflow-y: auto; padding: .4rem; }
 .palette-group { font-size: .72rem; font-weight: 700; color: var(--muted); padding: .6rem .6rem .25rem; }
 .palette-item { display: flex; align-items: center; gap: .7rem; padding: .5rem .6rem; border-radius: .6rem; color: var(--text); text-decoration: none; }
@@ -533,7 +553,11 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 .palette-empty { color: var(--muted); padding: 1rem; margin: 0; }
 .palette-foot { display: flex; gap: 1rem; padding: .55rem 1rem; border-top: 1px solid var(--line); font-size: .78rem; color: var(--muted); background: var(--surface-2); }
 .palette-foot kbd { margin-right: .15rem; }
-@media (max-width: 40rem) { .search-trigger .search-label, .search-trigger kbd { display: none; } .palette-foot { display: none; } }
+@media (max-width: 40rem) {
+  .search-trigger .search-label, .search-trigger kbd, .palette-input kbd, .palette-foot { display: none; }
+  .palette-input { padding: .5rem .5rem .5rem 1rem; }
+  .palette-close { display: block; flex: none; width: 2.75rem; padding: 0; }
+}
 
 /* ---------------------------------------------------------------- event calendar */
 .calendar { margin-top: 2.6rem; }
@@ -634,11 +658,35 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 .same-species button:hover:not(:disabled) { background: none; }
 
 @media (max-width: 44rem) {
+  main { padding-bottom: 2rem; }
+  section { margin-top: 1.4rem; }
+  /* The menu is in the bar at the bottom, so the app bar goes away with the page and nothing has to leave room for it. */
+  .appbar { position: static; }
   .appbar-inner { gap: .4rem; padding: .4rem .7rem; }
-  .page-head { margin-bottom: .6rem; padding: .7rem 0 2.2rem; }
-  .page-head:not(:has(p)) { padding-bottom: 1.6rem; }
+  [id] { scroll-margin-top: .8rem; }
+  /* A low heading: one line, the explanation behind a button (common.js), the picture just behind the words. */
+  .page-head { margin-bottom: .5rem; padding: .55rem 0 1.5rem; }
+  .page-head:not(:has(p)) { padding-bottom: 1.5rem; }
   .page-head::before { background-size: 1280px 88px; }
-  .page-head > button, .head-actions > button { min-height: 2.4rem; padding: .2rem .8rem; font-size: .9rem; }
+  .page-head > div:has(h1) { flex: 1; min-width: 0; }
+  .head-line { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  /* An open scan comes first: the form above it folds to one button (scan.js foldNewScan). */
+  .new-scan { margin-top: 1rem; }
+  #upload > label[for=video] { display: block; }
+  #upload > label, #upload > button { margin-top: .8rem; }
+  input[type=file] { width: 100%; box-sizing: border-box; }
+  #upload input[type=file] { margin-bottom: 0; }
+  input[type=file]::file-selector-button { min-height: 2.75rem; margin-right: .7rem; padding: 0 1rem; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); color: inherit; font: inherit; font-weight: 600; }
+  .new-scan.folded > * { display: none; }
+  .new-scan.folded > #new-scan-open { display: block; width: 100%; }
+  .head-info { display: block; min-height: 2.75rem; margin: -.55rem -.5rem -.55rem 0; padding: 0 .5rem; background: none; color: inherit; font-size: .86rem;
+    font-weight: 600; }
+  .head-info:hover:not(:disabled) { background: none; }
+  .head-info span { padding: .2rem .55rem; border-radius: 7px; background: color-mix(in srgb, var(--surface) 78%, transparent); }  /* over the picture */
+  .head-info[aria-expanded="true"] span { background: var(--surface); }
+  .page-head:not(.open) p, .page-head:not(.open) ~ #growth-meta { display: none; }
+  .page-head > button, .head-actions button { min-height: 2.5rem; padding: .2rem .8rem; font-size: .9rem; }
   .brand { font-size: .95rem; }  /* the menu went to the bottom bar, so the name has room again */
   /* the five sections as a bar at the bottom, in reach of the thumb */
   nav.main-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
@@ -648,7 +696,6 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
   nav.main-nav .nav-icon svg { width: 1.45rem; height: 1.45rem; }
   nav.main-nav a[aria-current="page"], nav.main-nav a[aria-current="page"] .nav-icon { background: none; color: var(--accent-text); font-weight: 800; }
   body { padding-bottom: calc(4.2rem + env(safe-area-inset-bottom)); }
-  body .fab-wrap { bottom: calc(4.8rem + env(safe-area-inset-bottom)); }  /* above the bottom bar */
   .subnav { padding: 0 .7rem; }
   .subnav a { flex: 1; text-align: center; }
   .box-toolbar { grid-template-columns: minmax(0, 1fr) 8.5rem; }
@@ -857,12 +904,19 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
     grid-template-areas: "no img who score" "no img box box"; }
   .rank-box.empty { display: none; }
 }
+@media (max-width: 44rem) {
+  /* Only the row of types stays on the screen while the list scrolls; the rest goes away with the page. */
+  .rank-controls { display: contents; }
+  .rank-filters, .rank-types { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -1rem; padding-inline: 1rem; }
+  .rank-filters::-webkit-scrollbar, .rank-types::-webkit-scrollbar { display: none; }
+  .rank-filters > *, .rank-filters button, .rank-types .type-chip { flex: none; }
+  .rank-bar-row { display: block; }
+  .rank-controls .tabs { margin-bottom: .5rem; }
+  .rank-types { position: sticky; top: 0; z-index: 6; margin-top: 0; padding-block: .45rem; background: var(--bg); border-bottom: 1px solid var(--line); }
+}
 @media (max-width: 34rem) {
-  .rank-controls .tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .rank-controls .tabs button { padding: .3rem .6rem; font-size: .88rem; }
-  .rank-types { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -.5rem; padding-right: .5rem; }
   .rank-no { align-self: start; padding-top: .7rem; }
-  .rank-types .type-chip { flex: none; }
   .rank-row { grid-template-columns: 1.4rem 2.6rem minmax(0, 1fr); grid-template-areas: "no img who" "no img score" ". . box"; }
   .rank-row > .avatar { --size: 2.6rem; align-self: start; }
   .rank-value small { flex-basis: auto; margin-left: .3rem; }
@@ -870,30 +924,17 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 }
 
 /* ================================================================ 내 박스 도구
-   A round button at the bottom right; its menu opens each tool in the same side panel as a Pokémon. */
-.fab-wrap { position: fixed; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom));
-  z-index: 20; display: flex; flex-direction: column; align-items: flex-end; gap: .6rem; }
-.fab { width: 3.6rem; height: 3.6rem; min-height: 0; padding: 0; border-radius: 50%; font-weight: 800; font-size: .92rem;
-  box-shadow: 0 4px 14px rgb(0 0 0 / .22); }
-.fab[aria-expanded="true"] { background: var(--accent-hover); }
-.fab-menu { display: flex; flex-direction: column; min-width: 14rem; padding: .35rem; border-radius: 10px;
-  background: var(--surface); border: 1px solid var(--border); box-shadow: 0 10px 28px rgb(0 0 0 / .22); }
-.fab-menu[hidden] { display: none; }
-.fab-menu button { display: flex; justify-content: space-between; gap: .8rem; width: 100%; text-align: left;
-  background: transparent; color: var(--text); border: 0; border-radius: 10px; padding: .65rem .8rem; font-weight: 600; }
-.fab-menu button:hover, .fab-menu button:focus-visible { background: var(--surface-2); }
-.fab-menu .menu-meta { font-weight: 400; font-size: .8rem; color: var(--muted); }
-@media (min-width: 900px) {
-  /* 도구 sits in the page's heading instead of floating over the table. */
-  .fab-wrap { position: relative; inset: auto; }
-  .fab { width: auto; height: auto; min-height: 2.75rem; padding: .55rem 1rem; border: 1px solid var(--border); border-radius: .55rem; font-size: 1rem;
-    font-weight: 700; background: var(--surface); color: var(--text); box-shadow: none; }
-  .fab::after { content: " ▾"; }
-  .fab:hover:not(:disabled), .fab[aria-expanded="true"] { background: var(--surface-2); }
-  .fab-menu { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 10; }
-}
+   A button in the heading; its menu opens each tool in the same side panel as a Pokémon. */
 .head-actions { display: flex; gap: .5rem; }
-main.wide:has(.fab-wrap) { padding-bottom: 6rem; }  /* the last rows stay clear of the round button */
+.tools-wrap { position: relative; }
+#tools-button::after { content: " ▾"; }
+#tools-button[aria-expanded="true"] { background: var(--surface-2); }
+.tools-menu { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 10; display: flex; flex-direction: column; min-width: 14rem;
+  padding: .35rem; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 10px 28px rgb(0 0 0 / .22); }
+.tools-menu button { display: flex; justify-content: space-between; gap: .8rem; width: 100%; text-align: left;
+  background: transparent; color: var(--text); border: 0; border-radius: 10px; padding: .65rem .8rem; font-weight: 600; }
+.tools-menu button:hover, .tools-menu button:focus-visible { background: var(--surface-2); }
+.tools-menu .menu-meta { font-weight: 400; font-size: .8rem; color: var(--muted); }
 #tools-dialog .tool[hidden] { display: none; }
 #tools-dialog .field.search { max-width: none; }
 #tools-dialog .candy-table { width: 100%; }
@@ -983,7 +1024,48 @@ button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
 .quest-cp.none { color: var(--muted); font-weight: 500; }
 .quest-foot { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .quest-foot h2 { margin: 0; font-size: 1rem; }
-@media (max-width: 40rem) {
-  .quest-bar input[type=search] { flex: 1 1 100%; order: -1; margin: 0; }
+@media (max-width: 44rem) {
+  .quest-bar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: .5rem; }
+  .quest-bar .tier-tabs { flex: none; flex-wrap: nowrap; overflow-x: auto; margin-inline: -1rem; padding: 2px 1rem; }
+  .quest-bar input[type=search] { flex: none; order: -1; }
   .quest-rewards { grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr)); }
+}
+
+/* ================================================================ 휴대폰에서 누르기와 입력
+   Last, because these win over the sizes above: a target a thumb hits, and letters of 16px in every field, below which an
+   iPhone zooms the whole page in at each tap. */
+@media (max-width: 44rem) {
+  :root :is(input:not([type=checkbox], [type=radio]), select, textarea) { font-size: max(1rem, 16px) !important; }
+  .filter-chip, .tier-tab, .rank-types .type-chip, .rank-filters button, .source-line #refresh, .raid-settings > summary, .entry-actions button,
+  .cand-sub .check, button.small, .candy-table button { min-height: 2.5rem; }
+  .raid-settings > summary { margin-block: -.5rem; }
+  .source-line { margin-block: .15rem 0; }
+  .boss-list > :first-child, .boss-list > :first-child > .tier-head:first-child { margin-top: .35rem; }
+  .actions select { min-height: 2.5rem; }
+  td > input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
+  /* Lines that open something, and links within text: a larger place to press, at (almost) the same height. */
+  :is(.tools, .panel, .help, .rank-help, .cal-later, .event-group.long) > summary { padding-block: .55rem; margin-block: -.3rem; }
+  :is(.muted, .growth-step, .scan-title, .rank-help, .c-result) a, a.today-more { padding-block: .55rem; }
+  .cand-sub .link-button, .list-note .link-button, .growth-actions a { min-height: 2.5rem; display: inline-flex; align-items: center; }
+  .cand input:not([type=checkbox]), .cand select { min-height: 2.6rem; padding-block: .3rem; }
+  .cand input:not([type=checkbox], [name^=iv_]) { padding-inline: .6rem; }
+  /* The form of one Pokémon: short values share a line, so the sheet is not three screens long. */
+  .edit-form > .fields { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .edit-form > .fields > .field { grid-column: span 3; }
+  .edit-form > .fields > .field:has([name=species]) { grid-column: 1 / -1; }
+  .edit-form > .fields > .field:has([name^=iv_]) { grid-column: span 2; }
+  .candy-fields .fields { grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); }
+  /* The candy of all families: the name above its numbers. As a table a name was one letter wide and the button off the screen. */
+  .candy-table, .candy-table tbody { display: block; }
+  .candy-table thead, .candy-table .energy-kind { display: none; }
+  .candy-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: .3rem .5rem; padding: .6rem 0;
+    border-bottom: 1px solid var(--line); }
+  .candy-table tbody :is(th, td) { padding: 0; border: 0; }
+  .candy-table tbody th { grid-area: 1 / 1 / 2 / 4; text-align: left; font-weight: 700; font-size: .95rem; }
+  .candy-table td.muted { grid-area: 1 / 3 / 2 / 5; text-align: right; font-size: .8rem; }
+  .candy-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .1rem; font-size: .76rem; color: var(--muted); }
+  .candy-table .candy-input { width: 100%; box-sizing: border-box; min-height: 2.5rem; }
+  section.sheet-body { margin-top: 0; }
+  section.sheet-body > p:first-child { margin-top: 0; }
+  .live-progress.floating { top: .5rem; }
 }

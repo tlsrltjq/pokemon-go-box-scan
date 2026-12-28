@@ -351,7 +351,7 @@ function renderPalette() {
     }
     const row = element("a", { class: `palette-item${i === palette.active ? " active" : ""}`, href: item.href, role: "option",
       "aria-selected": String(i === palette.active) },
-      item.pokemon ? avatar(item.pokemon, "sm") : element("span", { class: "palette-icon" }, item.group === "화면" ? "→" : "⌕"),
+      item.pokemon ? avatar(item.pokemon, "sm") : element("span", { class: "palette-icon" }, item.group === "화면" ? "→" : searchIcon()),
       element("span", { class: "palette-text" }, element("strong", {}, item.title), element("span", {}, item.note)));
     row.addEventListener("mousemove", () => { if (palette.active !== i) { palette.active = i; renderPalette(); } });
     row.addEventListener("click", event => { event.preventDefault(); goTo(item.href); });
@@ -382,11 +382,13 @@ async function updatePalette() {
 
 function openPalette() {
   if (!palette.node) {
-    const input = element("input", { type: "search", placeholder: "포켓몬·관리 번호·보스·화면 (초성도 됨)", autocomplete: "off",
+    const input = element("input", { type: "search", placeholder: "포켓몬·번호·보스·화면 (초성도 됨)", autocomplete: "off",
       "aria-label": "빠른 검색" });
+    const close = element("button", { type: "button", class: "secondary icon-button palette-close", "aria-label": "닫기" }, "✕");
+    close.addEventListener("click", closePalette);
     palette.node = element("div", { class: "palette-backdrop", hidden: "" },
       element("div", { class: "palette", role: "dialog", "aria-modal": "true", "aria-label": "빠른 검색" },
-        element("div", { class: "palette-input" }, element("span", { class: "palette-glyph" }, "⌕"), input, element("kbd", {}, "Esc")),
+        element("div", { class: "palette-input" }, searchIcon(), input, element("kbd", {}, "Esc"), close),
         element("div", { class: "palette-list", role: "listbox" }),
         element("div", { class: "palette-foot" },
           element("span", {}, element("kbd", {}, "↑"), element("kbd", {}, "↓"), " 이동"),
@@ -440,7 +442,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!bar || bar.querySelector(".search-trigger")) return;
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const trigger = element("button", { type: "button", class: "search-trigger", "aria-label": "빠른 검색 열기" },
-    element("span", { class: "palette-glyph" }, "⌕"), element("span", { class: "search-label" }, "검색"),
+    searchIcon(), element("span", { class: "search-label" }, "검색"),
     element("kbd", {}, mac ? "⌘K" : "Ctrl K"));
   trigger.addEventListener("click", openPalette);
   bar.append(trigger);
@@ -595,13 +597,33 @@ const NAV_SECTIONS = [
 ];
 
 function navIcon(id) {
-  const holder = document.createElement("span");
-  holder.className = "nav-icon";
-  holder.setAttribute("aria-hidden", "true");
-  holder.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" `
-    + `stroke-linejoin="round">${NAV_ICONS[id]}</svg>`;
+  return drawnIcon("nav-icon", NAV_ICONS[id], 1.9);
+}
+
+function drawnIcon(name, shapes, width) {
+  const holder = element("span", { class: name, "aria-hidden": "true" });
+  holder.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" `
+    + `stroke-linejoin="round">${shapes}</svg>`;
   return holder;
 }
+
+// Drawn, because the sign ⌕ is missing in some phones' fonts and looked like a stray letter there.
+function searchIcon() {
+  return drawnIcon("search-icon", '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>', 2.3);
+}
+
+// On a phone the heading is one line and its explanation opens with this button, so the page's own things start high on
+// the screen. The style sheet shows neither the button nor the fold on wider screens.
+(function foldExplanation() {
+  const head = document.querySelector(".page-head");
+  if (!head?.querySelector("p")) return;
+  const title = head.querySelector("h1");
+  const button = element("button", { type: "button", class: "head-info", "aria-expanded": "false" }, element("span", {}, "설명"));
+  button.addEventListener("click", () => button.setAttribute("aria-expanded", String(head.classList.toggle("open"))));
+  const line = element("div", { class: "head-line" });
+  title.replaceWith(line);
+  line.append(title, button);
+})();
 
 // Table headings, side panels and switches stick under the app bar, whose height changes with the width.
 new ResizeObserver(found => document.documentElement.style.setProperty("--appbar-height", `${found[0].target.offsetHeight}px`))

@@ -13,6 +13,21 @@ const autoBar = document.querySelector("#auto-save-bar");
 const STATS = IV_KEYS;
 let currentScan = null;
 
+// On a phone the results would start two screens down, below the form. While a scan is open the form is folded to one
+// button there; wider screens show both, as the style sheet folds nothing on them.
+const newScan = document.querySelector(".new-scan");
+const foldNewScan = fold => newScan.classList.toggle("folded", fold);
+document.querySelector("#new-scan-open").addEventListener("click", () => {
+  foldNewScan(false);
+  newScan.querySelector('[role="tab"][aria-selected="true"]').focus();
+});
+
+// What went wrong, in sight. A page with results on it does not jump: someone may be typing in one of them.
+function showProblem(text) {
+  status.textContent = text;
+  if (analysisSection.hidden) status.scrollIntoView({ block: "nearest" });
+}
+
 const LIVE_RECENT = 24;  // a live capture can hold hundreds of frames; show the latest ones
 
 function showFrames(frames) {
@@ -655,7 +670,7 @@ function candidateGroup(kind, items) {
   const nodes = [candidateHead(), ...items.map(item => item.node)];
   const count = element("span", { class: "badge neutral" }, `${items.length}마리`);
   const hint = kind !== "check" ? null
-    : element("p", { class: "muted" }, "주황색 칸과 '확인 필요' 이유를 사진과 비교해, 틀리면 고치고 저장하세요.");
+    : element("p", { class: "muted" }, "주황색 칸을 사진과 비교해, 틀리면 고치세요.");
   shown.groups.push({ kind, count, hint, indexes: items.map(item => item.index) });
   if (kind === "check") {
     return element("section", { class: "cand-group" }, element("h3", {}, "확인할 포켓몬", count), hint, ...nodes);
@@ -880,7 +895,7 @@ async function monitor(id) {
   while (true) {
     const scan = await jsonResponse(await fetch(`api/scans/${encodeURIComponent(id)}`));
     if (scan.status === "failed") {
-      status.textContent = scan.error;
+      showProblem(scan.error);
       return;
     }
     if (scan.status === "ready") {
@@ -916,7 +931,7 @@ async function run(action) {
   try {
     await action();
   } catch (error) {
-    status.textContent = error.message;
+    showProblem(error.message);
   } finally {
     button.disabled = false;
   }
@@ -928,13 +943,14 @@ form.addEventListener("submit", event => {
     const file = input.files[0];
     if (!file) return;
     if (file.size > MAX_UPLOAD_BYTES) {
-      status.textContent = "영상은 2 GiB 이하로 잘라서 올려 주세요.";
+      showProblem("영상은 2 GiB 이하로 잘라서 올려 주세요.");
       return;
     }
     gallery.replaceChildren();
     cards.replaceChildren();
     framesSection.hidden = true;
     analysisSection.hidden = true;
+    foldNewScan(true);
     status.textContent = "파일을 앱이 켜진 컴퓨터에 저장하고 있습니다.";
     const params = new URLSearchParams({ filename: file.name });
     if (document.querySelector("#upload-shiny")?.checked) params.set("all_shiny", "true");
@@ -949,7 +965,10 @@ form.addEventListener("submit", event => {
 });
 
 const previous = new URLSearchParams(location.search).get("scan");
-if (previous) run(() => monitor(previous));
+if (previous) {
+  foldNewScan(true);
+  run(() => monitor(previous));
+}
 
 // Live capture of a mirrored iPhone window.
 const liveForm = document.querySelector("#live");
@@ -1149,6 +1168,7 @@ function showProgress(current, running) {
 
 function showLive(session) {
   const running = Boolean(session?.running);
+  if (running) foldNewScan(false);  // the button that ends the capture is in the form
   if (running && document.querySelector("#tab-live").getAttribute("aria-selected") !== "true") selectTab("tab-live");
   liveStart.hidden = running;
   liveStop.hidden = !running;
@@ -1166,6 +1186,7 @@ function showLive(session) {
     liveStatus.textContent = session.error;
   } else if (liveWasRunning) {
     liveStatus.textContent = "캡처를 마쳤습니다. 아래 후보를 확인하고 저장하세요.";
+    foldNewScan(true);
   }
   liveWasRunning = running;
 }

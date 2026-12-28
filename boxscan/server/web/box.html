@@ -17,23 +17,23 @@
       <h1>내 박스 <small id="box-count"></small></h1>
       <div class="head-actions">
         <button type="button" id="add-button" class="secondary">+ 직접 추가</button>
-        <!-- 도구 (2026-12-09): a round button at the bottom right (in the heading on wide screens) opens a short menu; each tool opens in a panel
-             like a Pokémon's details, instead of folded sections under the long list. -->
-        <div class="fab-wrap">
-          <div id="tools-menu" class="fab-menu" role="menu" aria-label="도구" hidden>
-            <button type="button" role="menuitem" data-tool="add">+ 직접 추가</button>
+        <!-- 도구 (2026-12-09): opens a short menu; each tool opens in a panel like a Pokémon's details, instead of folded
+             sections under the long list. Until 2026-12-28 it was a round button over the list on small screens, where it
+             covered the numbers of the rows. -->
+        <div class="tools-wrap">
+          <div id="tools-menu" class="tools-menu" role="menu" aria-label="도구" hidden>
             <button type="button" role="menuitem" data-tool="candy">사탕·에너지 <span class="menu-meta" data-meta="candy"></span></button>
             <button type="button" role="menuitem" data-tool="items">강화 아이템 <span class="menu-meta" data-meta="items"></span></button>
             <button type="button" role="menuitem" data-tool="files">내보내기·포켓몬 이미지</button>
             <button type="button" role="menuitem" data-tool="backup">백업과 복원</button>
             <button type="button" role="menuitem" data-tool="marks">번호와 기호 뜻</button>
           </div>
-          <button type="button" id="tools-fab" class="fab" aria-haspopup="menu" aria-expanded="false" aria-controls="tools-menu">도구</button>
+          <button type="button" id="tools-button" class="secondary" aria-haspopup="menu" aria-expanded="false" aria-controls="tools-menu">도구</button>
         </div>
       </div>
     </header>
     <!-- The list comes first: search, sort and filters right above it. Candy, items, exports, images, backups and
-         the meaning of the marks are in 도구 (the round button). -->
+         the meaning of the marks are in 도구. -->
     <div class="box-toolbar">
       <div class="field search"><input id="search" type="search" autocomplete="off" aria-label="포켓몬 찾기" placeholder="이름·번호·별명" title="초성으로도 찾습니다 (ㅁㄱㄹㅅ)"></div>
       <div class="field sort"><select id="sort" aria-label="정렬">

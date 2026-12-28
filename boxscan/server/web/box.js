@@ -793,9 +793,10 @@ function showCandies(resources) {
     const save = element("button", { type: "button", class: "secondary" }, "저장");
     const row = element("tr", {},
       element("th", { scope: "row" }, family),
-      element("td", {}, input("candy", values.candy)),
-      element("td", {}, input("xl", values.xl)),
-      element("td", {}, input("energy", values.energy), values.energy_kind ? ` ${values.energy_kind}` : ""),
+      element("td", { "data-label": "사탕" }, input("candy", values.candy)),
+      element("td", { "data-label": "사탕XL" }, input("xl", values.xl)),
+      element("td", { "data-label": `${values.energy_kind ?? ""} 에너지`.trim() }, input("energy", values.energy),
+        values.energy_kind ? element("span", { class: "energy-kind" }, ` ${values.energy_kind}`) : ""),
       element("td", { class: "muted" }, new Date(values.updated_at).toLocaleDateString("ko-KR")),
       element("td", {}, save));
     save.addEventListener("click", async () => {
@@ -837,21 +838,20 @@ function filterCandies() {
 }
 candySearch.addEventListener("input", filterCandies);
 
-// 도구: the round button opens a menu; a choice opens that tool in its own panel.
-const fab = document.querySelector("#tools-fab");
+// 도구: the button opens a menu; a choice opens that tool in its own panel.
+const toolsButton = document.querySelector("#tools-button");
 const toolsMenu = document.querySelector("#tools-menu");
 const toolsDialog = document.querySelector("#tools-dialog");
 const TOOL_TITLES = { candy: "사탕·에너지", items: "강화 아이템", files: "내보내기·포켓몬 이미지", backup: "백업과 복원", marks: "번호와 기호 뜻" };
 
 function showMenu(open) {
   toolsMenu.hidden = !open;
-  fab.setAttribute("aria-expanded", String(open));
+  toolsButton.setAttribute("aria-expanded", String(open));
   if (open) toolsMenu.querySelector("button")?.focus();
 }
 
 function openTool(name) {
   showMenu(false);
-  if (name === "add") return openAdd();
   if (dialog.open && !closePanel()) return;
   document.querySelector("#tools-title").textContent = TOOL_TITLES[name];
   toolsDialog.querySelectorAll(".tool").forEach(section => { section.hidden = section.dataset.tool !== name; });
@@ -860,7 +860,7 @@ function openTool(name) {
   if (name === "candy") candySearch.focus();
 }
 
-fab.addEventListener("click", () => showMenu(toolsMenu.hidden));
+toolsButton.addEventListener("click", () => showMenu(toolsMenu.hidden));
 toolsMenu.addEventListener("click", event => {
   const item = event.target.closest("[data-tool]");
   if (item) openTool(item.dataset.tool);
@@ -868,12 +868,12 @@ toolsMenu.addEventListener("click", event => {
 toolsMenu.addEventListener("keydown", event => {
   const items = [...toolsMenu.querySelectorAll("button")];
   const at = items.indexOf(document.activeElement);
-  if (event.key === "Escape") { showMenu(false); fab.focus(); }
+  if (event.key === "Escape") { showMenu(false); toolsButton.focus(); }
   if (event.key === "ArrowDown") { event.preventDefault(); items[(at + 1) % items.length].focus(); }
   if (event.key === "ArrowUp") { event.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
 });
 document.addEventListener("click", event => {
-  if (!toolsMenu.hidden && !event.target.closest(".fab-wrap")) showMenu(false);
+  if (!toolsMenu.hidden && !event.target.closest(".tools-wrap")) showMenu(false);
 });
 document.querySelector("#tools-close").addEventListener("click", () => toolsDialog.close());
 toolsDialog.addEventListener("click", event => { if (event.target === toolsDialog) toolsDialog.close(); });
