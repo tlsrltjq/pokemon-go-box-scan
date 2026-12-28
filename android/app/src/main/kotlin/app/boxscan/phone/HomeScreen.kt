@@ -34,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -53,6 +54,8 @@ import androidx.compose.ui.unit.dp
 fun HomeScreen(model: ScanModel, onStart: () -> Unit, onAllowWindow: () -> Unit) {
     val scroll = rememberScrollState()
     val scrolled by remember { derivedStateOf { scroll.value > 0 } }
+    // Why a scan did not start or ended is said at the top, and the button below works wherever the page stands.
+    LaunchedEffect(model.message) { if (model.message != null) scroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize().background(colours.ground)) {
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -102,11 +105,13 @@ private fun StartBar(model: ScanModel, onStart: () -> Unit) {
     BottomBar {
         if (model.phase == ScanModel.Phase.Home) {
             Text(
-                // Android 14 and newer let one app be shared; older ones only ask whether.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    "나오는 창에서 ‘앱 하나’를 고르고 포켓몬 GO를 선택하세요"
-                } else {
-                    "나오는 창에서 화면 읽기를 허용해 주세요"
+                // One app alone can be shared from Android 14 on, but not on every phone with 14; older ones only ask whether.
+                when {
+                    Build.VERSION.SDK_INT > Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                        "나오는 창에서 ‘앱 하나’를 고르고 포켓몬 GO를 선택하세요"
+                    Build.VERSION.SDK_INT == Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                        "나오는 창에 ‘앱 하나’가 있으면 고르고, 없으면 허용해 주세요"
+                    else -> "나오는 창에서 화면 읽기를 허용해 주세요"
                 },
                 Modifier.fillMaxWidth(),
                 color = colours.quiet,

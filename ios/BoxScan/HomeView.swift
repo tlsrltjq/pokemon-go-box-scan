@@ -3,6 +3,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var model: ScanModel
     @EnvironmentObject private var trial: Trial
+    @State private var position = ScrollPosition(edge: .top)
 
     var body: some View {
         ScrollView {
@@ -30,6 +31,11 @@ struct HomeView: View {
                 .padding(.horizontal, 16)
             }
             .padding(.bottom, 16)
+        }
+        .scrollPosition($position)
+        // Why a scan did not start or ended is said at the top, and the button below works wherever the page stands.
+        .onChange(of: model.message) {
+            if model.message != nil { withAnimation { position.scrollTo(edge: .top) } }
         }
         .background(Color.ground)
         .safeAreaInset(edge: .bottom) { start }
