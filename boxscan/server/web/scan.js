@@ -22,10 +22,12 @@ document.querySelector("#new-scan-open").addEventListener("click", () => {
   newScan.querySelector('[role="tab"][aria-selected="true"]').focus();
 });
 
-// What went wrong, in sight. A page with results on it does not jump: someone may be typing in one of them.
+// What went wrong, in sight for whoever is at the form. A page does not jump while someone works in its results.
 function showProblem(text) {
   status.textContent = text;
-  if (analysisSection.hidden) status.scrollIntoView({ block: "nearest" });
+  const atTheForm = analysisSection.hidden
+    || !newScan.classList.contains("folded") && !analysisSection.contains(document.activeElement);
+  if (atTheForm) status.scrollIntoView({ block: "nearest" });
 }
 
 const LIVE_RECENT = 24;  // a live capture can hold hundreds of frames; show the latest ones
@@ -623,6 +625,7 @@ function candidateRow(individual, index) {
       } else {
         message.textContent = error.message;
       }
+      message.scrollIntoView({ block: "nearest" });  // on a phone it is some rows below the button
     } finally {
       submit.disabled = false;
     }

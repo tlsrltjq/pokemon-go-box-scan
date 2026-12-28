@@ -248,7 +248,8 @@ function bossCard(group) {
     redraw(id);
     const card = document.querySelector(`#boss-row-${id}`);
     card.querySelector(".boss-line").focus({ preventScroll: true });
-    if (card.getBoundingClientRect().top < document.querySelector(".appbar").offsetHeight) card.scrollIntoView();  // one above it closed
+    const covered = Math.max(0, document.querySelector(".appbar").getBoundingClientRect().bottom);  // it scrolls away on a phone
+    if (card.getBoundingClientRect().top < covered) card.scrollIntoView();  // one above it closed
   });
   return element("li", { class: `boss-card${open ? " open" : ""}${ended ? " ended" : ""}`, id: `boss-row-${id}` }, line,
     open ? bossDetail(group) : null);
