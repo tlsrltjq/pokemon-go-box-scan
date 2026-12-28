@@ -2,8 +2,8 @@ import Foundation
 
 /// The computer's program (boxscan/, Python) inside the app, and the data folder it works on. No socket is opened:
 /// a screen's request goes to Python as a function call and the answer comes back the same way
-/// (boxscan/server/phone.py). This is the trial of docs/phone-apps.md 8.7: the data is the seed that the app was
-/// built with (ios/python.sh), not yet a box that the app made itself.
+/// (boxscan/server/phone.py). The folder begins as the seed that the app was built with (ios/python.sh), and from then
+/// on it is the phone's own (ScanCore/DataFolder.swift).
 final class Engine: @unchecked Sendable {
     static let shared = Engine()
 
@@ -16,22 +16,11 @@ final class Engine: @unchecked Sendable {
         var reference: String?
     }
 
-    /// What the trial's data is (seed.json, written by harness/phone_seed.py).
-    struct Seed: Decodable, Sendable {
-        var madeUp: Bool
-        var boss: String
-        var tier: String
-        var box: Int
-        var reference: String
-
-        enum CodingKeys: String, CodingKey {
-            case madeUp = "made_up", boss, tier, box, reference
-        }
-    }
-
     struct Started: Sendable {
         var info: Info
-        var seed: Seed
+        /// What the data was made from.
+        var seed: DataFolder.Seed
+        var data: URL
         /// Seconds until Python and the program's modules were loaded, and until the program was ready after that.
         var loading: Double
         var preparing: Double
@@ -47,6 +36,8 @@ final class Engine: @unchecked Sendable {
         }
 
         var runs: [Run]
+        /// How many Pokémon the box has.
+        var box: Int
         var party: [String]
         var detail: String?
     }
@@ -55,6 +46,12 @@ final class Engine: @unchecked Sendable {
         var status: Int
         var headers: [(String, String)]
         var body: Data
+
+        /// Why it was refused, in the program's words.
+        var refusal: String {
+            let said = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            return said?["detail"] as? String ?? "앱의 Python이 요청을 받지 못했습니다(\(status))."
+        }
     }
 
     struct Failure: LocalizedError {
@@ -71,6 +68,8 @@ final class Engine: @unchecked Sendable {
 
     private let lock = NSLock()
     private var result: Result<Started, Error>?
+    /// The data folder; there before the first request.
+    private var folder: DataFolder?
 
     /// Starts Python, once; a later call gives the first result. It waits until Python is ready, which takes
     /// seconds: not for the main thread.
@@ -101,7 +100,9 @@ final class Engine: @unchecked Sendable {
                                     create: true)
         let caches = try files.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let data = support.appendingPathComponent("data", isDirectory: true)
-        let seed = try plant(app.appendingPathComponent("seed", isDirectory: true), in: data)
+        let folder = DataFolder(data)
+        let seed = try folder.plant(app.appendingPathComponent("seed", isDirectory: true)).seed
+        self.folder = folder
         let cache = caches.appendingPathComponent("python", isDirectory: true)
         let compiled = keep(cache, of: app)
 
@@ -115,34 +116,8 @@ final class Engine: @unchecked Sendable {
         let info = try JSONDecoder().decode(Info.self, from: PythonHost.call("start", with: asked))
         // Only now are the compiled modules this install's: a start that was cut short begins anew next time.
         try? app.path.write(to: cache.appendingPathComponent("owner.txt"), atomically: true, encoding: .utf8)
-        return Started(info: info, seed: seed, loading: loading, preparing: Date().timeIntervalSince(clock),
-                       compiled: compiled)
-    }
-
-    /// The trial's data: the seed that the app carries, copied to where Python may write. An app built with
-    /// another seed replaces it. When the app holds a box of its own (stage 4), this must go.
-    private func plant(_ seed: URL, in data: URL) throws -> Seed {
-        let files = FileManager.default
-        let stamp = try Data(contentsOf: seed.appendingPathComponent("seed.json"))
-        if (try? Data(contentsOf: data.appendingPathComponent("seed.json"))) != stamp {
-            let partial = data.appendingPathExtension("partial")
-            try? files.removeItem(at: partial)
-            try files.copyItem(at: seed, to: partial)
-            // What comes out of the app may be marked as not to be written; Python writes to the box's file.
-            try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: partial.path)
-            let all = files.enumerator(at: partial, includingPropertiesForKeys: [.isDirectoryKey])
-            while let item = all?.nextObject() as? URL {
-                let folder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-                try? files.setAttributes([.posixPermissions: folder ? 0o755 : 0o644], ofItemAtPath: item.path)
-            }
-            if files.fileExists(atPath: data.path) { try files.removeItem(at: data) }
-            try files.moveItem(at: partial, to: data)
-        }
-        // A copy of what the app carries, so the phone's backups (iCloud, a computer) need not hold it too.
-        var kept = data, values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? kept.setResourceValues(values)
-        return try JSONDecoder().decode(Seed.self, from: stamp)
+        return Started(info: info, seed: seed, data: data, loading: loading,
+                       preparing: Date().timeIntervalSince(clock), compiled: compiled)
     }
 
     /// Where Python keeps the modules it has compiled, so that the next start need not compile them again. Their
@@ -170,12 +145,41 @@ final class Engine: @unchecked Sendable {
                   let said = try JSONSerialization.jsonObject(with: Data(answered[..<cut])) as? [String: Any],
                   let status = said["status"] as? Int
             else { throw Failure("Python의 답을 읽지 못했습니다.") }
+            if (200..<300).contains(status), let url = URL(string: Pages.origin + target), Place.changes(method, url) {
+                folder?.changed(by: url)
+            }
             let pairs = (said["headers"] as? [[String]] ?? []).filter { $0.count == 2 }.map { ($0[0], $0[1]) }
             return Answer(status: status, headers: pairs, body: Data(answered[answered.index(after: cut)...]))
         } catch {
             let detail = try? JSONSerialization.data(withJSONObject: ["detail": error.localizedDescription])
             return Answer(status: 500, headers: [("content-type", "application/json")], body: detail ?? Data())
         }
+    }
+
+    /// One of the program's answers as a value. When it refuses, what it says is the error.
+    func ask<T: Decodable>(_ kind: T.Type, _ target: String, method: String = "GET",
+                           sending: [String: String]? = nil) throws -> T {
+        let body = try sending.map { try JSONSerialization.data(withJSONObject: $0) }
+        let answer = request(method: method, target: target,
+                             headers: body == nil ? [] : [("Content-Type", "application/json")], body: body ?? Data())
+        guard (200..<300).contains(answer.status) else { throw Failure(answer.refusal) }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(kind, from: answer.body)
+    }
+
+    /// Gives Python a scan file to read for that profile's box (phone.take), and gets the scan's id in the program. It
+    /// answers at once and reads in the background; asked again for the same file it gives the same scan.
+    func take(_ file: URL, profile: String) throws -> String {
+        struct Taken: Decodable {
+            var id: String?
+            var detail: String?
+        }
+        let asked = try JSONSerialization.data(withJSONObject: ["path": file.path(percentEncoded: false),
+                                                                "profile": profile])
+        let taken = try JSONDecoder().decode(Taken.self, from: PythonHost.call("take", with: asked))
+        guard let id = taken.id else { throw Failure(taken.detail ?? "스캔 파일을 열지 못했습니다.") }
+        return id
     }
 
     /// Times one raid recommendation for the first profile's box, as a screen asks for one. It waits for it.

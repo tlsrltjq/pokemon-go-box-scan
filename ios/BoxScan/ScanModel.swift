@@ -12,8 +12,7 @@ struct SavedScan: Identifiable, Hashable {
     static func == (a: SavedScan, b: SavedScan) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
-    var title: String { manifest.created.formatted(Self.day) }
-    private static let day = Date.FormatStyle(locale: Locale(identifier: "ko_KR"))
+    static let day = Date.FormatStyle(locale: Locale(identifier: "ko_KR"))
         .month(.wide).day().weekday(.abbreviated).hour().minute()
 }
 
@@ -21,6 +20,14 @@ struct SavedScan: Identifiable, Hashable {
 @MainActor
 final class ScanModel: ObservableObject {
     enum Phase { case home, starting, scanning, saving }
+
+    /// What the app remembers of a scan beside its file, by the file's name.
+    struct Note: Codable, Equatable {
+        /// Whose box it is for: the profile that was shown when the scan began.
+        var profile: String?
+        /// The user has looked at it and is done with it.
+        var done = false
+    }
 
     @Published private(set) var phase = Phase.home
     @Published private(set) var pokemon: [Checklist] = []
@@ -33,9 +40,12 @@ final class ScanModel: ObservableObject {
     @Published private(set) var reading = false
     @Published private(set) var started: Date?
     @Published private(set) var saved: [SavedScan] = []
+    @Published private(set) var notes = ScanModel.keptNotes()
     /// Why the last scan did not start or ended by itself.
     @Published var message: String?
-    @Published var path: [SavedScan] = []
+    /// Called when a scan has become a file, and whenever the files were read again.
+    var ended: (SavedScan) -> Void = { _ in }
+    var loaded: () -> Void = {}
 
     @AppStorage("sound") var sound = true
     @AppStorage("window") var shape = StatusWindow.Shape.small
@@ -73,7 +83,7 @@ final class ScanModel: ObservableObject {
 
     // MARK: - A scan
 
-    func start() {
+    func start(for profile: String?) {
         guard phase == .home else { return }
         message = ScreenCapture.unavailable
         guard message == nil else { return }
@@ -91,6 +101,7 @@ final class ScanModel: ObservableObject {
             runner.changed = { [weak self] state in
                 DispatchQueue.main.async { self?.update(state) }
             }
+            note(name + ".boxscan") { $0.profile = profile }
             runner.limit = { [weak self] in
                 DispatchQueue.main.async {
                     self?.finish("10분이 다 되어 스캔을 끝냈습니다.", advice: "이어서 하려면 다시 시작해 주세요.")
@@ -200,7 +211,7 @@ final class ScanModel: ObservableObject {
                     if let reason {
                         message = [reason, "읽은 데까지 저장했습니다.", advice].compactMap { $0 }.joined(separator: " ")
                     }
-                    path = saved.filter { $0.url.lastPathComponent == file.lastPathComponent }
+                    if let scan = saved.first(where: { $0.id == file.lastPathComponent }) { ended(scan) }
                 case .failure(let error):
                     message = "저장하지 못했습니다: \(error.localizedDescription) \(Self.kept)"
                 }
@@ -256,12 +267,31 @@ final class ScanModel: ObservableObject {
             let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
             return SavedScan(url: url, manifest: manifest, bytes: bytes)
         }.sorted { $0.manifest.created > $1.manifest.created }
+        loaded()
     }
 
     func delete(_ scan: SavedScan) {
         try? FileManager.default.removeItem(at: scan.url)
-        path = []
+        notes[scan.id] = nil
+        keepNotes()
         load()
+    }
+
+    func note(_ name: String, _ change: (inout Note) -> Void) {
+        var note = notes[name] ?? Note()
+        change(&note)
+        guard note != notes[name] else { return }
+        notes[name] = note
+        keepNotes()
+    }
+
+    private static func keptNotes() -> [String: Note] {
+        UserDefaults.standard.data(forKey: "scans")
+            .flatMap { try? JSONDecoder().decode([String: Note].self, from: $0) } ?? [:]
+    }
+
+    private func keepNotes() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(notes), forKey: "scans")
     }
 
     /// Scans that the app was ended in the middle of. Their pictures that were still waiting are read now, and then
@@ -306,7 +336,7 @@ final class ScanModel: ObservableObject {
         leftOver = false
         (pokemon, unread) = ([], 0)
         if count > 0 {
-            message = "지난 스캔이 끝나기 전에 앱이 꺼졌습니다. 그때까지 찍은 화면을 읽어 아래에 저장해 두었습니다."
+            message = "지난 스캔이 끝나기 전에 앱이 꺼졌습니다. 그때까지 찍은 화면을 읽어 아래 ‘확인할 스캔’에 두었습니다."
         }
         if let problem { message = "지난 스캔을 저장하지 못했습니다: \(problem.localizedDescription) \(Self.kept)" }
         load()
@@ -321,6 +351,10 @@ final class ScanModel: ObservableObject {
             window.prepare(shape)
             if let last = pokemon.last { show(last.state(missed: missed)) }
         }
+    }
+
+    func pretend(saved scan: SavedScan) {
+        saved = [scan]
     }
     #endif
 }

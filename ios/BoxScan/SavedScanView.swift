@@ -1,62 +1,60 @@
 import SwiftUI
 import UIKit
 
-/// A saved scan: what is in it, how to bring it to the computer, and how the phone held up.
+/// A scan's file: what is in it, how to bring it to a computer, and how the phone held up.
 struct SavedScanView: View {
+    let name: String
     @EnvironmentObject private var model: ScanModel
-    let scan: SavedScan
-    @State private var asking = false
+    @EnvironmentObject private var program: Program
     @State private var copied = false
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                if let message = model.message { Notice(text: message) }
-                if scan.manifest.pokemon.isEmpty {
-                    Notice(text: "포켓몬 화면을 하나도 읽지 못했습니다. 스캔하는 동안 포켓몬 GO가 앞에 있었는지, "
-                           + "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요.")
-                }
-                Card(title: scan.summary) {
-                    PokemonList(pokemon: scan.manifest.pokemon)
-                    ShareLink(item: scan.url) { Text("컴퓨터로 보내기") }
-                        .buttonStyle(MainButton())
-                    Text("Mac에는 AirDrop으로 보내세요. Windows는 아이폰 Safari에서 박스 스캔 웹을 열고 ‘녹화 영상 올리기’에서 파일 앱의 ‘박스 스캔’ 폴더를 고르세요. 박스에는 컴퓨터에서 확인한 뒤 저장됩니다.")
-                        .font(.footnote)
-                        .foregroundStyle(Color.quiet)
-                }
-                Card(title: "시험 기록") {
-                    ForEach(Report(scan.manifest).items) { item in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                if let good = item.good {
-                                    Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                        .foregroundStyle(good ? Color.doneText : .warnText)
-                                        .accessibilityLabel(good ? "좋음" : "확인 필요")
-                                }
-                                Text(item.question).font(.body.weight(.semibold))
-                            }
-                            Text(item.answer).font(.subheadline).foregroundStyle(Color.quiet)
-                        }
-                    }
-                    Button(copied ? "복사했습니다" : "기록 복사") {
-                        UIPasteboard.general.string = Report(scan.manifest).text
-                        copied = true
-                    }
-                    .font(.body.weight(.semibold))
-                }
-                Button("이 스캔 지우기", role: .destructive) { asking = true }
-                    .foregroundStyle(Color.danger)
-                    .padding(.vertical, 8)
+            if let scan = model.saved.first(where: { $0.id == name }) {
+                VStack(spacing: 14) { parts(of: scan) }.padding(16)
             }
-            .padding(16)
         }
+        .frame(maxWidth: .infinity)
         .background(Color.ground)
-        .navigationTitle(scan.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("이 스캔을 지울까요? 되돌릴 수 없습니다.", isPresented: $asking, titleVisibility: .visible) {
-            Button("지우기", role: .destructive) { model.delete(scan) }
-        }
+        .navigationTitle(program.rows.first { $0.id == name }?.title ?? "스캔")
+        .toolbarTitleDisplayMode(.inline)
         .onDisappear { model.message = nil }
+    }
+
+    @ViewBuilder private func parts(of scan: SavedScan) -> some View {
+        if let message = model.message { Notice(text: message) }
+        if scan.manifest.pokemon.isEmpty {
+            Notice(text: "포켓몬 화면을 하나도 읽지 못했습니다. 스캔하는 동안 포켓몬 GO가 앞에 있었는지, "
+                   + "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요.")
+        }
+        Card(title: scan.summary) {
+            PokemonList(pokemon: scan.manifest.pokemon)
+            ShareLink(item: scan.url) { Text("컴퓨터로 보내기") }
+                .buttonStyle(MainButton())
+            Text("컴퓨터의 박스에도 넣을 때만 보내면 됩니다. 이 아이폰의 박스와 컴퓨터의 박스는 따로입니다. Mac에는 AirDrop으로 보내세요. Windows는 아이폰 Safari에서 박스 스캔 웹을 열고 ‘녹화 영상 올리기’에서 파일 앱의 ‘박스 스캔’ 폴더를 고르세요.")
+                .font(.footnote)
+                .foregroundStyle(Color.quiet)
+        }
+        Card(title: "시험 기록") {
+            ForEach(Report(scan.manifest).items) { item in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if let good = item.good {
+                            Image(systemName: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(good ? Color.doneText : .warnText)
+                                .accessibilityLabel(good ? "좋음" : "확인 필요")
+                        }
+                        Text(item.question).font(.body.weight(.semibold))
+                    }
+                    Text(item.answer).font(.subheadline).foregroundStyle(Color.quiet)
+                }
+            }
+            Button(copied ? "복사했습니다" : "기록 복사") {
+                UIPasteboard.general.string = Report(scan.manifest).text
+                copied = true
+            }
+            .font(.body.weight(.semibold))
+        }
     }
 }
 

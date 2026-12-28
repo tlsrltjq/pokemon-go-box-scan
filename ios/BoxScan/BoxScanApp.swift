@@ -2,27 +2,31 @@ import SwiftUI
 
 @main
 struct BoxScanApp: App {
-    @StateObject private var model = ScanModel()
-    @StateObject private var trial = Trial()
+    @StateObject private var model: ScanModel
+    @StateObject private var program: Program
+    @StateObject private var trial: Trial
+
+    init() {
+        let model = ScanModel(), program = Program(model)
+        _model = StateObject(wrappedValue: model)
+        _program = StateObject(wrappedValue: program)
+        _trial = StateObject(wrappedValue: Trial(program))
+    }
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack(path: $model.path) {
-                Group {
-                    if model.phase == .scanning { ScanningView() } else { HomeView() }
-                }
-                .navigationDestination(for: SavedScan.self) { SavedScanView(scan: $0) }
-                .navigationDestination(isPresented: $trial.open) { TrialView() }
-            }
-            .environmentObject(model)
-            .environmentObject(trial)
-            .tint(Color.accent)
-            #if DEBUG
-            .onAppear { Pretend.show(in: model) }
-            #endif
-            #if SELFTEST
-            .task { await trial.selfTestIfAsked() }
-            #endif
+            AppTabs()
+                .environmentObject(model)
+                .environmentObject(program)
+                .environmentObject(trial)
+                .tint(Color.accent)
+                .task { program.start() }
+                #if DEBUG
+                .onAppear { Pretend.show(in: model, program) }
+                #endif
+                #if SELFTEST
+                .task { await SelfTest(model: model, program: program, trial: trial).runIfAsked() }
+                #endif
         }
     }
 }
@@ -30,7 +34,7 @@ struct BoxScanApp: App {
 #if DEBUG
 /// `-pretend scanning|missed|saved`: made-up content for screenshots in the simulator.
 enum Pretend {
-    @MainActor static func show(in model: ScanModel) {
+    @MainActor static func show(in model: ScanModel, _ program: Program) {
         let words = ProcessInfo.processInfo.arguments
         guard let index = words.firstIndex(of: "-pretend"), index + 1 < words.count else { return }
         func pokemon(_ number: Int, _ name: String, _ cp: Int, _ read: Set<Checklist.Screen>,
@@ -60,7 +64,9 @@ enum Pretend {
                 screenFormat: "720×1560 420f", stopped: "사용자가 중지", heat: ["0초 보통", "140초 조금 따뜻함"],
                 batteryStart: 0.82, batteryEnd: 0.79, memoryMegabytes: 92, window: "작은 창 열림",
                 windowSize: "540×206", details: 40, detailsUnread: 2, appraised: 3, appraisedUnread: 0)
-            model.path = [SavedScan(url: URL(fileURLWithPath: "/박스 스캔.boxscan"), manifest: manifest, bytes: 14_200_000)]
+            let scan = SavedScan(url: URL(fileURLWithPath: "/박스 스캔.boxscan"), manifest: manifest, bytes: 14_200_000)
+            model.pretend(saved: scan)
+            program.way = [.record(scan.id)]
         default: break
         }
     }

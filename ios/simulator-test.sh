@@ -1,16 +1,19 @@
 #!/bin/bash
-# GitHub's check that Python works inside the app (.github/workflows/iphone.yml). It runs on any Mac with Xcode,
-# after ios/python.sh:
+# GitHub's check of the app with the computer's program inside it (.github/workflows/iphone.yml). It runs on any Mac
+# with Xcode, after ios/python.sh:
 #
 #   bash ios/simulator-test.sh OUT
 #
 # Builds the app for an iPhone simulator as Xcode's Run button builds it (Release), with one addition: the
-# SELFTEST condition, which compiles the app's own test in (ios/BoxScan/TrialView.swift). Then it starts the app
-# with BOXSCAN_SELFTEST set: the app starts Python, times a recommendation, lets the battle screen calculate one by
-# itself, follows an address that the server moved, and has a download and a body that is too large refused. Last
-# it builds the app again with another made-up box and checks that the app shows that one. OUT gets what the app
-# said, the builds' logs and a picture of each screen that the app asked a picture of. GitHub keeps those, so this
-# runs with the made-up data only.
+# SELFTEST condition, which compiles the app's own test in (ios/BoxScan/SelfTest.swift). It puts a scan file with two
+# drawn Pokémon into the app's folder and starts the app with BOXSCAN_SELFTEST set. The app then starts Python, times a
+# recommendation, lets the battle screen calculate one by itself, follows an address that the server moved, has a
+# download and a body that is too large refused, hands a file to the iPhone's share sheet, saves a Pokémon of the scan
+# to the box, deletes the scan, gives a second profile a box of its own and takes it away, and opens every page. Last,
+# the app is built again with another made-up box, which must not take the place of the one that something was saved
+# into. OUT gets what the app said, the builds' logs and a picture of each screen that the app asked a picture of.
+# GitHub keeps those, so this runs with the made-up data only. An app that is on that simulator already goes first,
+# with its data.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -23,6 +26,13 @@ OUT="$(cd "$OUT" && pwd)"
 if ! grep -q '"made_up": true' "$HERE/python-build/seed/seed.json"; then
     echo "The trial's data is not the made-up one: run 'sh ios/python.sh --made-up' first." >&2
     exit 1
+fi
+
+# The scan: the file that ScanCore's own test leaves behind (GitHub ran it just before), or a new one.
+SCAN="${BOXSCAN_PHONE_FILE:-$OUT/made-up.boxscan}"
+if [ ! -s "$SCAN" ]; then
+    (cd "$HERE/ScanCore" && BOXSCAN_PHONE_FILE="$SCAN" swift test --filter testAScanOfTwoPokemonBecomesAFile) \
+        > "$OUT/scan-file.txt" 2>&1 || { tail -20 "$OUT/scan-file.txt"; exit 1; }
 fi
 
 cd "$REPO"
@@ -45,12 +55,11 @@ build() {  # LOG: the app for that simulator; a second build only puts Python an
 }
 
 build "$OUT/build.txt"
-grep -E "warning: " "$OUT/build.txt" | grep -E "Engine|WebScreen|TrialView|PythonHost" | cut -c 1-300 | sort -u \
-    | head -20 || true
+grep -E "$HERE/.*warning: " "$OUT/build.txt" | grep -v "was deprecated in" | cut -c 1-300 | sort -u | head -20 || true
 
 APP="$OUT/derived/Build/Products/Release-iphonesimulator/BoxScan.app"
 PACKAGES="$(ls -d "$APP"/python/lib/python3.*/site-packages)"
-echo "== the app as built (KB): whole, Python's library and packages, the program's code, the trial's data"
+echo "== the app as built (KB): whole, Python's library and packages, the program's code, the data it begins with"
 du -sk "$APP" "$APP/python" "$APP/app" "$APP/seed" "$APP/Frameworks" | sed "s|$APP|BoxScan.app|"
 echo "frameworks: $(ls "$APP/Frameworks" | wc -l | tr -d ' ') (Python itself and one for each binary module)"
 echo "== the largest parts of Python's library (KB)"
@@ -60,16 +69,18 @@ if [ -e "$PACKAGES/uvicorn" ]; then
     echo "The app must not carry a socket server (uvicorn)." >&2
     exit 1
 fi
+# From nothing, as on a phone that has not had the app: with it goes what an earlier run left in it.
+xcrun simctl uninstall "$SIM_UDID" "$BUNDLE" > /dev/null 2>&1 || true
 xcrun simctl install "$SIM_UDID" "$APP"
 
-launch() {  # KIND LOG: one start of the app, until it says that it is done or six minutes have passed. The app
+launch() {  # KIND LOG: one start of the app, until it says that it is done or twelve minutes have passed. The app
     # waits after "SELFTEST SHOT name" until the file shot-name appears in its temporary folder.
     local kind="$1" log="$2" run taken=" " name
     : > "$log"
     SIMCTL_CHILD_BOXSCAN_SELFTEST="$kind" xcrun simctl launch --console-pty --terminate-running-process \
         "$SIM_UDID" "$BUNDLE" > "$log" 2>&1 &
     run=$!
-    for _ in $(seq 1 720); do
+    for _ in $(seq 1 1440); do
         for name in $(grep -a "^SELFTEST SHOT " "$log" | tr -d '\r' | awk '{print $3}'); do
             case "$taken" in
                 *" $name "*) ;;
@@ -89,7 +100,9 @@ launch() {  # KIND LOG: one start of the app, until it says that it is done or s
     done
     kill "$run" 2> /dev/null || true
     xcrun simctl terminate "$SIM_UDID" "$BUNDLE" > /dev/null 2>&1 || true
-    grep -a "SELFTEST" "$log" | tr -d '\r' | cut -c 1-1500 || true
+    grep -a "^SELFTEST" "$log" | grep -a -v "^SELFTEST request" | tr -d '\r' | cut -c 1-1500 || true
+    echo "requests of its pages, by answer: $(grep -a "^SELFTEST request" "$log" | tr -d '\r' \
+        | sed 's/.* -> \([0-9]*\) .*/\1/' | sort | uniq -c | awk '{printf "%s x %s  ", $2, $1}')"
     if ! grep -a -q "^SELFTEST DONE" "$log"; then
         echo "== the app did not reach the end. What else it printed:"
         grep -a -v "^SELFTEST" "$log" | tr -d '\r' | cut -c 1-400 | tail -60 || true
@@ -102,7 +115,8 @@ launch() {  # KIND LOG: one start of the app, until it says that it is done or s
     fi
 }
 
-echo "== the first start after installing: Python, three recommendations, the battle screen"
+cp "$SCAN" "$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)/Documents/박스 스캔 2026-12-28 211305.boxscan"
+echo "== the first start after installing: Python, three recommendations, a scan, every page"
 launch all "$OUT/selftest.txt"
 # Python keeps the modules it compiled at the first start, so later starts tell how long a start usually takes.
 for round in 2 3; do
@@ -110,26 +124,26 @@ for round in 2 3; do
     launch start "$OUT/start-$round.txt"
 done
 
-# An app built with other data (sh ios/python.sh --data ...) must show that data, not what an earlier build left on
-# the phone. Here the other data is a smaller made-up box. Whatever happens next, the usual made-up box is put back
-# at the end, so that a build after this script carries the same data as one before it.
+# A later build must not take away what was saved on the phone (ScanCore/DataFolder.swift; its tests have the rest).
+# The first start saved a Pokémon, so the smaller made-up box of the next build stays out. Whatever happens next, the
+# usual made-up box is put back at the end, so that a build after this script carries the same data as one before it.
 trap 'cd "$REPO" && uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" || true' EXIT
 echo "== the app built again with another box (120), installed over the first"
 cp "$HERE/python-build/seed/seed.json" "$OUT/first-seed.json"
 uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" --box 120
 build "$OUT/build-again.txt"
 xcrun simctl install "$SIM_UDID" "$APP"
-# The first build's data must still be on the simulator here, or the start below would not show that the app
-# replaces it.
+# The first build's data must still be on the simulator here, or the start below would not show that the app keeps it.
 LEFT="$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)/Library/Application Support/data/seed.json"
 if ! cmp -s "$OUT/first-seed.json" "$LEFT"; then
-    echo "The first build's data is gone from the simulator: nothing would show that the app replaces it." >&2
+    echo "The first build's data is gone from the simulator: nothing would show that the app keeps it." >&2
     exit 1
 fi
 echo "the first build's data is still on the simulator"
 launch start "$OUT/start-other.txt"
-if ! grep -a -q "^SELFTEST python .* box 120 made-up true" "$OUT/start-other.txt"; then
-    echo "The app kept the data of the build before." >&2
+KEPT="$(grep -a -o "made-up true seed [0-9]* box [0-9]*" "$OUT/start-3.txt")"
+if ! grep -a -q "$KEPT" "$OUT/start-other.txt"; then
+    echo "The box of the first build ($KEPT) is not there any more." >&2
     exit 1
 fi
 ls -l "$OUT"/*.png || true
