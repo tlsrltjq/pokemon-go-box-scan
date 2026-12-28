@@ -17,6 +17,7 @@ from ..gamedata import level, reference, species
 from . import moves as move_dictionary
 from .fields import CODE as CODE_PK, nickname_code, parse_frame
 from .grouping import fill_moves, group_frames, needs_moves
+from ..files import replace_file
 from ..store import JobStore
 from .video import MAX_VIDEO_SECONDS, SAMPLE_SECONDS
 
@@ -249,7 +250,7 @@ def write_result(folder: Path, result: dict, name: str = RESULT) -> None:
     output = folder / name
     partial = output.with_suffix(".partial")
     partial.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    partial.replace(output)
+    replace_file(partial, output)  # the server may be reading the old one for the scan page
 
 
 def known_max_moves(moves: list[dict], data: reference.Reference | None) -> list[dict]:

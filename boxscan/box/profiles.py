@@ -19,6 +19,8 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+from ..files import read_file, replace_file
+
 DEFAULT = "default"
 DEFAULT_NAME = "기본"
 FILE = "profiles.json"
@@ -40,7 +42,7 @@ def _path(root: Path) -> Path:
 
 def _stored(root: Path) -> list[dict]:
     try:
-        stored = json.loads(_path(root).read_text(encoding="utf-8")).get("profiles", [])
+        stored = json.loads(read_file(_path(root))).get("profiles", [])
     except (OSError, ValueError, AttributeError):
         stored = []
     return [p for p in stored if isinstance(p, dict)]
@@ -55,7 +57,7 @@ def _write(root: Path, profiles: list[dict]) -> None:
     root.mkdir(parents=True, exist_ok=True)
     partial = _path(root).with_suffix(".partial")
     partial.write_text(json.dumps({"profiles": profiles}, ensure_ascii=False, indent=2), encoding="utf-8")
-    partial.replace(_path(root))
+    replace_file(partial, _path(root))  # every request of a profile's page reads the list
 
 
 def listing(root: Path) -> list[dict]:

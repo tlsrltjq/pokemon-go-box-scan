@@ -9,6 +9,7 @@ from concurrent.futures import BrokenExecutor, Executor
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..files import replace_file
 from ..gamedata.reference import Reference
 from . import max_battle, raid
 from .bosses import root
@@ -203,7 +204,7 @@ def _calculate(path: Path, reference: Reference, entries: list[dict], boss: dict
     cache.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(".partial")
     partial.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    partial.replace(path)
+    replace_file(partial, path)
     _prune_cache(cache)
     return {**result, "cached": False}
 
