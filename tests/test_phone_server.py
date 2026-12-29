@@ -154,7 +154,7 @@ class PhoneServerTests(unittest.TestCase):
         self.assertTrue(unknown["detail"])
 
     def test_the_app_has_the_web_apps_menu(self):
-        """Each tab of the iPhone app has the pages of one section of the web app's menu, under the same names."""
+        """Each tab of both apps has the pages of one section of the web app's menu, under the same names."""
         menu = re.search(r"const NAV_SECTIONS = \[\n(.*?)\n\];", (WEB / "common.js").read_text(encoding="utf-8"), re.S)
         sections = [(part, name, re.findall(r'\["([a-z]*)", "([^"]+)"\]', pages)) for part, name, pages in
                     re.findall(r'id: "(\w+)", label: "([^"]+)", pages: \[(.*)\] \}', menu[1])]
@@ -165,6 +165,11 @@ class PhoneServerTests(unittest.TestCase):
         pages = {part: re.findall(r'Page\(path: "([a-z]*)", name: "([^"]+)"\)', listed)
                  for part, listed in re.findall(r"case \.(\w+): \[(.*)\]", tabs)}
         self.assertEqual([(part, names[part], pages[part]) for part in order], sections)
+        kotlin = (Path(__file__).parents[1] / "android/core/src/main/kotlin/app/boxscan/core/Place.kt").read_text(
+            encoding="utf-8")
+        self.assertEqual([(part.lower(), name, re.findall(r'Page\("([a-z]*)", "([^"]+)"\)', listed))
+                          for part, name, listed in re.findall(r'^    ([A-Z]\w+)\("([^"]+)", (Page\(.*)\)[,;]$', kotlin,
+                                                               re.M)], sections)
 
     def test_nothing_goes_to_the_internet(self):
         refused = "휴대폰 앱은 인터넷에서 자료를 받지 않습니다."
