@@ -12,7 +12,6 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-BUNDLE="app.boxscan.phone"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 WORK="$HOME/Library/Developer/Xcode/DerivedData/BoxScan-simulator"
 EXAMPLES="no"
@@ -53,7 +52,9 @@ if ! xcodebuild -project "$HERE/BoxScan.xcodeproj" -scheme BoxScan -configuratio
     echo "빌드하지 못했습니다. 전체 기록: $WORK/build.txt" >&2
     exit 1
 fi
-xcrun simctl install "$SIM_UDID" "$WORK/Build/Products/Release-iphonesimulator/BoxScan.app"
+APP="$WORK/Build/Products/Release-iphonesimulator/BoxScan.app"
+BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
+xcrun simctl install "$SIM_UDID" "$APP"
 
 if [ "$EXAMPLES" = "yes" ]; then
     echo "지어낸 스캔과 영상을 만들어 넣습니다."

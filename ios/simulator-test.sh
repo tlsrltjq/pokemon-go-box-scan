@@ -20,7 +20,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 OUT="${1:?where the logs and the pictures go}"
-BUNDLE="app.boxscan.phone"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 
@@ -51,6 +50,7 @@ SECONDS=0
 xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 echo "simulator: $SIM_NAME, iOS $SIM_IOS ($SIM_BUILD), ready after $SECONDS s"
 
+APP="$OUT/derived/Build/Products/Release-iphonesimulator/BoxScan.app"
 build() {  # LOG: the app for that simulator; a second build only puts Python and the data in again
     SECONDS=0
     if ! xcodebuild -project "$HERE/BoxScan.xcodeproj" -scheme BoxScan -configuration Release \
@@ -66,7 +66,8 @@ build() {  # LOG: the app for that simulator; a second build only puts Python an
 build "$OUT/build.txt"
 grep -E "$HERE/.*warning: " "$OUT/build.txt" | grep -v "was deprecated in" | cut -c 1-300 | sort -u | head -20 || true
 
-APP="$OUT/derived/Build/Products/Release-iphonesimulator/BoxScan.app"
+# Once a team is chosen in Xcode, its number is a part of the app's name.
+BUNDLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
 PACKAGES="$(ls -d "$APP"/python/lib/python3.*/site-packages)"
 echo "== the app as built (KB): whole, Python's library and packages, the program's code, the data it begins with"
 du -sk "$APP" "$APP/python" "$APP/app" "$APP/seed" "$APP/Frameworks" | sed "s|$APP|BoxScan.app|"
