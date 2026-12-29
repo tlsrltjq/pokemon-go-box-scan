@@ -170,6 +170,7 @@ final class ScanModel: ObservableObject {
 
     private func appIsInFront(_ front: Bool) {
         recording?.rest(!front)
+        if front, phase == .home { load() }  // the Files app shows the same folder: scans may have come or gone there
         guard phase == .scanning else { return }
         reading = !front
         runner?.read(!front)
