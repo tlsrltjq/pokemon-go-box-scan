@@ -241,13 +241,12 @@ class PhoneServerTests(unittest.TestCase):
         reaching = {path.relative_to(code).as_posix() for path in code.rglob("*.py")
                     if re.search(r"\burlopen\b|\bsocket\b|\bhttp\.client\b|\bftplib\b|\bsmtplib\b|\basyncio\.open_",
                                  path.read_text(encoding="utf-8"))}
-        self.assertEqual(reaching, {"battle/bosses.py", "gamedata/events.py", "gamedata/reference.py",
-                                    "gamedata/releases.py", "gamedata/sprites.py", "server/inprocess.py",
-                                    "server/phone.py"})
+        self.assertEqual(reaching, {"gamedata/download.py", "gamedata/reference.py", "gamedata/sprites.py",
+                                    "server/inprocess.py", "server/phone.py"})
         for name in reaching - {"server/inprocess.py", "server/phone.py"}:  # these two only write about it
             lines = [line.strip() for line in (code / name).read_text(encoding="utf-8").splitlines()
                      if re.search(r"\burlopen\b|\bsocket\b", line)]
-            self.assertTrue(all(re.fullmatch(r"with urllib\.request\.urlopen\(request, timeout=\d+\) as response:",
+            self.assertTrue(all(re.fullmatch(r"with urllib\.request\.urlopen\(request, timeout=\w+\) as response:",
                                              line) for line in lines), (name, lines))
 
 

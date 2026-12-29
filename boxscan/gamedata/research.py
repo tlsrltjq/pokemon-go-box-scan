@@ -1,8 +1,8 @@
 """Field research: the tasks from PokéStops and the Pokémon each can give (2026-12-15 사용자 요청).
 
-Downloaded only when the user asks (the 갱신 button, `raids update`), with the boss list and the event
-calendar: a plain GET of ScrapedDuck's public `research.json` (LeekDuck's field research list, scraped
-with LeekDuck's permission; same terms as the calendar: credit ScrapedDuck and LeekDuck). Kept under
+Downloaded with the boss list and the event calendar (battle/sources.py): a plain GET of ScrapedDuck's
+public `research.json` (LeekDuck's field research list, scraped with LeekDuck's permission; same terms
+as the calendar: credit ScrapedDuck and LeekDuck). A list that differs from the one in use is kept under
 `data/research/` in a folder named after its UTC time with the URL, SHA-256 and fetch time; a failed
 download or a file of the wrong shape keeps the previous copy. Nothing of the box is sent.
 
@@ -17,12 +17,10 @@ import hashlib
 import html
 import json
 import re
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import events
-from ..files import replace_file
+from . import download, events, snapshots
 from .reference import Reference
 
 SOURCE_NAME = "ScrapedDuck"
@@ -131,40 +129,33 @@ def root(data_dir: Path) -> Path:
     return data_dir / "research"
 
 
-def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
-    """Download the research list and save it as a new version; a failure raises and keeps the previous."""
-    fetch = fetch or events._fetch
+def update(data_dir: Path, fetch=None, now: datetime | None = None, keep: int = KEEP_VERSIONS) -> dict:
+    """Download the research list and save it as a new version when it has other tasks than the one in use; a failure
+    raises and keeps the previous."""
+    fetch = fetch or download.Downloads(data_dir / download.FOLDER)
     now = now or datetime.now(timezone.utc)
     data = fetch(URL)
     tasks = parse(data)
     if not tasks:
         raise ResearchError("받은 리서치 목록에 포켓몬 보상이 있는 과제가 없습니다. 기존 목록을 유지합니다.")
-    version = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{SOURCE_NAME}"
-    folder = root(data_dir) / version
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / FILE).write_bytes(data)
-    manifest = {"version": version, "source": SOURCE_NAME, "source_home": SOURCE_HOME, "credit": CREDIT,
-                "fetched_at": now.isoformat(timespec="seconds"),
-                "file": {"url": URL, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)},
-                "count": len(tasks), "rewards": sum(len(t["rewards"]) for t in tasks)}
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-    partial = root(data_dir) / "current.partial"
-    partial.write_text(version, encoding="utf-8")
-    replace_file(partial, root(data_dir) / "current")
-    folders = sorted((p for p in root(data_dir).iterdir() if p.is_dir() and (p / "manifest.json").is_file()),
-                     key=lambda p: p.name, reverse=True)
-    for old in folders[KEEP_VERSIONS:]:
-        if old.name != version:
-            shutil.rmtree(old, ignore_errors=True)
-    return manifest
+    try:
+        before = current(data_dir)
+    except (OSError, ValueError, KeyError):
+        before = None
+    if before and before["tasks"] == tasks:
+        return before["manifest"]
+    return snapshots.save(root(data_dir), SOURCE_NAME, now, {FILE: data}, {
+        "source_home": SOURCE_HOME, "credit": CREDIT,
+        "file": {"url": URL, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)},
+        "count": len(tasks), "rewards": sum(len(t["rewards"]) for t in tasks)}, keep)
 
 
 def current(data_dir: Path) -> dict | None:
     """{"manifest", "tasks"} of the saved version, or None before the first download."""
-    pointer = root(data_dir) / "current"
-    if not pointer.is_file():
+    version = snapshots.pointed(root(data_dir))
+    if version is None:
         return None
-    folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
+    folder = root(data_dir) / version
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     return {"manifest": manifest, "tasks": parse((folder / FILE).read_bytes())}
 

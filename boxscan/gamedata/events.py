@@ -1,11 +1,10 @@
 """Pokémon GO event calendar: events, raid hours, spotlight hours, community days, raid rotations.
 
-Downloaded only when the user asks (the refresh button on the 이벤트 or 레이드 추천 page or
-`python -m boxscan raids update`), like the boss list: a plain GET of a public JSON file (and of the
-public pages of near events, for Max Battle tiers and 1-/3-star raid bosses, and LeekDuck's raid
-lineup file, for 1-/3-star bosses of lineups without an event), kept under
-`data/events/` in a folder named after its UTC time with the URL, SHA-256 and fetch time. A failed
-download or validation keeps the previous calendar.
+A plain GET of a public JSON file (and of the public pages of near events, for Max Battle tiers and
+1-/3-star raid bosses, and LeekDuck's raid lineup file, for 1-/3-star bosses of lineups without an
+event), by itself when the calendar is old or when the user asks (battle/sources.py). A calendar that
+differs from the one in use is kept under `data/events/` in a folder named after its UTC time with the
+URL, SHA-256 and fetch time. A failed download or validation keeps the previous calendar.
 
 Source: ScrapedDuck's `events.json` (LeekDuck's event list, scraped with LeekDuck's permission).
 Its terms: credit ScrapedDuck and LeekDuck, no paywall, no advertising. Event names are English as
@@ -20,20 +19,17 @@ import hashlib
 import html
 import json
 import re
-import shutil
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ..files import replace_file
+from . import download, snapshots
 from .forms import display_name
-from .reference import MAX_BYTES, Reference
+from .reference import Reference
 
 SOURCE_NAME = "ScrapedDuck"
 SOURCE_HOME = "https://github.com/bigfoott/ScrapedDuck"
 SOURCE_URL = "https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/events.json"
 CREDIT = "ScrapedDuck · LeekDuck"
-USER_AGENT = "boxscan-events/0.1"
 KEEP_VERSIONS = 10
 FILE = "events.json"
 
@@ -57,7 +53,7 @@ REGIONAL = {"Alolan": "알로라", "Galarian": "가라르", "Hisuian": "히스�
 # An event's own page lists its 1- and 3-star raid bosses ("Raids" > "Three-Star Raids"), which the
 # calendar file does not carry and the boss list source picks up only once the event starts in the
 # Americas (2026-12-08: 한카리아스·고릴타 in 3-star raids from 10:00 in Seoul, the list still had 해무기).
-# Only the pages of such events that are on or start within PAGE_DAYS are read, on refresh. A Max Battle
+# Only the pages of such events that are on or start within PAGE_DAYS are read, with the calendar. A Max Battle
 # tier is kept only when the whole page names one tier (a page with several tiers is left to the guess).
 MAX_TYPES = {"max-battles", "max-mondays"}
 RAID_PAGE_TYPES = {"event", "community-day", "raid-day", "raid-weekend", "pokemon-go-tour", "pokemon-go-fest",
@@ -65,6 +61,7 @@ RAID_PAGE_TYPES = {"event", "community-day", "raid-day", "raid-weekend", "pokemo
 PAGE_DAYS = 7
 PAGE_LIMIT = 15
 PAGE_HOST = "https://leekduck.com/"
+PAGES = PAGE_HOST + "events/"
 PAGE_TIER_FILE = "max-tiers.json"
 PAGE_RAID_FILE = "page-raids.json"
 TIER_WORDS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "gmax",
@@ -175,7 +172,7 @@ def _pages(events: list[dict], fetch, now: datetime, previous: dict) -> tuple[di
     soonest first; a page that cannot be read keeps what the previous download found for that event."""
     tiers, raids = {}, {}
     wanted = [e for e in events if e["type"] in MAX_TYPES | RAID_PAGE_TYPES and isinstance(e.get("link"), str)
-              and e["link"].startswith(PAGE_HOST) and (e["end"] is None or e["end"] > now)
+              and e["link"].startswith(PAGES) and (e["end"] is None or e["end"] > now)
               and (e["start"] is None or e["start"] - now < timedelta(days=PAGE_DAYS))]
     wanted.sort(key=lambda e: e["start"] or now)
     for event in wanted[:PAGE_LIMIT]:
@@ -202,55 +199,37 @@ def root(data_dir: Path) -> Path:
     return data_dir / "events"
 
 
-def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
-    fetch = fetch or _fetch
+def update(data_dir: Path, fetch=None, now: datetime | None = None, keep: int = KEEP_VERSIONS) -> dict:
+    """Download the calendar with the pages of near events and the raid lineups, and make it the one in use. One that
+    says the same as the one in use makes no new version: that one's manifest is returned."""
+    fetch = fetch or download.Downloads(data_dir / download.FOLDER)
     now = now or datetime.now(timezone.utc)
     data = fetch(SOURCE_URL)
     events = parse(data)
     if not events:
         raise EventListError("받은 이벤트 목록이 비어 있습니다. 기존 달력을 유지합니다.")
-    version = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{SOURCE_NAME}"
-    folder = root(data_dir) / version
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / FILE).write_bytes(data)
     try:
         previous = current(data_dir) or {}
     except (OSError, ValueError, KeyError):
         previous = {}
     tiers, raids = _pages(events, fetch, now.astimezone().replace(tzinfo=None), previous)
-    (folder / PAGE_TIER_FILE).write_text(json.dumps(tiers, ensure_ascii=False, indent=1), encoding="utf-8")
-    (folder / PAGE_RAID_FILE).write_text(json.dumps(raids, ensure_ascii=False, indent=1), encoding="utf-8")
     try:
         lineup_data = fetch(LINEUP_URL)
         json.loads(lineup_data.decode("utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         lineup_data = previous.get("lineup_data")  # a failed download keeps the previous lineups
+    found = {"events": events, "page_tiers": tiers, "page_raids": raids,
+             "lineups": lineups(lineup_data) if lineup_data is not None else []}
+    if previous and all(previous[name] == value for name, value in found.items()):
+        return previous["manifest"]
+    files = {FILE: data, PAGE_TIER_FILE: snapshots.text(tiers), PAGE_RAID_FILE: snapshots.text(raids)}
     if lineup_data is not None:
-        (folder / LINEUP_FILE).write_bytes(lineup_data)
-    manifest = {"version": version, "source": SOURCE_NAME, "source_home": SOURCE_HOME, "credit": CREDIT,
-                "fetched_at": now.isoformat(timespec="seconds"),
-                "file": {"url": SOURCE_URL, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)},
-                "count": len(events), "page_tiers": len(tiers), "page_raids": len(raids),
-                "raid_lineups": len(lineups(lineup_data)) if lineup_data is not None else 0}
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-    partial = root(data_dir) / "current.partial"
-    partial.write_text(version, encoding="utf-8")
-    replace_file(partial, root(data_dir) / "current")
-    folders = sorted((p for p in root(data_dir).iterdir() if p.is_dir() and (p / "manifest.json").is_file()),
-                     key=lambda p: p.name, reverse=True)
-    for old in folders[KEEP_VERSIONS:]:
-        if old.name != version:
-            shutil.rmtree(old, ignore_errors=True)
-    return manifest
-
-
-def _fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ValueError(f"예상보다 큰 파일입니다: {url}")
-    return data
+        files[LINEUP_FILE] = lineup_data
+    return snapshots.save(root(data_dir), SOURCE_NAME, now, files, {
+        "source_home": SOURCE_HOME, "credit": CREDIT,
+        "file": {"url": SOURCE_URL, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)},
+        "count": len(events), "page_tiers": len(tiers), "page_raids": len(raids),
+        "raid_lineups": len(found["lineups"])}, keep)
 
 
 def parse(data: bytes) -> list[dict]:
@@ -286,10 +265,10 @@ def _time(value) -> datetime | None:
 
 
 def current(data_dir: Path) -> dict | None:
-    pointer = root(data_dir) / "current"
-    if not pointer.is_file():
+    version = snapshots.pointed(root(data_dir))
+    if version is None:
         return None
-    folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
+    folder = root(data_dir) / version
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     pages = {}
     for key, name in (("page_tiers", PAGE_TIER_FILE), ("page_raids", PAGE_RAID_FILE)):
@@ -304,6 +283,16 @@ def current(data_dir: Path) -> dict | None:
         lineup_data = None  # downloaded before the lineups were read
     return {"manifest": manifest, "events": parse((folder / FILE).read_bytes()), **pages,
             "lineup_data": lineup_data, "lineups": lineups(lineup_data) if lineup_data is not None else []}
+
+
+def next_change(listing: dict | None, now: datetime | None = None) -> str | None:
+    """When the next event or raid lineup of the saved calendar begins or ends, in local time: until then a page
+    shows what is right, and from then on it has to ask again, although no new list was fetched."""
+    now = now or datetime.now()
+    times = (event[side] for name in ("events", "lineups") for event in (listing or {}).get(name) or []
+             for side in ("start", "end"))
+    later = min((time for time in times if time is not None and time > now), default=None)
+    return later.isoformat(timespec="minutes") if later else None
 
 
 def english_names(reference: Reference | None) -> dict[str, int]:
@@ -483,4 +472,4 @@ def view(listing: dict | None, reference: Reference | None, now: datetime | None
     manifest = listing["manifest"]
     return {"version": manifest["version"], "source": manifest["source"], "source_home": manifest["source_home"],
             "credit": manifest.get("credit", CREDIT), "fetched_at": manifest["fetched_at"],
-            "now": now.isoformat(timespec="minutes"), "events": shown}
+            "now": now.isoformat(timespec="minutes"), "until": next_change(listing, now), "events": shown}

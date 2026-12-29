@@ -44,7 +44,7 @@ from uuid import uuid4
 from ..battle import common
 from ..box import profiles
 from ..files import storage_full
-from ..gamedata import reference
+from ..gamedata import download, reference
 from ..scan import phone as scan_files
 from ..store import JobStore
 from . import inprocess
@@ -92,7 +92,7 @@ class _Offline(urllib.request.BaseHandler):
     urllib.request.urlopen (tests/test_phone_server.py holds that so), and it asks its handlers this first."""
 
     def default_open(self, _request):
-        raise OSError("휴대폰 앱은 인터넷에서 자료를 받지 않습니다.")
+        raise download.Refused("휴대폰 앱은 인터넷에서 자료를 받지 않습니다.")
 
 
 def _go_offline() -> None:

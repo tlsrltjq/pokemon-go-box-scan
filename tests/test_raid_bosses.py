@@ -384,7 +384,8 @@ class UpdateTests(unittest.TestCase):
 
     def test_old_versions_are_pruned(self):
         for day in range(bosses.KEEP_VERSIONS + 3):
-            bosses.update(self.data_dir, fetch=fake_fetch(),
+            cp = catch_cp(200, 150, 200) + day  # another list each day
+            bosses.update(self.data_dir, fetch=fake_fetch(raids={"currentList": {"lvl5": [raid_item("FLAME", "FLAME", cp)]}}),
                           now=datetime(2026, 10, 1 + day, tzinfo=timezone.utc))
         folders = [p for p in (self.data_dir / "raid-bosses").iterdir() if p.is_dir()]
         self.assertEqual(len(folders), bosses.KEEP_VERSIONS)

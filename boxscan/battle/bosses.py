@@ -3,14 +3,15 @@
 The bosses on now (put right with the event calendar) are in boss_calendar, their recommendations in
 boss_recommend; until 2026-12-09 the three were one module, raid_bosses.
 
-The list is downloaded only when the user asks for it (`python -m boxscan raids update` or the
-refresh button on the 레이드 추천 and 이벤트 pages). Nothing about the user or the box is sent: the request is
-a plain GET of a public JSON file. Each download is kept under `data/raid-bosses/` in a folder
-named after its UTC time and source, with the raw files, their URL, SHA-256 and fetch time. The
-previous list stays current if a download or validation fails.
+The list is a plain GET of a public JSON file (gamedata/download.py); nothing about the user or the box is
+sent. When it is fetched is decided in sources.py: by itself when it is old, and when the user asks. A list
+that differs from the one in use is kept under `data/raid-bosses/` in a folder named after its UTC time and
+source, with the raw files, their URL, SHA-256 and fetch time (gamedata/snapshots.py). The previous list
+stays current if a download or validation fails.
 
-Source (compared on 2026-11-25, see README): pokemon-go-api's `raidboss.json`, rebuilt about
-eight times a day from LeekDuck's raid boss page, and `maxbattles.json`, rebuilt from Snacknap.
+Source (compared on 2026-11-25, see README): pokemon-go-api's `raidboss.json`, rebuilt from LeekDuck's
+raid boss page (planned eight times a day, two to three times a day in late December 2026), and
+`maxbattles.json`, rebuilt from Snacknap.
 Its entries carry game master ids and forms (`TORNADUS_INCARNATE`, `BEEDRILL_MEGA`) and explicit
 levels (`shadow_lvl5`, `legendary_mega`, `primal`), so they map onto the reference data without
 parsing English display names.
@@ -19,18 +20,17 @@ Mapping never drops a boss quietly: every entry comes back with status "ok" or "
 reason. The source's catch CP range (level 20, IV 10-15) is checked against the reference stats;
 it settles costume forms that the reference merges into the regular form.
 """
+import contextlib
 import hashlib
 import json
 import re
-import shutil
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..files import replace_file
+from ..gamedata import download, snapshots
 from ..gamedata import level as level_rules
 from ..gamedata.forms import display_name
-from ..gamedata.reference import MAX_BYTES, Reference
+from ..gamedata.reference import Reference
 from ..gamedata.species import TEMP_NAMES
 from . import max_battle, raid
 
@@ -40,7 +40,6 @@ SOURCES = {
     "raidboss.json": "https://pokemon-go-api.github.io/pokemon-go-api/api/raidboss.json",
     "maxbattles.json": "https://pokemon-go-api.github.io/pokemon-go-api/api/maxbattles.json",
 }
-USER_AGENT = "boxscan-raid-bosses/0.1"
 KEEP_VERSIONS = 20
 CATCH_LEVEL = 20.0  # raid and max battle catch CP is shown at level 20
 
@@ -73,10 +72,15 @@ def root(data_dir: Path) -> Path:
 
 # ---------------------------------------------------------------- download and cache
 
-def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
-    """Download the lists, validate them, keep them in a dated folder and make it current."""
-    fetch = fetch or _fetch
+def update(data_dir: Path, fetch=None, now: datetime | None = None, keep: int = KEEP_VERSIONS) -> dict:
+    """Download the lists, validate them, keep them in a dated folder and make it current. A list with the same bosses
+    as the one in use makes no new version: that one's manifest is returned."""
+    fetch = fetch or download.Downloads(data_dir / download.FOLDER)
     now = now or datetime.now(timezone.utc)
+    try:
+        before = current(data_dir)
+    except (OSError, ValueError, KeyError):
+        before = None
     files, errors = {}, {}
     for name, url in SOURCES.items():
         try:
@@ -85,41 +89,24 @@ def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
             if name == "raidboss.json":
                 raise
             errors[name] = str(error)  # the max battle list is optional
+            if before and not getattr(error, "gone", False):  # what it had stays until it is read again
+                with contextlib.suppress(OSError):
+                    files[name] = (root(data_dir) / before["manifest"]["version"] / name).read_bytes()
     raw = {name: _decode(name, data) for name, data in files.items()}
     raids = parse_raids(raw["raidboss.json"])
     max_list = parse_max(raw["maxbattles.json"]) if "maxbattles.json" in raw else []
     if not raids:
         raise BossListError("받은 레이드 보스 목록이 비어 있습니다. 기존 목록을 유지합니다.")
-    version = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{SOURCE_NAME}"
-    folder = root(data_dir) / version
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, data in files.items():
-        (folder / name).write_bytes(data)
-    manifest = {
-        "version": version,
-        "source": SOURCE_NAME,
+    if (before and (before["raids"], before["max_battles"]) == (raids, max_list)
+            and before["manifest"]["files"].keys() == files.keys()):
+        return {**before["manifest"], "errors": errors}
+    return snapshots.save(root(data_dir), SOURCE_NAME, now, files, {
         "source_home": SOURCE_HOME,
-        "fetched_at": now.isoformat(timespec="seconds"),
         "files": {name: {"url": SOURCES[name], "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
                   for name, data in files.items()},
         "errors": errors,
         "counts": {"raids": len(raids), "max_battles": len(max_list)},
-    }
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-    partial = root(data_dir) / "current.partial"
-    partial.write_text(version, encoding="utf-8")
-    replace_file(partial, root(data_dir) / "current")
-    _prune_versions(data_dir, version)
-    return manifest
-
-
-def _fetch(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ValueError(f"예상보다 큰 파일입니다: {url}")
-    return data
+    }, keep)
 
 
 def _decode(name: str, data: bytes) -> dict:
@@ -132,20 +119,12 @@ def _decode(name: str, data: bytes) -> dict:
     return value
 
 
-def _prune_versions(data_dir: Path, keep: str) -> None:
-    folders = sorted((p for p in root(data_dir).iterdir() if p.is_dir() and p.name != "cache"
-                      and (p / "manifest.json").is_file()), key=lambda p: p.name, reverse=True)
-    for folder in folders[KEEP_VERSIONS:]:
-        if folder.name != keep:
-            shutil.rmtree(folder, ignore_errors=True)
-
-
 def current(data_dir: Path) -> dict | None:
     """The current download: manifest plus parsed (unmapped) raid and max battle entries."""
-    pointer = root(data_dir) / "current"
-    if not pointer.is_file():
+    version = snapshots.pointed(root(data_dir))
+    if version is None:
         return None
-    folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
+    folder = root(data_dir) / version
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     raids = parse_raids(_decode("raidboss.json", (folder / "raidboss.json").read_bytes()))
     max_path = folder / "maxbattles.json"
