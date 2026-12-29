@@ -1,5 +1,6 @@
-"""Looks through a built Android app before it goes to anybody: whose data it brings, what it asks for, how large it is
-and whether phones with memory pages of 16 KB can load its compiled files (Google Play asks for that).
+"""Looks through a built Android app before it goes to anybody: whose data it brings, what it asks for, how large it is,
+whether phones with memory pages of 16 KB can load its compiled files (Google Play asks for that), and whether what
+reads the text on the screen is still whole after the build has taken out what looks unused.
 
     python android/check_app.py APP.apk            a build that is handed on as a file
     python android/check_app.py --store APP.aab    a build for the store: signed, without a made-up box, and with a
@@ -54,13 +55,48 @@ def seed(app: App) -> tuple[str, str]:
     return "game", f"게임 데이터만 (기준 자료 {info['reference']}, {info['made'][:10]}에 만듦)"
 
 
+def manifest(app: App) -> str:
+    """The words of the manifest. A package keeps them in two bytes a letter, a bundle in one."""
+    raw = app.file("manifest/AndroidManifest.xml" if app.bundle else "AndroidManifest.xml") or b""
+    # In a package they may begin at an odd byte.
+    return " ".join([raw.decode("utf-8", "replace"), *(raw[at:].decode("utf-16-le", "replace") for at in (0, 1))])
+
+
 def permissions(app: App) -> list[str]:
-    """What the app asks Android for. A package's manifest keeps its words in two bytes a letter, a bundle's in one."""
-    manifest = app.file("manifest/AndroidManifest.xml" if app.bundle else "AndroidManifest.xml") or b""
-    words = manifest.decode("utf-8", "replace") + " " + manifest.decode("utf-16-le", "replace")
-    if not app.bundle:  # words may begin at an odd byte
-        words += " " + manifest[1:].decode("utf-16-le", "replace")
-    return sorted(set(re.findall(r"android\.permission\.([A-Z_]+)", words)) - set(GUARDS))
+    """What the app asks Android for."""
+    return sorted(set(re.findall(r"android\.permission\.([A-Z_]+)", manifest(app))) - set(GUARDS))
+
+
+def made_by_name(dex: bytes) -> set[str]:
+    """The classes in a file of the app's code (DEX) that can be made by their names: they have a constructor without
+    arguments."""
+    strings, types, protos = (struct.unpack_from("<I", dex, at)[0] for at in (0x3C, 0x44, 0x4C))
+    methods, first = struct.unpack_from("<II", dex, 0x58)
+
+    def word(index: int) -> bytes:
+        at = struct.unpack_from("<I", dex, strings + 4 * index)[0]
+        while dex[at] & 0x80:  # how long it is, seven bits a byte
+            at += 1
+        return dex[at + 1:dex.index(0, at + 1)]
+
+    found = set()
+    for at in range(first, first + 8 * methods, 8):
+        owner, proto, name = struct.unpack_from("<HHI", dex, at)
+        if not struct.unpack_from("<I", dex, protos + 12 * proto + 8)[0] and word(name) == b"<init>":
+            kind = word(struct.unpack_from("<I", dex, types + 4 * owner)[0]).decode("utf-8", "replace")
+            found.add(kind.strip("L;").replace("/", "."))
+    return found
+
+
+def broken_parts(app: App) -> tuple[int, list[str]]:
+    """How many parts of Google's text reader the manifest names, and which of them can not be made. In a release those
+    constructors looked unused and were taken out once, and no scan could begin (app/keep.pro)."""
+    named = set(re.findall(r"com\.google\.firebase\.components:([\w.$]+)", manifest(app)))
+    there = set()
+    for name, content in app.content.items():
+        if re.fullmatch(r"(base/dex/)?classes\d*\.dex", name):
+            there |= made_by_name(content)
+    return len(named), sorted(named - there)
 
 
 def signed(app: App) -> bool:
@@ -156,6 +192,12 @@ def look(path: Path, store: bool) -> list[str]:
     wrong += [f"16 KB 페이지에 맞지 않습니다: {name}" for name in small + crooked(app)]
     if not files:
         wrong.append("컴파일된 파일을 찾지 못했습니다.")
+
+    parts, broken = broken_parts(app)
+    print(f"  화면의 글자를 읽는 부품: {parts}개 가운데 만들 수 없는 것 {len(broken)}개")
+    wrong += [f"글자를 읽는 부품을 만들 수 없습니다(android/app/keep.pro): {name}" for name in broken]
+    if not parts:
+        wrong.append("글자를 읽는 부품을 찾지 못했습니다.")
     return wrong
 
 

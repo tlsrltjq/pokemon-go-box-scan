@@ -67,6 +67,27 @@ def compiled(step: int) -> bytes:
     return head + b"".join(parts)
 
 
+def code(**classes: str) -> bytes:
+    """A file of an app's code (DEX) as far as the look at it goes: classes of com.google, each with one constructor
+    that takes nothing ("") or something."""
+    words = [b"<init>", *(f"Lcom/google/{name};".encode() for name in classes)]
+    places = [0x70 + 4 * len(words)]  # strings, types, protos and methods, one after the other behind the head
+    for size, count in ((4, len(classes)), (12, 2), (8, len(classes))):
+        places.append(places[-1] + size * count)
+    texts, listed = b"", b""
+    for word in words:
+        listed += struct.pack("<I", places[3] + len(texts))
+        texts += bytes([len(word)]) + word + b"\0"
+    head = bytearray(0x70)
+    for at, count, place in ((0x38, len(words), 0x70), (0x40, len(classes), places[0]), (0x48, 2, places[1]),
+                             (0x58, len(classes), places[2])):
+        struct.pack_into("<II", head, at, count, place)
+    types = b"".join(struct.pack("<I", 1 + at) for at in range(len(classes)))
+    protos = struct.pack("<III", 0, 0, 0) + struct.pack("<III", 0, 0, 1)
+    methods = b"".join(struct.pack("<HHI", at, bool(takes), 0) for at, takes in enumerate(classes.values()))
+    return bytes(head) + listed + types + protos + methods + texts
+
+
 class CheckAppTests(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
@@ -74,11 +95,12 @@ class CheckAppTests(unittest.TestCase):
         self.root = Path(temporary.name)
 
     def app(self, name="app.apk", made_up=False, box=0, step=16384, asks=("CAMERA",), at=16384, signed=True,
-            policy="문의: somebody@example.com") -> Path:
+            policy="문의: somebody@example.com", reader="") -> Path:
         """An app as far as the look at it goes: words of the manifest, what it begins with, its privacy policy, one
-        library, one of Python's archives."""
+        library, one of Python's archives, and its code with the reader of texts, whose constructor takes `reader`."""
         path, base = self.root / name, "base/" if name.endswith(".aab") else ""
-        words = " ".join(f"android.permission.{one}" for one in asks)
+        words = " ".join([*(f"android.permission.{one}" for one in asks),
+                          "com.google.firebase.components:com.google.Reader"])
         with zipfile.ZipFile(path, "w") as packed:
             if base:
                 packed.writestr("base/manifest/AndroidManifest.xml", words)
@@ -86,6 +108,8 @@ class CheckAppTests(unittest.TestCase):
                     packed.writestr("META-INF/KEY.RSA", b"")
             else:
                 packed.writestr("AndroidManifest.xml", b"\x03" + words.encode("utf-16-le"))
+            packed.writestr("base/dex/classes.dex" if base else "classes.dex", code(Other="", Another="I"))
+            packed.writestr("base/dex/classes2.dex" if base else "classes2.dex", code(Reader=reader))
             seed = {"made": "2026-12-29T00:00:00+00:00", "made_up": made_up, "box": box, "reference": "abc"}
             packed.writestr(f"{base}assets/seed/seed.json", json.dumps(seed))
             packed.writestr(f"{base}assets/privacy.md", policy)
@@ -121,6 +145,7 @@ class CheckAppTests(unittest.TestCase):
                 self.assertIn("권한: CAMERA\n", said)
                 self.assertIn("컴파일된 파일 3개 가운데 맞지 않는 것 0개, 자리가 어긋난 것 0개", said)
                 self.assertIn("차지하는 크기 약 0.0 MB", said)  # the 5 MB for another processor do not come along
+                self.assertIn("부품: 1개 가운데 만들 수 없는 것 0개", said)
 
     def test_somebodys_box_and_the_internet_are_refused(self):
         for name in ("app.apk", "app.aab"):
@@ -149,6 +174,12 @@ class CheckAppTests(unittest.TestCase):
         self.assertEqual(wrong, ["16 KB 페이지에 맞지 않습니다: assets/chaquopy/stdlib-arm64-v8a.imy:_ssl.cpython-312.so (4096)"])
         wrong, _said = self.look(self.app(at=4096))
         self.assertEqual(wrong, ["16 KB 페이지에 맞지 않습니다: lib/arm64-v8a/libpython.so"])
+
+    def test_a_reader_of_texts_that_cannot_be_made_is_named(self):
+        """As the release of 2026-12-29 was at first: everything there but this, and no scan could begin."""
+        for name in ("app.apk", "app.aab"):
+            wrong, _said = self.look(self.app(name, reader="I"))
+            self.assertEqual(wrong, ["글자를 읽는 부품을 만들 수 없습니다(android/app/keep.pro): com.google.Reader"])
 
 
 if __name__ == "__main__":
