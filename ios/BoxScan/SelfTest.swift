@@ -18,6 +18,7 @@ struct SelfTest {
             await picture("home")
             await times(started)
             await battle(started)
+            await calculating(started)
             await limits()
             await share()
             await scan()
@@ -98,6 +99,66 @@ struct SelfTest {
         guard arrived == program.home + "raid" else { fail("a moved address did not arrive") }
     }
 
+    /// What takes long: today's bosses, and one boss in every weather. The user sees how far it is and stops first the
+    /// one that they have asked for, then the list; a press on the tab goes on with that.
+    private func calculating(_ started: Engine.Started) async {
+        let tab = program.tab(.battle), form = "document.querySelector('#raid-form')", first = "추천을 계산하는 중입니다"
+        /// How many of today's bosses have this in the place of a party.
+        func cards(_ words: String) async -> Int {
+            Int(await text("""
+                String([...document.querySelectorAll('.boss-card .boss-outcome')].filter(end => end.textContent.includes('\(words)')).length)
+                """, in: tab)) ?? -1
+        }
+        tab.go("raid")
+        guard await wait(60, { await cards("계산 중") > 1 && program.work?.words == first })
+        else { fail("the list does not say that it is being calculated: \(program.work?.words ?? "nothing")") }
+        // On a fast Mac one takes too short for a picture, so the page asks for others at the same time.
+        _ = await text("""
+            (() => {
+                const form = \(form), wanted = { species: '\(started.seed.boss)', tier: '\(started.seed.tier)' };
+                document.querySelector('#manual-open').click();
+                form.elements.species.value = wanted.species;
+                form.elements.tier.value = wanted.tier;
+                form.elements.compare_weather.checked = true;
+                form.requestSubmit(form.querySelector('button:not([type])'));
+                for (const trainers of ['2', '3', '4', '5']) fetch('api/raid/recommend', { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ...wanted, trainers, mega: 'off', rejoin_delay_s: 10, compare_weather: true }) });
+                return '';
+            })()
+            """, in: tab)
+        guard await wait(120, { program.work.map { $0.progress.of == 8 && $0.progress.done > 0 } == true })
+        else { fail("it does not say how far the calculation is: \(program.work?.words ?? "nothing")") }
+        say("work [\(program.work?.words ?? "")]")
+        await picture("calculating")
+        program.stopWork()
+        guard await wait(10, { await text("""
+            String(document.querySelector('#status').textContent === '\(Calculations.oneStopped)'
+                && [...\(form).querySelectorAll('button')].every(button => !button.disabled))
+            """, in: tab) == "true" })
+        else { fail("the page did not hear that its calculation was stopped") }
+        guard await wait(30, { program.work?.words == first }) else { fail("the list is not gone on with") }
+        _ = await text("(() => { document.querySelector('#manual-close').click(); return ''; })()", in: tab)
+        program.stopWork()
+        guard await wait(10, { await cards("계산 중") == 0 }), program.work?.stopped == true
+        else { fail("the list goes on: \(await cards("계산 중")) bosses wait") }
+        let left = await cards("계산하지 못함"), all = await cards("")
+        // Python has stopped too: a trial waits for whatever it still calculates.
+        let began = Date(), again = try? await away { Result { try Engine.shared.measure(species: started.seed.boss,
+                                                                                         tier: started.seed.tier) } }.get()
+        let waited = Date().timeIntervalSince(began) - (again?.runs.map(\.seconds).reduce(0, +) ?? 0)
+        say("stopped: \(left) of \(all) bosses have no party; after \(waited.two) s the next calculation could begin")
+        guard left > 0, again != nil, waited < 3 else { fail("the calculations were not stopped") }
+        await picture("stopped")
+        program.goOn()
+        guard await wait(120, {
+            let some = await cards(""), waiting = await cards("계산 중"), failed = await cards("계산하지 못함")
+            return some == all && waiting == 0 && failed == 0
+        })
+        else { fail("the list was not gone on with: \(await cards("계산하지 못함")) bosses have no party") }
+        await picture("bosses")
+    }
+
     /// What the app does not do: go to another computer, and take more from a page than there is room for.
     private func limits() async {
         let refused = await answer(to: "'api/raids/current/refresh', { method: 'POST' }")
@@ -113,7 +174,7 @@ struct SelfTest {
     private func share() async {
         program.choose(.box)
         program.share(URL(string: Pages.origin + program.home + "api/exports/box.xlsx")!)
-        guard await wait(60, { UIApplication.shared.front is UIActivityViewController }), !program.making
+        guard await wait(60, { UIApplication.shared.front is UIActivityViewController }), program.work == nil
         else { fail("no sheet for a file: \(program.problem ?? "?")") }
         say("the box as a file is offered to be shared")
         await picture("share")
@@ -180,12 +241,15 @@ struct SelfTest {
     private func recording() async {
         let movie = URL.temporaryDirectory.appendingPathComponent("made-up.mov")
         guard FileManager.default.fileExists(atPath: movie.path) else { fail("there is no recording to read") }
+        guard program.attention == .init(shown: true, scanning: false)
+        else { fail("Python was not told that the user is here: \(String(describing: program.attention))") }
         // Whoever looks at another tab meanwhile stays there. The scan waits in the list then, with a mark on its tab.
         model.read(movie, for: program.profile)
-        guard model.phase == .recording, program.part == .box
-        else { fail("the recording is not read: \(model.message ?? "?")") }
+        guard model.phase == .recording, program.part == .box, program.attention?.scanning == true
+        else { fail("the recording is not read, or Python was not told: \(model.message ?? "?")") }
         guard await wait(300, { model.phase == .home && program.waiting == 1 }), program.part == .box, program.way.isEmpty
         else { fail("the end of the recording took the user away from the box, or it does not wait in the list") }
+        guard program.attention?.scanning == false else { fail("Python was not told that the reading is over") }
         program.choose(.scan)
         await picture("recorded")
         guard let row = program.rows.first, let manifest = row.file?.manifest,

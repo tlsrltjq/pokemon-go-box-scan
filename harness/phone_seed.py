@@ -2,7 +2,8 @@
 show a screen and to calculate a recommendation, and nothing else. The app carries it and copies it into its own
 data folder.
 
-    python harness/phone_seed.py made-up OUT        a made-up box and made-up game data (tests, GitHub)
+    python harness/phone_seed.py made-up OUT        a made-up box and made-up game data (tests, GitHub); with
+                                                    --bosses 12 also so many made-up raids for today
     python harness/phone_seed.py copy DATA OUT      this computer's boxes and game data, for the owner's own phone
     python harness/phone_seed.py game DATA OUT      this computer's game data and nobody's box, for a release
 
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
+from boxscan.battle import bosses  # noqa: E402
 from boxscan.box import profiles  # noqa: E402
 from boxscan.box.box import DATABASE, BoxStore  # noqa: E402
 from boxscan.gamedata import level, reference  # noqa: E402
@@ -116,8 +118,8 @@ def _stamp(out: Path, made_up: bool, boss: str, box: int, version: str) -> dict:
     return info
 
 
-def made_up(out: Path, species: int = 150, box: int = 300, seed: int = 20261223) -> dict:
-    """A data folder with one profile (시험), its made-up box and made-up game data."""
+def made_up(out: Path, species: int = 150, box: int = 300, seed: int = 20261223, raids: int = 0) -> dict:
+    """A data folder with one profile (시험), its made-up box and made-up game data, and so many raids for today."""
     _fresh(out)
     data, entries, boss = _made_up_data(species, box, seed)
     folder = reference.root(out) / data.version
@@ -128,7 +130,18 @@ def made_up(out: Path, species: int = 150, box: int = 300, seed: int = 20261223)
     store = BoxStore(profiles.folder(out, profiles.create(out, "시험")["id"]))
     for values in entries:
         store.add(values, note="made up")
+    if raids:
+        _made_up_raids(out, species, raids)
     return _stamp(out, True, boss, len(entries), data.version)
+
+
+def _made_up_raids(out: Path, species: int, count: int) -> None:
+    """Today's list as its source writes it (battle/bosses.py), with made-up species in the three common tiers."""
+    tiers = {level: [{"id": f"MADE{number}", "names": {"Korean": f"가상몬{number}"}}
+                     for number in range(species - place, max(species - count, 0), -3)]
+             for place, level in enumerate(("lvl5", "lvl3", "lvl1"))}
+    lists = {"raidboss.json": tiers, "maxbattles.json": {}}
+    bosses.update(out, fetch=lambda url: json.dumps({"currentList": lists[url.rsplit("/", 1)[1]]}).encode())
 
 
 def _snapshot(source: Path) -> str | None:
@@ -220,13 +233,14 @@ def main() -> None:
     made.add_argument("out", type=Path)
     made.add_argument("--species", type=int, default=150)
     made.add_argument("--box", type=int, default=300)
+    made.add_argument("--bosses", type=int, default=0)
     for kind, holds in (("copy", "this computer's boxes and game data"), ("game", "this computer's game data, no box")):
         copied = kinds.add_parser(kind, help=holds)
         copied.add_argument("data", type=Path)
         copied.add_argument("out", type=Path)
     asked = parser.parse_args()
     try:
-        info = (made_up(asked.out, asked.species, asked.box) if asked.kind == "made-up"
+        info = (made_up(asked.out, asked.species, asked.box, raids=asked.bosses) if asked.kind == "made-up"
                 else {"copy": copy, "game": game}[asked.kind](asked.data, asked.out))
     except ValueError as error:
         sys.exit(str(error))

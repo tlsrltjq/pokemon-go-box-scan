@@ -42,10 +42,22 @@ final class Engine: @unchecked Sendable {
         var detail: String?
     }
 
+    /// How far the calculation is that a request waits for (phone.progress): part 3 of 8, say. 0 of 0: not known.
+    struct Progress: Decodable, Equatable, Sendable {
+        var done = 0
+        var of = 0
+    }
+
     struct Answer: Sendable {
         var status: Int
         var headers: [(String, String)]
         var body: Data
+
+        /// What the app answers itself, in the program's way of refusing something.
+        static func refused(_ status: Int, _ detail: String) -> Answer {
+            let said = try? JSONSerialization.data(withJSONObject: ["detail": detail])
+            return Answer(status: status, headers: [("content-type", "application/json")], body: said ?? Data())
+        }
 
         /// Why it was refused, in the program's words.
         var refusal: String {
@@ -133,10 +145,12 @@ final class Engine: @unchecked Sendable {
     }
 
     /// One request of a screen, answered by Python: a line of JSON, a line feed and the body, both ways. It waits
-    /// while Python works; from any thread.
-    func request(method: String, target: String, headers: [(String, String)], body: Data) -> Answer {
+    /// while Python works; from any thread. By its `id` it can be asked after and given up meanwhile.
+    func request(method: String, target: String, headers: [(String, String)] = [], body: Data = Data(),
+                 id: String = "") -> Answer {
         do {
-            let head: [String: Any] = ["method": method, "target": target, "headers": headers.map { [$0.0, $0.1] }]
+            let head: [String: Any] = ["method": method, "target": target, "headers": headers.map { [$0.0, $0.1] },
+                                       "id": id]
             var packed = try JSONSerialization.data(withJSONObject: head)
             packed.append(0x0A)
             packed.append(body)
@@ -151,9 +165,31 @@ final class Engine: @unchecked Sendable {
             let pairs = (said["headers"] as? [[String]] ?? []).filter { $0.count == 2 }.map { ($0[0], $0[1]) }
             return Answer(status: status, headers: pairs, body: Data(answered[answered.index(after: cut)...]))
         } catch {
-            let detail = try? JSONSerialization.data(withJSONObject: ["detail": error.localizedDescription])
-            return Answer(status: 500, headers: [("content-type", "application/json")], body: detail ?? Data())
+            return .refused(500, error.localizedDescription)
         }
+    }
+
+    /// How far the request with this id is.
+    func progress(of id: String) -> Progress {
+        guard let asked = try? JSONSerialization.data(withJSONObject: ["id": id]),
+              let told = try? PythonHost.call("progress", with: asked) else { return Progress() }
+        return (try? JSONDecoder().decode(Progress.self, from: told)) ?? Progress()
+    }
+
+    /// Nobody waits any more for the request with this id: Python ends what it calculates for it.
+    func giveUp(_ id: String) {
+        guard let asked = try? JSONSerialization.data(withJSONObject: ["id": id]) else { return }
+        _ = try? PythonHost.call("give_up", with: asked)
+    }
+
+    /// Whether the user has the app before them, and whether it reads a screen just now. What nobody has asked for
+    /// (new lists, recommendations ahead) Python does only while the app is shown and does not scan. True when it does.
+    @discardableResult
+    func attend(shown: Bool, scanning: Bool) -> Bool {
+        guard let told = try? JSONSerialization.data(withJSONObject: ["shown": shown, "scanning": scanning]),
+              let answer = try? PythonHost.call("attend", with: told),
+              let said = try? JSONSerialization.jsonObject(with: answer) as? [String: Any] else { return false }
+        return said["at_work"] as? Bool ?? false
     }
 
     /// One of the program's answers as a value. When it refuses, what it says is the error.

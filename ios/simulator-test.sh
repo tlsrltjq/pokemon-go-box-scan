@@ -7,13 +7,14 @@
 # Builds the app for an iPhone simulator as Xcode's Run button builds it (Release), with one addition: the SELFTEST
 # condition, which compiles the app's own test in (ios/BoxScan/SelfTest.swift). It puts a scan file with two drawn
 # Pokémon into the app's folder and starts the app with BOXSCAN_SELFTEST set. The app then starts Python, times a
-# recommendation, lets the battle screen calculate one by itself, follows an address that the server moved, has a
-# download and a body that is too large refused, hands a file to the iPhone's share sheet, saves a Pokémon of the scan
-# to the box, deletes the scan, reads a recording of the same two Pokémon with the iPhone's own functions, gives a
-# second profile a box of its own and takes it away, and opens every page. Last, the app is built again with another
-# made-up box, which must not take the place of the one that something was saved into. OUT gets what the app said, the
-# builds' logs and a picture of each screen that the app asked a picture of. GitHub keeps those, so this runs with the
-# made-up data only. An app that is on that simulator already goes first, with its data.
+# recommendation, lets the battle screen calculate one by itself, follows an address that the server moved, stops a
+# long calculation and the one of today's bosses and goes on with that, has a download and a body that is too large
+# refused, hands a file to the iPhone's share sheet, saves a Pokémon of the scan to the box, deletes the scan, reads a
+# recording of the same two Pokémon with the iPhone's own functions, gives a second profile a box of its own and takes
+# it away, and opens every page. Last, the app is built again with another made-up box, which must not take the place of
+# the one that something was saved into. OUT gets what the app said, the builds' logs and a picture of each screen that
+# the app asked a picture of. GitHub keeps those, so this runs with the made-up data only. An app that is on that
+# simulator already goes first, with its data.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -39,6 +40,11 @@ if [ ! -s "$SCAN" ] || [ ! -s "$MOVIE" ]; then
 fi
 
 cd "$REPO"
+# The usual made-up box, with raids for today: so many that their calculation can be stopped half-way. Whatever happens
+# next, the usual one is put back at the end, so that a build after this script carries the same data as one before it.
+made_up() { uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" "$@"; }
+trap 'cd "$REPO" && made_up || true' EXIT
+made_up --bosses 45
 uv run --quiet --locked python "$HERE/simulator.py" "$OUT/simulator.env"
 . "$OUT/simulator.env"
 SECONDS=0
@@ -121,7 +127,7 @@ launch() {  # KIND LOG: one start of the app, until it says that it is done or t
 DATA="$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)"
 cp "$SCAN" "$DATA/Documents/박스 스캔 2026-12-28 211305.boxscan"
 cp "$MOVIE" "$DATA/tmp/made-up.mov"
-echo "== the first start after installing: Python, three recommendations, a scan, a recording, every page"
+echo "== the first start after installing: Python, recommendations, a scan, a recording, every page"
 launch all "$OUT/selftest.txt"
 # Python keeps the modules it compiled at the first start, so later starts tell how long a start usually takes.
 for round in 2 3; do
@@ -130,12 +136,10 @@ for round in 2 3; do
 done
 
 # A later build must not take away what was saved on the phone (ScanCore/DataFolder.swift; its tests have the rest).
-# The first start saved a Pokémon, so the smaller made-up box of the next build stays out. Whatever happens next, the
-# usual made-up box is put back at the end, so that a build after this script carries the same data as one before it.
-trap 'cd "$REPO" && uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" || true' EXIT
+# The first start saved a Pokémon, so the smaller made-up box of the next build stays out.
 echo "== the app built again with another box (120), installed over the first"
 cp "$HERE/python-build/seed/seed.json" "$OUT/first-seed.json"
-uv run --quiet --locked python harness/phone_seed.py made-up "$HERE/python-build/seed" --box 120
+made_up --box 120
 build "$OUT/build-again.txt"
 xcrun simctl install "$SIM_UDID" "$APP"
 # The first build's data must still be on the simulator here, or the start below would not show that the app keeps it.

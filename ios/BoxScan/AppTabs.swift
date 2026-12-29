@@ -15,12 +15,20 @@ struct AppTabs: View {
                 .badge(part == .scan ? program.waiting : 0)
             }
         }
-        .tabViewBottomAccessory(isEnabled: program.making) {
+        .tabViewBottomAccessory(isEnabled: program.work != nil) {
             HStack(spacing: 10) {
-                ProgressView()
-                Text("파일을 만드는 중입니다").font(.subheadline)
+                if program.work?.stopped != true { ProgressView() }
+                Text(program.work?.words ?? "").font(.subheadline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
-                Button("취소") { program.giveUpFile() }.font(.subheadline.weight(.semibold))
+                Group {
+                    if program.work?.stopped == true {
+                        Button("이어서 계산") { program.goOn() }
+                    } else {
+                        Button("취소") { program.stopWork() }
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .fixedSize()
             }
             .padding(.horizontal, 18)
         }

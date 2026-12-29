@@ -3,7 +3,7 @@
 What the server does unasked (recommendations calculated ahead, battle/prewarm.py; a look for new lists,
 battle/refresher.py) it does on a phone only while the user looks at the app, for the sake of the battery and of the
 game, and it lets the pages go first. An Android app says when it comes to the screen, leaves it, and scans
-(server/phone.py, attend). An app that says nothing (the iPhone's, 2026-12-29) counts as looked at for as long as its
+(server/phone.py, attend), and so does the iPhone's. One that says nothing counts as looked at for as long as its
 pages ask for something: a visible page with a list asks once a minute (server/web/lists.js)."""
 import re
 import threading

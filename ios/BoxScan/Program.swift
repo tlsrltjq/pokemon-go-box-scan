@@ -32,6 +32,20 @@ final class Program: ObservableObject {
         var failed: Bool { status == "failed" || analysisStatus == "failed" }
     }
 
+    /// What the user waits for, and how far that is.
+    struct Work: Equatable {
+        var what: String, progress = Engine.Progress()
+        /// The user has just stopped it, and can go on with it.
+        var stopped = false
+
+        var words: String { progress.of > 0 ? "\(what) · \(progress.done)/\(progress.of)" : what }
+    }
+
+    /// Whether the user has the app before them, and whether it reads a screen or a recording.
+    struct Attention: Equatable {
+        var shown: Bool, scanning: Bool
+    }
+
     /// A screen over the first one of the scan tab. A scan goes by the name of its file.
     enum Screen: Hashable {
         case review(String), record(String), settings, trial
@@ -42,13 +56,13 @@ final class Program: ObservableObject {
     /// The id of the profile whose box is shown.
     @Published private(set) var profile = ""
     @Published private(set) var scans: [Scan] = []
-    @Published private(set) var part = Part.scan
+    @Published private(set) var part = Part.scan { didSet { showWork() } }
     @Published var way: [Screen] = []
     @Published var searching = false
     /// A picture that a scan was read from, shown over everything.
     @Published var picture: URL?
-    /// A file that a page offers is being made, and it takes a while: one with a party against every boss in it, say.
-    @Published private(set) var making = false
+    /// Something takes a while that the user has asked for on the screen that is shown.
+    @Published private(set) var work: Work?
     /// What did not work, for the user to read.
     @Published var problem: String?
 
@@ -58,16 +72,35 @@ final class Program: ObservableObject {
     private(set) lazy var review = WebTab(.scan, of: self)
     private var tabs: [Part: WebTab] = [:]
     private var looking = false, lookAgain = false
+    /// What Python was told last; nil before it has started.
+    private(set) var attention: Attention?
+    private var shown = true
+    /// One after the other: what is told last is what counts.
+    private let telling = DispatchQueue(label: "boxscan.attention")
     /// The names of the scans that are just being deleted.
     private var leaving = Set<String>()
-    /// The file that the user waits for.
-    private var wanted: UUID?
+    /// The file that the user waits for, by the id of the request for it.
+    private var wanted: String?
+    /// How far that file is, once it takes a while: one with a party against every boss in it, say.
+    private var making: Engine.Progress? { didSet { showWork() } }
+    /// The tab whose list of bosses the user has just stopped.
+    private var stopped: Part? { didSet { showWork() } }
 
     init(_ model: ScanModel) {
         self.model = model
         pages.changed = { [weak self] view in self?.changed(in: view) }
         model.ended = { [weak self] scan in self?.scanEnded(scan) }
         model.loaded = { [weak self] in self?.look() }
+        model.turned = { [weak self] in self?.attend() }
+        for (name, front) in [(UIApplication.didEnterBackgroundNotification, false),
+                              (UIApplication.willEnterForegroundNotification, true)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.shown = front
+                    self?.attend()
+                }
+            }
+        }
     }
 
     // MARK: - Starting
@@ -76,11 +109,13 @@ final class Program: ObservableObject {
     func start() {
         guard case .off = state else { return }
         state = .starting
+        shown = UIApplication.shared.applicationState != .background
         Task {
             switch await away({ Engine.shared.start() }) {
             case .success(let started):
                 await loadProfiles()
                 state = .on(started)
+                attend()
                 look()
                 // The first web view takes a second or more to begin. The box is what is opened most: it is ready then.
                 if model.phase == .home { tab(.box).begin() }
@@ -92,6 +127,22 @@ final class Program: ObservableObject {
     var started: Engine.Started? {
         if case .on(let started) = state { return started }
         return nil
+    }
+
+    /// Tells Python when this has changed: new lists and recommendations ahead, which nobody has asked for, it sees to
+    /// only while the user looks at the app and no scan needs the processor.
+    private func attend() {
+        let now = Attention(shown: shown, scanning: model.phase != .home)
+        guard started != nil, now != attention else { return }
+        attention = now
+        telling.async {
+            let working = Engine.shared.attend(shown: now.shown, scanning: now.scanning)
+            #if SELFTEST
+            fputs("SELFTEST attention shown \(now.shown) scanning \(now.scanning): Python works unasked \(working)\n", stderr)
+            #else
+            _ = working
+            #endif
+        }
     }
 
     /// Asks the program something, away from the screen.
@@ -216,8 +267,7 @@ final class Program: ObservableObject {
 
     private func look(at url: URL) {
         Task {
-            let answer = await away { Engine.shared.request(method: "GET", target: Pages.target(of: url), headers: [],
-                                                            body: Data()) }
+            let answer = await away { Engine.shared.request(method: "GET", target: Pages.target(of: url)) }
             guard answer.status == 200 else { return problem = answer.refusal }
             picture = try? Self.file("판독 근거.jpg", answer.body, in: "shown")
         }
@@ -227,17 +277,20 @@ final class Program: ObservableObject {
     /// time, since the next one would take the place of the file that is being shared.
     func share(_ url: URL) {
         guard wanted == nil else { return }
-        let this = UUID()
+        let this = UUID().uuidString
         wanted = this
         Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            if wanted == this { making = true }
+            while true {
+                try? await Task.sleep(for: .milliseconds(400))
+                let progress = await away { Engine.shared.progress(of: this) }
+                guard wanted == this else { return }
+                if making != progress { making = progress }
+            }
         }
         Task {
-            let answer = await away { Engine.shared.request(method: "GET", target: Pages.target(of: url), headers: [],
-                                                            body: Data()) }
+            let answer = await away { Engine.shared.request(method: "GET", target: Pages.target(of: url), id: this) }
             guard wanted == this else { return }  // given up
-            giveUpFile()
+            (wanted, making) = (nil, nil)
             guard answer.status == 200 else { return problem = answer.refusal }
             do {
                 let file = try Self.file(answer.name ?? url.lastPathComponent, answer.body, in: "shared")
@@ -249,8 +302,35 @@ final class Program: ObservableObject {
         }
     }
 
-    /// Nobody waits for the file any more. Python ends what it has begun, and keeps the parties it worked out.
-    func giveUpFile() { (wanted, making) = (nil, false) }
+    /// The user does not want to wait. Python ends what it calculates, and keeps the parties it has worked out.
+    func stopWork() {
+        guard making != nil, let given = wanted else {
+            let part = part
+            guard tabs[part]?.stopCalculating() == true else { return }
+            stopped = part
+            Task {
+                try? await Task.sleep(for: .seconds(8))
+                if stopped == part { stopped = nil }
+            }
+            return
+        }
+        (wanted, making) = (nil, nil)
+        Task { await away { Engine.shared.giveUp(given) } }
+    }
+
+    /// The user wants the rest of the list after all: its page is read again, and goes on with what is missing.
+    func goOn() {
+        stopped = nil
+        tabs[part]?.freshen()
+    }
+
+    /// Called when anything of it has changed. A file comes before the recommendations of the page that is shown.
+    func showWork() {
+        let now = making.map { Work(what: "파일을 만드는 중입니다", progress: $0) }
+            ?? tabs[part]?.view.calculations.seen.map { Work(what: "추천을 계산하는 중입니다", progress: $0) }
+            ?? (stopped == part ? Work(what: "추천 계산을 멈췄습니다", stopped: true) : nil)
+        if now != work { work = now }
+    }
 
     /// A file for the iPhone to show or to send; the one before it is not needed any more.
     private static func file(_ name: String, _ data: Data, in place: String) throws -> URL {

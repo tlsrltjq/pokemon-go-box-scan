@@ -81,6 +81,9 @@ struct Place: Equatable {
     static func changes(_ method: String, _ url: URL) -> Bool {
         !["GET", "HEAD"].contains(method) && !["recommend", "cached", "preview"].contains(url.lastPathComponent)
     }
+
+    /// Whether a request is for a recommendation, which can take long: the user may not want to wait for it.
+    static func calculates(_ url: URL) -> Bool { url.lastPathComponent == "recommend" }
 }
 
 /// Finding a name as the web app's quick search does (common.js, searchMatch): "마기" and "ㅁㄱㄹ" both find 마기라스.

@@ -5,8 +5,8 @@
 // sheet hides what it has no use for (html.in-app, .only-computer); in the scripts this is about words and about what is
 // not even asked.
 const IN_APP = document.documentElement.classList.contains("in-app");
-// Its Python works ahead only while somebody looks, and an app that does not say so itself (the iPhone's) is known by its
-// pages asking (server/presence.py). Those with a list ask anyway (lists.js).
+// Its Python works ahead only while somebody looks, and an app that does not say so itself is known by its pages asking
+// (server/presence.py). Those with a list ask anyway (lists.js).
 if (IN_APP) setInterval(() => {
   if (!document.hidden && typeof watchLists === "undefined") fetch("api/lists").catch(() => {});
 }, 60_000);

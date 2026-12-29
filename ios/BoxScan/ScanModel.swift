@@ -31,7 +31,7 @@ final class ScanModel: ObservableObject {
         var done = false
     }
 
-    @Published private(set) var phase = Phase.home
+    @Published private(set) var phase = Phase.home { didSet { if phase != oldValue { turned() } } }
     @Published private(set) var pokemon: [Checklist] = []
     @Published private(set) var missed: Checklist?
     /// Pictures whose text is still to be read: when the reading gets behind, the rest is read when the scan is over.
@@ -50,6 +50,8 @@ final class ScanModel: ObservableObject {
     /// Called when a scan has become a file, and whenever the files were read again.
     var ended: (SavedScan) -> Void = { _ in }
     var loaded: () -> Void = {}
+    /// Called when a scan begins or is over.
+    var turned: () -> Void = {}
 
     @AppStorage("sound") var sound = true
     @AppStorage("window") var shape = StatusWindow.Shape.small

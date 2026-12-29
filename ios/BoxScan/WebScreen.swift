@@ -19,8 +19,8 @@ final class Pages: NSObject, WKURLSchemeHandler {
     var changed: (WKWebView) -> Void = { _ in }
 
     private let engine: Engine
-    /// The requests that the web view still waits for.
-    private var waiting = Set<ObjectIdentifier>()
+    /// The requests that a web view still waits for, each with the id that Python knows it by.
+    private var waiting: [ObjectIdentifier: String] = [:]
 
     init(engine: Engine) {
         self.engine = engine
@@ -29,32 +29,44 @@ final class Pages: NSObject, WKURLSchemeHandler {
     // MARK: - Requests
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
-        let request = urlSchemeTask.request, id = ObjectIdentifier(urlSchemeTask), engine = engine
-        guard let body = Self.sent(with: request) else {
-            let said = Data(#"{"detail":"휴대폰 앱은 이렇게 큰 파일을 받지 않습니다."}"#.utf8)
-            urlSchemeTask.didReceive(Self.response(to: request.url ?? URL(string: Self.origin + "/")!, 413,
-                                                   ["content-type": "application/json"]))
-            urlSchemeTask.didReceive(said)
-            urlSchemeTask.didFinish()
-            return
+        let request = urlSchemeTask.request, url = request.url ?? URL(string: Self.origin + "/")!
+        let target = Self.target(of: url), id = UUID().uuidString, engine = engine
+        let calculations = (webView as? PageView)?.calculations, width = (webView as? PageView)?.width
+        waiting[ObjectIdentifier(urlSchemeTask)] = id
+        func refuse(_ answer: Engine.Answer) {
+            finish(urlSchemeTask, Self.response(to: url, answer.status, Dictionary(uniqueKeysWithValues: answer.headers)),
+                   answer.body)
         }
-        waiting.insert(id)
-        let width = (webView as? PageView)?.width
+        guard let body = Self.sent(with: request) else {
+            return refuse(.refused(413, "휴대폰 앱은 이렇게 큰 파일을 받지 않습니다."))
+        }
+        if let refused = calculations?.refusal(target) { return refuse(refused) }
+        if Place.calculates(url) { calculations?.begin(id, target, answer: refuse) }
         Task {
-            let (response, data) = await away { Self.answer(to: request, body: body, from: engine, width: width) }
-            if let url = request.url, Place.changes(request.httpMethod ?? "GET", url),
+            let (response, data) = await away {
+                Self.answer(to: request, id, body: body, from: engine, width: width)
+            }
+            if Place.changes(request.httpMethod ?? "GET", url),
                (response as? HTTPURLResponse)?.statusCode ?? 500 < 300 {
                 self.changed(webView)
             }
-            guard self.waiting.remove(id) != nil else { return }  // the web view gave it up meanwhile
-            urlSchemeTask.didReceive(response)
-            urlSchemeTask.didReceive(data)
-            urlSchemeTask.didFinish()
+            calculations?.end(id)
+            self.finish(urlSchemeTask, response, data)
         }
     }
 
+    /// Gives the web view what it waits for, unless it has given that up or was told something else meanwhile.
+    private func finish(_ task: any WKURLSchemeTask, _ response: URLResponse, _ data: Data) {
+        guard waiting.removeValue(forKey: ObjectIdentifier(task)) != nil else { return }
+        task.didReceive(response)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    /// The page that waited for it is gone, say.
     func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
-        waiting.remove(ObjectIdentifier(urlSchemeTask))
+        guard let id = waiting.removeValue(forKey: ObjectIdentifier(urlSchemeTask)) else { return }
+        (webView as? PageView)?.calculations.leave(id)
     }
 
     /// The address as a server hears it: without where the server is.
@@ -69,12 +81,12 @@ final class Pages: NSObject, WKURLSchemeHandler {
         (width.map { "width=\($0)" } ?? "width=device-width, initial-scale=1") + ", viewport-fit=cover"
     }
 
-    nonisolated private static func answer(to request: URLRequest, body: Data, from engine: Engine, width: Int?)
-        -> (URLResponse, Data) {
+    nonisolated private static func answer(to request: URLRequest, _ id: String, body: Data, from engine: Engine,
+                                           width: Int?) -> (URLResponse, Data) {
         let url = request.url ?? URL(string: origin + "/")!, target = target(of: url)
         let answer = engine.request(method: request.httpMethod ?? "GET", target: target,
                                     headers: (request.allHTTPHeaderFields ?? [:]).map { ($0.key, $0.value) },
-                                    body: body)
+                                    body: body, id: id)
         #if SELFTEST
         if ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil {  // ios/simulator-test.sh reads these
             let method = request.httpMethod ?? "GET", origin = request.value(forHTTPHeaderField: "Origin") ?? "-"
@@ -140,6 +152,8 @@ final class Pages: NSObject, WKURLSchemeHandler {
 final class PageView: WKWebView {
     /// How wide its page lays itself out; nil: as wide as the screen. See WebTab.fit.
     fileprivate(set) var width: Int?
+    /// The recommendations that its page waits for.
+    let calculations = Calculations(engine: .shared)
 }
 
 /// One web view with a page of the program in it. Its links may lead to another tab, to the phone's browser or to a
@@ -184,6 +198,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         // About the size that it gets on the screen: a page may be there before its tab is opened.
         view = PageView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: settings)
         super.init()
+        view.calculations.changed = { [weak program] in program?.showWork() }
         view.navigationDelegate = self
         view.uiDelegate = self
         view.isOpaque = false
@@ -273,6 +288,14 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         }
     }
 
+    /// The user does not want to wait for a recommendation. True when it was the list of today's bosses: that is gone
+    /// on with when the tab is chosen, or when the user says so (Program.goOn).
+    func stopCalculating() -> Bool {
+        let list = view.calculations.stop()
+        if list { stale = true }
+        return list
+    }
+
     /// Reads the page again when something was changed elsewhere meanwhile.
     func freshen() {
         guard stale else { return }
@@ -286,6 +309,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        view.calculations.leave()  // what the page before this one was waiting for
         there = view.url
         empty = false
     }
@@ -320,6 +344,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     /// iOS takes the memory of a page that has been out of sight for long. It comes back when it is looked at.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        view.calculations.leave()
         (stale, there) = (true, nil)
         if webView.window != nil, UIApplication.shared.applicationState == .active { freshen() }
     }

@@ -697,6 +697,21 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(self.rows(self.root / "seed"), 10)
         self.assertEqual(reference.to_json(reference.load(self.root / "seed")), reference.to_json(reference.load(data)))
 
+    def test_made_up_raids_can_be_calculated(self):
+        phone_seed.made_up(self.root / "seed", species=8, box=10)
+        self.assertFalse((self.root / "seed" / "raid-bosses").exists())  # as before, unless it is asked for them
+        phone_seed.made_up(self.root / "seed", species=8, box=10, raids=5)
+        home = call(phone.start, data=str(self.root / "seed"), origin=ORIGIN)["home"]
+        self.addCleanup(phone.stop)
+        raids = json.loads(ask("GET", f"{home}api/raids/current")[2])["raids"]
+        self.assertEqual([(boss["status"], boss["tier"], boss["species"]) for boss in raids],
+                         [("ok", tier, f"가상몬{number}") for tier, number in
+                          (("5", 8), ("5", 5), ("3", 7), ("3", 4), ("1", 6))])
+        wanted = {name: raids[0][name] for name in ("kind", "species", "form", "temp", "shadow", "tier")}
+        status, _headers, body = ask("POST", f"{home}api/raids/current/recommend", [("content-type", "application/json")],
+                                     json.dumps({**wanted, "trainers": "1", "mega": "off"}).encode())
+        self.assertEqual((status, len(json.loads(body)["summary"]["party"])), (200, 6))
+
     def test_an_app_for_others_brings_game_data_and_nobodys_box(self):
         data = self.computer()
         info = phone_seed.game(data, self.root / "seed")

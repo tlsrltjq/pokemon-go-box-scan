@@ -51,6 +51,17 @@ final class PlaceTests: XCTestCase {
         XCTAssertFalse(try changes("POST", "backups/preview"))
     }
 
+    func testWhatCanTakeLong() throws {
+        func calculates(_ path: String) throws -> Bool {
+            Place.calculates(try XCTUnwrap(URL(string: "boxscan://localhost/p/p-12ab34/api/" + path)))
+        }
+        XCTAssertTrue(try calculates("raid/recommend"))
+        XCTAssertTrue(try calculates("max/recommend"))
+        XCTAssertTrue(try calculates("raids/current/recommend"))
+        XCTAssertFalse(try calculates("raids/current/cached"))
+        XCTAssertFalse(try calculates("raid/options?species=recommend"))
+    }
+
     func testEveryPageIsInOneTab() {
         let pages = Part.allCases.flatMap(\.pages).map(\.path)
         XCTAssertEqual(Set(pages).count, pages.count)
