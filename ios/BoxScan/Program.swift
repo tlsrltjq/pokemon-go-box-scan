@@ -17,7 +17,7 @@ final class Program: ObservableObject {
     }
 
     /// A scan that the program has taken in (api/scans).
-    struct Scan: Decodable, Identifiable, Hashable, Sendable {
+    struct Scan: Codable, Identifiable, Hashable, Sendable {
         var id: String
         /// The scan file's name.
         var filename: String
@@ -64,6 +64,8 @@ final class Program: ObservableObject {
     /// The id of the profile whose box is shown.
     @Published private(set) var profile = ""
     @Published private(set) var scans: [Scan] = []
+    /// Whether the program has said which scans it knows, for the shown profile.
+    private(set) var listed = false
     @Published private(set) var part = Part.scan { didSet { showWork() } }
     @Published var way: [Screen] = []
     @Published var searching = false
@@ -183,7 +185,7 @@ final class Program: ObservableObject {
         guard id != profile, profiles.contains(where: { $0.id == id }) else { return }
         profile = id
         UserDefaults.standard.set(id, forKey: "profile")
-        scans = []
+        (scans, listed) = ([], false)
         way = way.filter { !$0.ofAScan }  // an open scan is of the other box
         for tab in tabs.values { tab.home() }
         look()
@@ -382,7 +384,8 @@ final class Program: ObservableObject {
                     continue
                 }
                 guard let list else { continue }
-                scans = list
+                (scans, listed) = (list, true)
+                model.note(list, of: whose)
                 let new = model.saved.first { file in
                     model.notes[file.id]?.profile == whose && !asked.contains(file.id) && !leaving.contains(file.id)
                         && !file.manifest.pokemon.isEmpty && !list.contains { $0.filename == file.id }
@@ -456,12 +459,17 @@ final class Program: ObservableObject {
 
     /// The scans of the shown profile, newest first.
     var rows: [ScanRow] {
+        // Until the program has started, this is the profile that was shown last. Without one there has only been one.
+        let shown = profiles.isEmpty ? UserDefaults.standard.string(forKey: "profile") : profile
         let files = model.saved.filter { file in
-            guard let whose = model.notes[file.id]?.profile else { return true }
-            return whose == profile || !profiles.contains { $0.id == whose }
+            guard let shown, let whose = model.notes[file.id]?.profile else { return true }
+            return whose == shown || !profiles.isEmpty && !profiles.contains { $0.id == whose }
         }
         let known = Dictionary(scans.map { ($0.filename, $0) }, uniquingKeysWith: { first, _ in first })
-        let withFile = files.map { ScanRow(file: $0, read: known[$0.id], done: model.notes[$0.id]?.done == true) }
+        let withFile = files.map { file in
+            let note = model.notes[file.id]
+            return ScanRow(file: file, read: listed ? known[file.id] : note?.known, done: note?.done == true)
+        }
         let without = scans.filter { scan in !model.saved.contains { $0.id == scan.filename } }
             .map { ScanRow(file: nil, read: $0, done: model.notes[$0.filename]?.done == true) }
         return (withFile + without).sorted { $0.created > $1.created }

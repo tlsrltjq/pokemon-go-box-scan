@@ -14,8 +14,10 @@ struct SelfTest {
 
     func runIfAsked() async {
         guard let kind = ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] else { return }
+        if kind == "empty" { program.choose(.schedule) }  // before there is a page for it
         let started = await start()
         if kind == "empty" {
+            await early()
             await empty(started)
         } else if kind != "start" {
             await picture("home")
@@ -39,6 +41,7 @@ struct SelfTest {
     // MARK: - What it goes through
 
     private func start() async -> Engine.Started {
+        let rows = program.rows.map(\.summary)
         while program.started == nil {
             if case .failed(let why) = program.state { fail("python: \(why)") }
             await pause(0.1)
@@ -47,7 +50,18 @@ struct SelfTest {
         say("python \(started.info.python) loading \(started.loading.two) preparing \(started.preparing.two)"
             + " compiled \(started.compiled) home \(started.info.home) made-up \(started.seed.madeUp)"
             + " seed \(started.seed.box) box \(await box())")
+        guard await wait(20, { program.listed }), program.rows.map(\.summary) == rows
+        else { fail("the scans were listed as \(rows) before Python was ready, now as \(program.rows.map(\.summary))") }
         return started
+    }
+
+    /// The tab that was chosen while Python still started has its page now.
+    private func early() async {
+        let tab = program.tab(.schedule)
+        guard program.part == .schedule,
+              await wait(60, { await text("document.querySelector('h1')?.textContent ?? ''", in: tab) == "이벤트" })
+        else { fail("the tab that was chosen while the app started stays empty") }
+        program.choose(.scan)
     }
 
     private func times(_ started: Engine.Started) async {

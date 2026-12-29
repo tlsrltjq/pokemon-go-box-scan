@@ -29,6 +29,8 @@ final class ScanModel: ObservableObject {
         var profile: String?
         /// The user has looked at it and is done with it.
         var done = false
+        /// What the program said of it last. The list shows that until the program has started.
+        var known: Program.Scan?
     }
 
     @Published private(set) var phase = Phase.home { didSet { if phase != oldValue { turned() } } }
@@ -391,6 +393,18 @@ final class ScanModel: ObservableObject {
         change(&note)
         guard note != notes[name] else { return }
         notes[name] = note
+        keepNotes()
+    }
+
+    /// What the program says of a profile's scans. One that it is reading keeps what was said of it before.
+    func note(_ scans: [Program.Scan], of profile: String) {
+        let known = Dictionary(scans.map { ($0.filename, $0) }, uniquingKeysWith: { first, _ in first })
+        var notes = notes
+        for (name, note) in notes where note.profile == profile && known[name]?.busy != true {
+            notes[name]?.known = known[name]
+        }
+        guard notes != self.notes else { return }
+        self.notes = notes
         keepNotes()
     }
 
