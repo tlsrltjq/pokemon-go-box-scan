@@ -195,6 +195,8 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private var asked = false
     /// How far down the user has the page, or had it when iOS took its memory.
     private var down = 0.0
+    /// The user has stopped the list of today's bosses on this page.
+    private var halted = false
     /// The page that is on its way is the one that is there, read again (freshen).
     private var again = false
     /// Where such a page is kept until all of it is there. See settle.
@@ -308,7 +310,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func load(_ url: URL) {
-        (asked, stale, again) = (true, false, false)
+        (asked, stale, halted, again) = (true, false, false, false)
         // Another place on the page that is open already is no new page for a web view, but the box opens the Pokémon
         // that its address names when it is read.
         if let there, Pages.target(of: there) == Pages.target(of: url), let fragment = url.fragment() {
@@ -323,6 +325,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         let scroll = view.scrollView, top = -scroll.adjustedContentInset.top
         place = nil
         if scroll.contentOffset.y > top + 1 {
+            down = top
             scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top), animated: true)
         } else if page != part.pages[0].path {
             home()
@@ -333,15 +336,22 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     /// on with when the tab is chosen, or when the user says so (Program.goOn).
     func stopCalculating() -> Bool {
         let list = view.calculations.stop()
-        if list { stale = true }
+        if list { halted = true }
         return list
     }
 
-    /// Reads the page again when something was changed elsewhere meanwhile. The user finds it where they left it.
+    /// Reads the page again when something was changed elsewhere meanwhile. The user finds it where they left it. For
+    /// the rest of a list that was stopped the page that is there asks: a new one would not know the weather and the
+    /// other things that the user has chosen for it.
     func freshen() {
-        guard stale else { return }
-        (stale, again) = (false, true)
-        view.reload()
+        if stale {
+            (stale, halted, again) = (false, false, true)
+            view.reload()
+        } else if halted {
+            halted = false
+            place = (down, .now + 5)  // its cards are short until their parties are there again
+            view.evaluateJavaScript("document.querySelector('#raids-form')?.requestSubmit()")
+        }
     }
 
     /// Keeps a page that was read again where the user had left it, or as far down as it reaches: what is in it comes bit
@@ -362,7 +372,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         view.calculations.leave()  // what the page before this one was waiting for
         place = again ? (down, .distantFuture) : nil
-        again = false
+        (again, halted) = (false, false)
         there = view.url
         empty = false
     }

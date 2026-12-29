@@ -332,7 +332,7 @@ final class Program: ObservableObject {
         Task { await away { Engine.shared.giveUp(given) } }
     }
 
-    /// The user wants the rest of the list after all: its page is read again, and goes on with what is missing.
+    /// The user wants the rest of the list after all: its page asks for what is missing.
     func goOn() {
         stopped = nil
         tabs[part]?.freshen()
