@@ -140,10 +140,11 @@ class Downloads:
     """fetch(url) for the sources' modules, with the last copy of each address kept in `folder`: a file with a line of
     JSON (the address, its marks) and the content, packed, which also tells when it was damaged. The file's time is when
     the source was last asked. `trusted`, for a look that nobody asked for, says for how long the copy of an address is
-    taken without asking; a page without marks would be sent whole at every look."""
+    taken without asking; a page without marks would be sent whole at every look. `age` is that of the oldest copy that
+    was taken because its source had been asked minutes ago (FRESH): what is said about a look must not be younger."""
 
     def __init__(self, folder: Path, trusted: Callable[[str], timedelta] | None = None):
-        self.folder, self.trusted = folder, trusted
+        self.folder, self.trusted, self.age = folder, trusted, timedelta(0)
 
     def __call__(self, url: str) -> bytes:
         known, about, age = self._read(url)
@@ -151,6 +152,8 @@ class Downloads:
         if self.trusted is not None:
             trusted = MISSING if gone else max(FRESH, self.trusted(url))
         if known is not None and timedelta(0) <= age < trusted:
+            if age < FRESH:
+                self.age = max(self.age, age)
             if gone:
                 raise Declined(gone)
             return known

@@ -45,13 +45,14 @@ function watchLists({ line, status, showing, reload, until = () => null, more = 
   async function once(back) {
     clearTimeout(timer);
     let soon = false;
-    const came = { changed: false, failed: false, problem: null };
+    const came = { changed: false, failed: false, looked: null, problem: null };
     try {
       const told = await jsonResponse(await fetch(`api/lists${back ? "?back=1" : ""}`));
       soon = told.running;
       const shown = showing();
       const lists = Object.keys(shown).map(name => told.lists.find(list => list.name === name));
       came.failed = lists.some(list => list.error);
+      came.looked = lists[0].checked_at;
       came.changed = lists.some(list => list.version !== shown[list.name]);
       const over = until() && new Date() >= new Date(until());
       // A choice that is just being made would go with the part of the page that is drawn anew: at the next look, then.
@@ -71,10 +72,12 @@ function watchLists({ line, status, showing, reload, until = () => null, more = 
     try {
       const pressed = await fetch("api/raids/current/refresh", { method: "POST" });
       if (!pressed.ok && pressed.status !== 502) await jsonResponse(pressed);  // 502: a source failed, the line says which
-      const { changed, failed, problem } = await look();
+      const { changed, failed, looked, problem } = await look();
       if (problem) throw problem;
+      const ago = agoText(looked);  // no source is asked twice within minutes, whoever wants it (gamedata/download.py)
       if (failed) tell(status, "새 목록을 받지 못해 있던 것을 그대로 보여 줍니다.");
-      else status.textContent = changed ? "새 목록으로 바꿨습니다." : "확인했습니다. 바뀐 것이 없습니다.";
+      else if (changed) status.textContent = "새 목록으로 바꿨습니다.";
+      else status.textContent = `${ago === "방금" ? "" : `${ago}에 `}확인했습니다. 바뀐 것이 없습니다.`;
     } catch (error) {
       tell(status, error.message);
     } finally {

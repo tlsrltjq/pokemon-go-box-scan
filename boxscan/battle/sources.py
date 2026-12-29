@@ -76,7 +76,7 @@ def refresh(data_dir: Path, fetch=None, names=None, asked: bool = True, going: C
             continue
         if not going():
             break
-        error = None
+        error, copies.age = None, timedelta(0)
         if lost < 2:
             try:
                 found[source.name] = source.module.update(
@@ -90,7 +90,8 @@ def refresh(data_dir: Path, fetch=None, names=None, asked: bool = True, going: C
             error = download.NoConnection("받는 곳에 연결하지 못했습니다.")
             lost += 1
         if error is None:
-            _note(data_dir, source.name, {"version": found[source.name]["version"], "checked_at": _now().isoformat()})
+            _note(data_dir, source.name, {"version": found[source.name]["version"],
+                                          "checked_at": (_now() - copies.age).isoformat()})
         else:
             said = "저장할 공간이 없습니다." if storage_full(error) else str(error)
             found[source.name], found["errors"][source.name] = None, said

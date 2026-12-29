@@ -1,6 +1,7 @@
 """When the lists from outside are looked at again (battle/sources.py), and the thread that does it (battle/refresher.py).
 The sources are made up; nothing here goes to the internet."""
 import json
+import os
 import shutil
 import threading
 import time
@@ -237,6 +238,24 @@ class AgeTests(WorldTest):
                 self.refresh("events", asked=asked, fetch=None)
                 self.assertEqual((self.world.asked.count(page), self.world.asked.count(events.SOURCE_URL) > pages - 1),
                                  (pages, True))
+
+    def test_a_look_that_asks_nobody_is_no_younger_for_it(self):
+        """The button, pressed again a few minutes later: the copies are taken, and it says from when they are."""
+        ask = mock.Mock(side_effect=lambda url, marks=None: (self.world.fetch(url), {}))
+        with mock.patch.object(download, "get", ask):
+            self.refresh("events", "research", fetch=None)
+            asked = ask.call_count
+            for path in (self.data / download.FOLDER).iterdir():
+                then = path.stat().st_mtime - 180
+                os.utime(path, (then, then))
+            self.world.later(minutes=3)
+            self.refresh("research", fetch=None)
+            self.world.later(hours=1)
+            self.refresh("events", asked=False, fetch=None)
+        self.assertEqual(ask.call_count, asked)
+        looked = {name: datetime.fromisoformat(self.told(name)["checked_at"]) for name in ("research", "events")}
+        self.assertAlmostEqual((looked["research"] - NOON).total_seconds(), 0, delta=30)
+        self.assertAlmostEqual((looked["events"] - NOON).total_seconds(), 3600, delta=30)
 
 
 class UpdatedAppTests(WorldTest):
