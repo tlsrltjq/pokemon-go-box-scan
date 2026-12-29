@@ -525,9 +525,14 @@ class Maker:
         return not price.unsure and not self.purse.missing(price)
 
     def _top(self, offers: list[Offer]) -> Offer | None:
-        """The first one by damage for its cost, after its parties have fought."""
+        """The first one by damage for its cost, after its parties have fought. So have those of whoever could be the
+        first if nothing of the estimate were lost: a fight takes little, and two that are close would else be in the
+        wrong order."""
+        def hopeful(offer):
+            return self._score(offer) / (TRUST if self._gains(offer)[1] == GUESSED else 1), -offer.price.total
+
         while offers:
-            top = max(offers, key=lambda offer: (self._score(offer), -offer.price.total))
+            top = max(offers, key=hopeful)
             if self._gains(top)[1] > GUESSED:
                 return top
             self._fight(top)

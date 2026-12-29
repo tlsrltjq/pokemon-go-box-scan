@@ -1038,6 +1038,7 @@ button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
 #maker-list .growth-goal h3 small { display: block; font-variant-numeric: tabular-nums; }
 #maker-list .growth-goal h3 a { color: inherit; }
 #maker-list .growth-goal .avatar { margin-inline: .2rem .1rem; }
+.maker-settings .growth-actions + p { margin-top: .4rem; }
 .growth-facts dd > div + div { margin-top: .1rem; }
 .growth-facts dd small { color: var(--muted); }
 .growth-why { margin: .55rem 0 0; font-size: .92rem; word-break: keep-all; text-wrap: pretty; }

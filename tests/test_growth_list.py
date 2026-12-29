@@ -3,6 +3,7 @@ import json
 import random
 import unittest
 from datetime import datetime
+from types import SimpleNamespace
 from unittest import mock
 
 from boxscan import compare, growth_list, growth_plans
@@ -289,6 +290,25 @@ class SettingTests(unittest.TestCase):
         self.assertEqual(changed(prints(settings={**SOON, "cap": 30})), ["settings"])
         self.assertEqual(changed(prints(bosses=dict(list(bosses.items())[1:]))), ["bosses"])
 
+
+    def test_a_close_estimate_is_looked_at_before_the_pick(self):
+        # 2026-12-30: 테오키스 05 (0.24, known) came before 디안시 (0.23 as nine tenths of the estimate, 0.27 in truth).
+        maker, fought = object.__new__(growth_list.Maker), []
+        offer = lambda known, score, real=None: SimpleNamespace(known=known, score=score, real=real,
+                                                                price=SimpleNamespace(total=1))
+        maker._gains, maker._score = lambda one: ({}, one.known), lambda one: one.score
+        maker._worth = lambda one: growth_list.LEAST_GAIN
+
+        def fight(one):
+            fought.append(one)
+            one.known, one.score = growth_list.FOUGHT, one.real
+
+        maker._fight = fight
+        known, close, far = (offer(growth_list.SHOWN, 0.24), offer(growth_list.GUESSED, 0.23, 0.27),
+                             offer(growth_list.GUESSED, 0.2, 0.9))
+        self.assertIs(maker._top([known, close, far]), close)
+        self.assertEqual(fought, [close])
+        self.assertIs(maker._top([known, offer(growth_list.GUESSED, 0.23, 0.22)]), known)
 
     def test_how_far_the_box_has_got_with_a_list(self):
         plan = lambda one, **wanted: {"plan": {"who": one["id"], "species": one["species"], "form": "Normal",
