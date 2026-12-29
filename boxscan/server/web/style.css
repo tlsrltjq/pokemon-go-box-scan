@@ -66,10 +66,11 @@ h2 { margin: 0 0 .6rem; font-size: 1.35rem; letter-spacing: -.01em; }
 h3 { letter-spacing: -.01em; }
 p { margin: .4rem 0 1rem; }
 /* Korean may break anywhere; a sentence reads better broken between words. A word that is wider than its place still breaks. */
-p, li, dd, .warn-text { word-break: keep-all; overflow-wrap: break-word; }
+p, li, dd, label, .muted, .warn-text { word-break: keep-all; overflow-wrap: break-word; }
 form, .card { background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
 label { font-weight: 700; }
 input { display: block; width: 100%; margin-bottom: 1rem; font: inherit; color: inherit; }
+input:placeholder-shown { text-overflow: ellipsis; }
 select { font: inherit; color: inherit; }
 a { color: var(--text); text-decoration-color: color-mix(in srgb, var(--text) 40%, transparent); text-underline-offset: .18em; text-decoration-thickness: 1.5px; }
 a:hover { color: var(--accent-text); text-decoration-color: var(--accent); }
@@ -373,6 +374,11 @@ main.wide { max-width: 96rem; }
   .cand-sub .max-move { flex: 1 1 100%; }
   .cand-sub .max-move input { flex: 1; }
 }
+/* The iPhone app lays a page out this narrow for large letters: the name of a move needs the whole line then. */
+@media (max-width: 21rem) {
+  .cand-main { grid-template-areas: "thumbs name name name name" "thumbs cp cp hp hp" "iv iv iv iv iv" "fast fast fast fast fast"
+    "c1 c1 c1 c1 c1" "c2 c2 c2 c2 c2" "save save save save save" "sub sub sub sub sub"; }
+}
 /* 내 박스 as a table on wide screens: sorted by a press on a heading. */
 .entry-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
   font-size: .92rem; font-variant-numeric: tabular-nums; }
@@ -566,6 +572,7 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 .calendar { margin-top: 2.6rem; }
 .row-head { display: flex; align-items: baseline; gap: .5rem; margin: 1.1rem 0 .55rem; }
 .row-head h3 { margin: 0; font-size: 1rem; }
+.row-head > :is(h2, h3) { flex: none; }  /* the words beside it take what is left */
 .row-head .count { font-size: .78rem; font-weight: 800; color: var(--on-accent); background: var(--accent); border-radius: 99rem; padding: .02rem .45rem; }
 .row-head .muted { margin: 0; }
 .progress { height: .35rem; border-radius: 99rem; background: var(--track); overflow: hidden; margin-top: .2rem; }
@@ -584,7 +591,7 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 .list-check p { margin: .2rem 0; }
 .next-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(11rem, 13rem); gap: .5rem; overflow-x: auto; padding-bottom: .4rem; }
 .next-card { display: flex; align-items: center; gap: .6rem; padding: .55rem .7rem; border-radius: 10px; color: var(--text); text-decoration: none;
-  border: 1px solid var(--line); background: var(--surface); }
+  border: 1px solid var(--line); background: var(--surface); word-break: keep-all; overflow-wrap: anywhere; }
 .next-card:hover { background: var(--surface-2); color: var(--text); }
 .next-card > span:last-child { display: grid; }
 .next-card > span:last-child span { font-size: .75rem; color: var(--muted); }
@@ -611,7 +618,10 @@ kbd { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding
 
 /* ================================================================ 내 박스
    The list first; one Pokémon opens in a panel (a sheet on a phone); a card per Pokémon on a phone. */
-.box-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+/* The buttons keep their words on one line; when there is no room for them beside the name, they go below it. */
+.box-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; }
+.box-head h1 { flex: 1 1 4.5rem; }
+.head-actions button { white-space: nowrap; }
 .box-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; gap: .6rem; align-items: end; }
 .box-toolbar .field.sort { max-width: none; margin: 0; }
 .box-toolbar .field input { margin: 0; }
@@ -721,7 +731,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 /* The settings behind every card: one line that says the current ones, opened to change them. */
 .raid-settings { font-size: .8rem; color: var(--muted); }
 #options-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.raid-settings[open] #options-now { white-space: normal; }
+.raid-settings[open] #options-now { white-space: normal; word-break: keep-all; }
 .raid-settings > summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 1.8rem;
   list-style: none; }
 .raid-settings > summary::-webkit-details-marker { display: none; }
@@ -843,7 +853,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
   text-decoration: none; }
 .event-row:hover { background: var(--surface-2); color: var(--text); }
 .event-text { display: grid; gap: .05rem; min-width: 0; }
-.event-text strong { overflow-wrap: anywhere; }
+.event-text strong { word-break: keep-all; overflow-wrap: anywhere; }
 .event-text .event-kind { font-size: .76rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .event-text .progress { margin-top: .2rem; }
 .event-when { font-size: .8rem; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
