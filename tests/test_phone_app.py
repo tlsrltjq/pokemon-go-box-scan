@@ -47,8 +47,9 @@ class PackagesTests(unittest.TestCase):
         """The app shows this list to its users (LicencesScreen.kt). A new version may come with new terms: look at
         them, then change the line."""
         listed = (ROOT / "android/app/src/main/assets/licences.txt").read_text(encoding="utf-8")
-        packages = re.findall(r"^([a-z][\w-]*)==([\w.]+)", (ROOT / "android/app/requirements.txt").read_text(
-            encoding="utf-8"), re.MULTILINE)
+        # What only the iPhone app needs stands in the common list too, and pip leaves it out here.
+        packages = re.findall(r"^([a-z][\w-]*)==([\w.]+)(?![\w.]| ; sys_platform == 'ios')",
+                              (ROOT / "android/app/requirements.txt").read_text(encoding="utf-8"), re.MULTILINE)
         chaquopy = re.search(r'"com\.chaquo\.python"\) version "([\d.]+)"',
                              (ROOT / "android/build.gradle.kts").read_text(encoding="utf-8"))
         for name, version in [*packages, ("Chaquopy", chaquopy[1])]:
