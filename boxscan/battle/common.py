@@ -69,6 +69,5 @@ def rank(outcomes: list[tuple[bool, float, float]]) -> tuple:
     """Solo raid ranking over boss moveset scenarios, larger is better. Each outcome is
     (boss defeated, my damage, end ms): more scenarios cleared first, then more damage where the boss
     survives, then the faster clears."""
-    return (sum(1 for defeated, _, _ in outcomes if defeated),
-            round(sum(dealt for defeated, dealt, _ in outcomes if not defeated)),
-            -sum(end for defeated, _, end in outcomes if defeated))
+    ends = [end for defeated, _, end in outcomes if defeated]
+    return len(ends), round(sum([dealt for defeated, dealt, _ in outcomes if not defeated])), -sum(ends)

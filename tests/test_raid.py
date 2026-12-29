@@ -1,7 +1,9 @@
 import itertools
 import math
+import random
 import unittest
 import unittest.mock
+from types import SimpleNamespace
 
 from boxscan.battle import raid
 from boxscan.gamedata.reference import BaseStats, Reference
@@ -141,6 +143,17 @@ class SimulationTests(unittest.TestCase):
         self.assertGreater(again["rejoins"], 0)
         self.assertGreater(again["damage"], once["damage"])
 
+    def test_an_enraged_boss_calms_down_after_the_last_one_has_fainted(self):
+        fighter = self.fighter(1, "풀몬", iv=(0, 0, 0), level=5.0, fast="LEAF_FAST", charged=("BLADE",))
+        foe = {**self.foe, "hp": 1_000_000}
+        args = (raid.find_move(self.data, "EMBER_FAST"), raid.find_move(self.data, "BLAST"), 180)
+        for calm_ms, calmed in ((60_000, True), (500_000, False)):
+            shadow = {"enrage_at": 1.0, "attack": 1.8, "defense": 3.0, "calm_after_ms": calm_ms}
+            result = raid.simulate(self.data, [(fighter, 0)], {**foe, "shadow": shadow}, *args)
+            self.assertEqual((result["faints"], result["rejoins"]), (1, 0))
+            self.assertLess(result["end_ms"], result["enraged_ms"] + 60_000)
+            self.assertEqual(result["calmed_ms"], result["enraged_ms"] + calm_ms if calmed else None)
+
     def test_the_last_one_flees_before_it_can_faint(self):
         fighter = self.fighter(1, "풀몬", iv=(0, 0, 0), level=15.0, fast="LEAF_FAST", charged=("BLADE",))
         foe = {**self.foe, "hp": 1_000_000}
@@ -208,6 +221,50 @@ class RecommendTests(unittest.TestCase):
         self.assertLessEqual(result["result"]["damage"]["min"], result["result"]["damage"]["avg"])
         flame = next(p for p in result["party"] if p["name"] == "불꽃몬")
         self.assertIsNotNone(flame["charged_note"])  # two charged attacks were compared
+
+    def test_the_party_search_leaves_out_nothing_that_matters(self):
+        """_best_parties turns back where nothing can come of it; its answer is the one of estimating every party."""
+        def every_party(considered, sizes, *settings):
+            found = []
+            for team in (team for size in sizes for team in itertools.combinations(range(len(considered)), size)):
+                fighters = [considered[i]["fighter"] for i in team]
+                if len({f.key for f in fighters}) == len(team) and sum(1 for f in fighters if f.info["mega"]) <= 1:
+                    team = sorted(team, key=lambda i: considered[i]["dps"], reverse=True)
+                    found.append((raid.rank([raid._estimate(runs, *settings) for runs in
+                                             zip(*[considered[i]["solo"] for i in team])]), team))
+            found.sort(key=lambda item: item[0], reverse=True)  # among equals the earlier one stays first
+            return len(found), [team for _, team in found[:raid.FULL_SIM_PARTIES]]
+
+        chance = random.Random(20261229)
+        for number in range(200):
+            alike = chance.random() < 0.3  # many parties do equally well
+            considered = []
+            for i in range(chance.randint(2, 10)):
+                rate, stay = chance.uniform(5, 40), chance.choice([3_000, 15_000, 40_000, 120_000])
+                alive = [chance.choice([10_000, 20_000]) if alike else int(stay * chance.uniform(0.6, 1.5))
+                         for _ in range(number % 6 + 1)]
+                solo = [(chance.choice([0, 100, 200]) if alike else int(rate * chance.uniform(0.7, 1.3) * ms / 1000), ms)
+                        for ms in alive]
+                # A mega may be one of the Pokémon that are there as themselves.
+                mega = chance.random() < 0.25
+                fighter = SimpleNamespace(key=chance.randrange(i + 1) if mega else i, info={"mega": mega})
+                considered.append({"fighter": fighter, "solo": solo, "dps": sum(d / t for d, t in solo)})
+            distinct = len({c["fighter"].key for c in considered})
+            sizes = [1, 2][:distinct] if chance.random() < 0.3 else [min(6, distinct)]
+            whole = sum(dealt for c in considered for dealt, _ in c["solo"]) / len(considered[0]["solo"])
+            settings = (chance.choice([30_000, 180_000, 300_000]), 1000, chance.choice([None, 0, 1000, 10_000, 30_000]),
+                        max(1, whole * chance.choice([0.05, 0.2, 0.6, 1, 1.5, 3, 50])) / chance.choice([1, 3]))
+            with self.subTest(number=number, sizes=sizes, settings=settings):
+                self.assertEqual(raid._best_parties(considered, sizes, *settings),
+                                 every_party(considered, sizes, *settings))
+
+    def test_a_quick_rejoin_adds_no_time_to_the_estimate(self):
+        team = [(1000, 40_000)] * 6  # 25 a second, so 7,500 at most in 300 s
+        for rejoin_ms in (10_000, 1000, 0):  # a swap takes 1000 ms
+            defeated, dealt, end = raid._estimate(team, 300_000, 1000, rejoin_ms, 15_000)
+            self.assertFalse(defeated, rejoin_ms)
+            self.assertTrue(7000 < dealt < 7500, (rejoin_ms, dealt))
+            self.assertEqual(end, 300_000)
 
     def test_a_stronger_twin_takes_the_weaker_ones_seat(self):
         # The search can leave a weaker copy of a species in a seat that barely fights (괴력몬 02 over 04);

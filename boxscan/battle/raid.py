@@ -39,7 +39,6 @@ not get the boost.
 import copy
 import hashlib
 import heapq
-import itertools
 import json
 import math
 import threading
@@ -59,6 +58,7 @@ CANDIDATE_LIMIT = 12  # best by each measure (damage per second, total damage)
 SHORTLIST_LIMIT = 18  # at most this many are combined (18 choose 6 = 18,564 parties)
 MEGA_CANDIDATE_LIMIT = 4
 FULL_SIM_PARTIES = 8
+ATTACKER_HIT, BOSS_HIT, ATTACKER_MOVE, BOSS_MOVE, CALM = range(5)  # what happens in a battle (simulate)
 # "1~2마리 반복": one or two strong Pokémon go in, the last one flees before it can faint, is healed and
 # rejoins. Fleeing is not possible in the last seconds of a raid (community reports, about 15 s).
 LOOP_SIZES = (1, 2)
@@ -300,106 +300,119 @@ def simulate(reference: Reference, party: list[tuple[Fighter, int]], foe: dict, 
     current, hp, energy, entered = 0, party[0][0].hp, 0, 0
     alive_hp = [f.hp for f, _ in party]
     rejoins, flees, generation = 0, 0, 0
-    events: list = []
-    order = itertools.count()
-
-    def push(time, kind, data=None):
-        heapq.heappush(events, (time, 0 if kind.endswith("hit") else 1, next(order), kind, data))
-
-    push(0, "attacker_move", generation)
-    push(boss_delay, "boss_move")
+    # A recommendation runs thousands of battles, and a phone's Python is slow, so the inside of this loop is
+    # written for speed: what is asked at every hit has a name of its own, and the kinds of events are numbers.
+    # At the same moment a hit counts before a move; otherwise what was set off first goes first.
+    push, pop, ceil = heapq.heappush, heapq.heappop, math.ceil
+    boss_gain, my_gain = settings["bossEnergyRegenerationPerHealthLost"], settings["energyDeltaPerHealthLost"]
+    boss_cost = -boss_charged.energy
+    table, member = normal, stats[0]
+    fast, charge = party[0][0].fast, party[0][0].charged[party[0][1]]
+    events: list = [(0, 1, 0, ATTACKER_MOVE, 0), (boss_delay, 1, 1, BOSS_MOVE, 0)]
+    order = 2
     end_time, defeated, active = limit, False, True
     while events:
-        time, _, _, kind, data = heapq.heappop(events)
+        time, _, _, kind, data = pop(events)
         if time >= limit or boss_hp <= 0:
             break
-        if kind == "attacker_move":
-            if data != generation or not active:
+        if kind == ATTACKER_MOVE:
+            if data != generation:
                 continue
             if dodge_wait:
-                push(time + dodge_wait, "attacker_move", generation)
+                push(events, (time + dodge_wait, 1, order, ATTACKER_MOVE, generation))
+                order += 1
                 dodge_wait = 0
                 continue
-            fighter, choice = party[current]
-            move = fighter.charged[choice]
-            if energy >= -move.energy:
+            if energy >= -charge.energy:
+                move, hit = charge, (generation, 1, 0)
                 energy += move.energy
-                stats[current]["charged_uses"] += 1
-                push(time + move.damage_ms, "attacker_hit", (generation, 1, 0))
+                member["charged_uses"] += 1
             else:
-                move = fighter.fast
-                push(time + move.damage_ms, "attacker_hit", (generation, 0, move.energy))
-            push(time + move.duration_ms, "attacker_move", generation)
-        elif kind == "attacker_hit":
+                move, hit = fast, (generation, 0, fast.energy)
+            push(events, (time + move.damage_ms, 0, order, ATTACKER_HIT, hit))
+            push(events, (time + move.duration_ms, 1, order + 1, ATTACKER_MOVE, generation))
+            order += 2
+        elif kind == ATTACKER_HIT:
             hit_generation, which, gained = data
-            if hit_generation != generation or not active:
+            if hit_generation != generation:
                 continue
-            total = min((angry if enraged else normal)[which][current] * trainers, boss_hp)
+            total = table[which][current] * trainers
+            if total > boss_hp:
+                total = boss_hp
             dealt = total / trainers
             boss_hp -= total
-            stats[current]["damage"] += dealt
-            energy = min(max_energy, energy + gained)
-            boss_energy = min(max_energy,
-                              boss_energy + math.ceil(dealt * settings["bossEnergyRegenerationPerHealthLost"]))
+            member["damage"] += dealt
+            energy += gained
+            if energy > max_energy:
+                energy = max_energy
+            boss_energy += ceil(dealt * boss_gain)
+            if boss_energy > max_energy:
+                boss_energy = max_energy
             if boss_hp <= 0:
                 defeated, end_time = True, time
             elif shadow and enraged_ms is None and boss_hp <= shadow["enrage_at"] * foe["hp"]:
-                enraged, enraged_ms = True, time
+                enraged_ms, table = time, angry
                 if shadow.get("calm_after_ms") is not None:
-                    push(time + shadow["calm_after_ms"], "calm")
-        elif kind == "calm":
-            enraged, calmed_ms = False, time
-        elif kind == "boss_move":
-            use_charged = boss_energy >= -boss_charged.energy and boss_charge_turn
-            if boss_energy >= -boss_charged.energy:
+                    push(events, (time + shadow["calm_after_ms"], 1, order, CALM, 0))
+                    order += 1
+        elif kind == CALM:
+            calmed_ms, table = time, normal
+        elif kind == BOSS_MOVE:
+            move, use_charged = boss_fast, False
+            if boss_energy >= boss_cost:
+                if boss_charge_turn:
+                    move, use_charged = boss_charged, True
+                    boss_energy -= boss_cost
                 boss_charge_turn = not boss_charge_turn
-            move = boss_charged if use_charged else boss_fast
-            if use_charged:
-                boss_energy += move.energy
-            push(time + move.damage_ms, "boss_hit", (use_charged, move.energy))
-            push(time + move.duration_ms + boss_delay, "boss_move")
-        elif kind == "boss_hit":
-            charged, gained = data
-            if not charged:
-                boss_energy = min(max_energy, boss_energy + gained)
-            if not active or time < entered:
+            push(events, (time + move.damage_ms, 0, order, BOSS_HIT, use_charged))
+            push(events, (time + move.duration_ms + boss_delay, 1, order + 1, BOSS_MOVE, 0))
+            order += 2
+        else:  # a hit of the boss
+            if not data:
+                boss_energy += boss_fast.energy
+                if boss_energy > max_energy:
+                    boss_energy = max_energy
+            if time < entered:
                 continue  # nobody on the field during a swap or a re-entry
-            dealt = (angry if enraged else normal)[2][current][1 if charged else 0]
-            if charged and dodge:
+            dealt = table[2][current][data]
+            if data and dodge:
                 dealt = max(1, math.floor(dealt * dodged_share))
                 dodge_wait += dodge_ms
             hp -= dealt
-            energy = min(max_energy, energy + math.ceil(dealt * settings["energyDeltaPerHealthLost"]))
-            if hp > 0 and flee and rejoin_delay_s is not None and limit - time > FLEE_LOCK_MS:
-                table = (angry if enraged else normal)[2][current]
-                charged_hit = max(1, math.floor(table[1] * dodged_share)) if dodge else table[1]
-                last = all(alive_hp[i] <= 0 for i in range(current + 1, len(party)))
-                if last and hp <= max(table[0], charged_hit):
-                    stats[current]["time_ms"] += time - entered
-                    flees += 1
-                    generation += 1
-                    alive_hp = [f.hp for f, _ in party]
-                    start = time + int(rejoin_delay_s * 1000)
-                    current, hp, energy, entered, dodge_wait = 0, party[0][0].hp, 0, start, 0
-                    push(start, "attacker_move", generation)
+            energy += ceil(dealt * my_gain)
+            if energy > max_energy:
+                energy = max_energy
+            following = None  # who fights next; None: back to the first one, all healed
+            if hp > 0:
+                if not flee or rejoin_delay_s is None or limit - time <= FLEE_LOCK_MS:
                     continue
-            if hp <= 0:
-                stats[current]["time_ms"] += time - entered
-                stats[current]["faints"] += 1
+                fast_hit, charged_hit = table[2][current]
+                if dodge:
+                    charged_hit = max(1, math.floor(charged_hit * dodged_share))
+                if hp > max(fast_hit, charged_hit) or any(left > 0 for left in alive_hp[current + 1:]):
+                    continue
+                flees += 1
+            else:
+                member["faints"] += 1
                 alive_hp[current] = 0
-                generation += 1
                 following = next((i for i in range(current + 1, len(party)) if alive_hp[i] > 0), None)
                 if following is None and rejoin_delay_s is not None:
                     rejoins += 1
-                    alive_hp = [f.hp for f, _ in party]
-                    following, start = 0, time + int(rejoin_delay_s * 1000)
-                else:
-                    start = time + swap
-                if following is None:
-                    active, end_time = False, time
-                    continue
-                current, hp, energy, entered, dodge_wait = following, party[following][0].hp, 0, start, 0
-                push(start, "attacker_move", generation)
+            member["time_ms"] += time - entered
+            if following is not None:
+                start = time + swap
+            elif rejoin_delay_s is not None:
+                alive_hp = [f.hp for f, _ in party]
+                following, start = 0, time + int(rejoin_delay_s * 1000)
+            else:  # nobody left, and no way back: all that can still happen is that the boss calms down
+                active, end_time = False, time
+                calmed_ms = next((at for at, _, _, kind, _ in events if kind == CALM and at < limit), calmed_ms)
+                break
+            generation += 1
+            current, hp, energy, entered, dodge_wait = following, party[following][0].hp, 0, start, 0
+            member, fast, charge = stats[current], party[current][0].fast, party[current][0].charged[party[current][1]]
+            push(events, (start, 1, order, ATTACKER_MOVE, generation))
+            order += 1
     if active:
         stats[current]["time_ms"] += min(end_time, limit) - entered
     for s in stats:
@@ -430,25 +443,112 @@ def _estimate(members: list[tuple[int, int]], limit_ms: int, swap_ms: int, rejoi
     while remaining > 0:
         for dealt, alive in members:
             if remaining <= 0:
-                break
+                return False, total, limit_ms
             alive = max(alive, 1)
             span = min(alive, remaining)
             gained = dealt * span / alive
             if dealt > 0 and total + gained >= target:
                 return True, target, elapsed + (target - total) * alive / dealt
             total += gained
-            elapsed += span
-            remaining -= span
             if span < alive:
-                remaining = 0
-                break
-            elapsed += swap_ms
-            remaining -= swap_ms
+                return False, total, limit_ms
+            elapsed += span + swap_ms
+            remaining -= span + swap_ms
         if rejoin_ms is None:
             break
         elapsed += rejoin_ms - swap_ms
         remaining -= rejoin_ms - swap_ms
     return False, total, min(elapsed, limit_ms)
+
+
+def _best_parties(considered: list[dict], sizes: list[int], limit_ms: int, swap_ms: int, rejoin_ms: int | None,
+                  target: float) -> tuple[int, list[list[int]]]:
+    """(how many parties there are, the best FULL_SIM_PARTIES of them), a party as positions in considered, its best
+    damage per second first. One Pokémon joins once, and one mega at a time. The best are those that rank() puts
+    first by what _estimate says for every scenario; among equals the earlier one in the list of combinations.
+
+    There are ten thousands of parties, and estimating each took most of a recommendation's time. So they are walked
+    through member by member in the order they fight, and where even the most that can still come would not be among
+    the best, the walk turns back. What it leaves out could not have changed the answer."""
+    order = sorted(range(len(considered)), key=lambda i: considered[i]["dps"], reverse=True)
+    keys = [c["fighter"].key for c in considered]
+    megas = [bool(c["fighter"].info.get("mega")) for c in considered]
+    solos = [[(dealt, max(alive, 1)) for dealt, alive in c["solo"]] for c in considered]
+    scenarios = range(len(solos[0]))
+    # rest[at]: for each scenario the most damage per ms and the shortest stay among order[at:].
+    rest = [[(0.0, limit_ms)] * len(scenarios)]
+    for i in reversed(order):
+        rest.append([(max(rate, dealt / alive), min(stay, alive))
+                     for (rate, stay), (dealt, alive) in zip(rest[-1], solos[i])])
+    rest.reverse()
+    best: list = []  # a heap: the worst of the best first, as (score, minus its place in the list, party)
+
+    def hopeless(at, left, states):
+        """Whether no party that begins like this, with `left` more members out of order[at:], can be among the best."""
+        if len(best) < FULL_SIM_PARTIES:
+            return False
+        cleared, damage, ends = 0, 0.0, 0.0
+        for (total, elapsed), (rate, stay), (top, _) in zip(states, rest[at], rest[0]):
+            remaining = max(0, limit_ms - elapsed)
+            now = min(remaining, left * stay)  # those who join now fight for so long at least
+            soon = now * rate
+            most = remaining * rate  # they last until the time runs out
+            again = 0 if rejoin_ms is None else remaining - left * (stay + swap_ms) + swap_ms - rejoin_ms
+            if again > 0:  # or all faint, and the party rejoins: first the members it has now, who did `total`
+                most = max(most, soon + (again * top if again * top <= total else
+                                         total + max((again - total / top) * rate, (again - elapsed) * top)))
+            if total + most < target - 1:
+                damage += total + most
+                continue
+            cleared += 1
+            ends += elapsed
+            missing = target - total
+            if missing > soon:
+                ends += now + (missing - soon) / (top or 1)
+            elif missing > 0:
+                ends += missing / rate
+        (most_cleared, most_damage, soonest), _, _ = best[0]
+        if cleared != most_cleared:
+            return cleared < most_cleared
+        # 1 of damage or 1 ms is far more than what rounding can do.
+        return damage + 1 < most_damage or cleared == len(scenarios) and ends - 1 > -soonest
+
+    def walk(start, left, team, used, mega, states):
+        for at in range(start, len(order) - left + 1):
+            if hopeless(at, left, states):
+                return  # and those after this one are no better
+            i = order[at]
+            if keys[i] in used or mega and megas[i]:
+                continue
+            joined = team + [i]
+            if left == 1:
+                score = rank([_estimate([solos[n][s] for n in joined], limit_ms, swap_ms, rejoin_ms, target)
+                              for s in scenarios])
+                item = score, (-len(joined), *[-n for n in sorted(joined)]), joined
+                if len(best) < FULL_SIM_PARTIES:
+                    heapq.heappush(best, item)
+                elif item > best[0]:
+                    heapq.heapreplace(best, item)
+                continue
+            after = []
+            for (total, elapsed), (dealt, alive) in zip(states, solos[i]):
+                remaining = limit_ms - elapsed
+                if total < target and remaining > 0:
+                    gained = dealt * min(alive, remaining) / alive
+                    if dealt > 0 and total + gained >= target:
+                        total, elapsed = target, elapsed + (target - total) * alive / dealt
+                    else:
+                        total, elapsed = total + gained, elapsed + alive + swap_ms
+                after.append((total, elapsed))
+            walk(at + 1, left - 1, joined, used | {keys[i]}, mega or megas[i], after)
+
+    for size in sizes:
+        walk(0, size, [], frozenset(), False, [(0.0, 0)] * len(scenarios))
+    plain = {key for key, is_mega in zip(keys, megas) if not is_mega}
+    parties = sum(math.comb(len(plain), size)
+                  + sum(math.comb(len(plain - {key}), size - 1) for key, is_mega in zip(keys, megas) if is_mega)
+                  for size in sizes)
+    return parties, [team for _, _, team in sorted(best, reverse=True)]
 
 
 # Simulation results kept in memory and reused (2026-12-08: one 3-star boss against a box of 910 took 44 s;
@@ -573,24 +673,10 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     swap = reference.battle["swapDurationMs"]
     rejoin_ms = None if rejoin_delay_s is None else int(rejoin_delay_s * 1000)
 
-    def allowed(team):  # one Pokémon once, and at most one mega at a time
-        return (len({c["fighter"].key for c in team}) == len(team)
-                and sum(1 for c in team if c["fighter"].info.get("mega")) <= 1)
-
     target = foe["hp"] / trainers  # my share of the boss's HP
 
     def pick():
-        """(how many parties were estimated, the best FULL_SIM_PARTIES as positions in considered)."""
-        estimates = []
-        combos = [team for size in sizes for team in itertools.combinations(range(len(considered)), size)
-                  if allowed([considered[i] for i in team])]
-        for team in combos:
-            team = sorted(team, key=lambda i: considered[i]["dps"], reverse=True)
-            score = rank([_estimate([considered[i]["solo"][s] for i in team], int(limit_s * 1000), swap, rejoin_ms,
-                                    target) for s in range(len(scenarios))])
-            estimates.append((score, team))
-        estimates.sort(key=lambda item: item[0], reverse=True)
-        return len(combos), [team for _, team in estimates[:FULL_SIM_PARTIES]]
+        return _best_parties(considered, sizes, int(limit_s * 1000), swap, rejoin_ms, target)
 
     # The same shortlist (same numbers, the same Pokémon appearing twice as itself and its mega) gives the
     # same parties: after a box edit that does not reach the shortlist they come back at once.
