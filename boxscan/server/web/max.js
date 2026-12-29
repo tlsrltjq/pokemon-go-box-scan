@@ -142,6 +142,7 @@ function showResult(result) {
 }
 
 form.elements.species.addEventListener("change", loadBoss);
+sendOnReturn(form.elements.species);
 form.elements.tier.addEventListener("change", () => {
   form.elements.time_limit_s.value = tierDefaults[form.elements.tier.value] ?? form.elements.time_limit_s.value;
 });

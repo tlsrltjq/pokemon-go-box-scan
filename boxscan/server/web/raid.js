@@ -197,6 +197,7 @@ function showResult(result) {
 }
 
 form.elements.species.addEventListener("change", loadBoss);
+sendOnReturn(form.elements.species);
 form.elements.shadow.addEventListener("change", () => {
   document.querySelector("#shadow-fields").hidden = !form.elements.shadow.checked;
 });

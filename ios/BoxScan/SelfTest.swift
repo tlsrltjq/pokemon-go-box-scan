@@ -117,7 +117,8 @@ struct SelfTest {
         // The page is open since the moved address: opened again now, it would take the place of the one asked below.
         guard await wait(60, { await cards("계산 중") > 1 && program.work?.words == first })
         else { fail("the list does not say that it is being calculated: \(program.work?.words ?? "nothing")") }
-        // On a fast Mac one takes too short for a picture, so the page asks for others at the same time.
+        // Sent as with the keyboard's return key, which the browser here keeps for the names that the field suggests. On a
+        // fast Mac one calculation takes too short for a picture, so the page asks for others at the same time.
         _ = await text("""
             (() => {
                 const form = \(form), wanted = { species: '\(started.seed.boss)', tier: '\(started.seed.tier)' };
@@ -125,7 +126,7 @@ struct SelfTest {
                 form.elements.species.value = wanted.species;
                 form.elements.tier.value = wanted.tier;
                 form.elements.compare_weather.checked = true;
-                form.requestSubmit(form.querySelector('button:not([type])'));
+                form.elements.species.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
                 for (const trainers of ['2', '3', '4', '5']) fetch('api/raid/recommend', { method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ...wanted, trainers, mega: 'off', rejoin_delay_s: 10, compare_weather: true }) });

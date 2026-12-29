@@ -81,6 +81,17 @@ function showFrom(heading) {
   if (heading.getBoundingClientRect().top > innerHeight * 0.6) bringIntoSight(heading, "start");
 }
 
+// The return key sends a form by itself. Only the browsers of an iPhone keep it, in a field that suggests names (list=…),
+// for those suggestions, and nothing happens: the form is sent from here.
+function sendOnReturn(input) {
+  if (!CSS.supports("-webkit-touch-callout", "none")) return;  // a property that nothing but those browsers knows
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    input.form.requestSubmit(input.form.querySelector("button"));
+  });
+}
+
 // A press beside a dialog closes it. One on its own empty part, below a short content, has the same target and does not.
 function pressedBeside(dialog, event) {
   if (event.target !== dialog) return false;
