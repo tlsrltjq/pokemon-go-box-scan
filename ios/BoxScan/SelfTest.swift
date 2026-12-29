@@ -19,6 +19,7 @@ struct SelfTest {
             await times(started)
             await battle(started)
             await calculating(started)
+            await texts()
             await limits()
             await share()
             await scan()
@@ -159,8 +160,71 @@ struct SelfTest {
         await picture("bosses")
     }
 
+    /// The two long texts behind the settings, every paragraph of them.
+    private func texts() async {
+        LicencesView.allOpen = true
+        program.choose(.scan)
+        program.way = [.settings]
+        await picture("settings")
+        for (screen, file, kind) in [(Program.Screen.privacy, "privacy", "md"), (.licences, "licences", "txt")] {
+            program.way = [.settings, screen]
+            await pause(1.5)
+            await picture(file)
+            guard let page = shown else { fail("the text \(file) is not shown") }
+            var steps = 0, height = 0.0, hole = 0.0
+            while steps < 2000 {
+                let end = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
+                if page.contentOffset.y >= end - 1, page.contentSize.height == height { break }
+                height = page.contentSize.height
+                page.contentOffset.y = min(end, page.contentOffset.y + page.bounds.height * 0.8)
+                steps += 1
+                await pause(0.05)
+                hole = max(hole, emptiest(page))
+            }
+            let parts = await TextPart.own(file, kind)
+            say("text \(file): \(parts.count) parts, \(parts.flatMap(\.paragraphs).count) paragraphs, read to the end"
+                + " in \(steps) steps, \(Int(height)) points, at most \(Int(hole)) without a letter")
+            guard steps > 1, steps < 2000, parts.count > 5 else { fail("the text \(file) has no end, or is not all there") }
+            guard hole < UIFontMetrics(forTextStyle: .body).scaledValue(for: 70)
+            else { fail("the text \(file) has holes") }
+            await picture("\(file)-end")
+        }
+        program.way = []
+    }
+
+    /// The page that can be scrolled on the screen now.
+    private var shown: UIScrollView? {
+        func all(_ view: UIView) -> [UIScrollView] {
+            (view as? UIScrollView).map { [$0] } ?? view.subviews.filter { !$0.isHidden }.flatMap(all)
+        }
+        return UIApplication.shared.front?.view.window.map(all)?.last { $0.bounds.height > 300 }
+    }
+
+    /// The highest stretch of the screen in which the page has nothing, in points: a line that is not drawn leaves one.
+    private func emptiest(_ page: UIScrollView) -> Double {
+        guard let window = page.window else { return .infinity }
+        let area = page.convert(page.bounds, to: window).inset(by: page.adjustedContentInset), format = UIGraphicsImageRendererFormat()
+        (format.scale, format.preferredRange) = (1, .standard)
+        let picture = UIGraphicsImageRenderer(size: area.size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds.offsetBy(dx: -area.minX, dy: -area.minY), afterScreenUpdates: false)
+        }
+        guard let image = picture.cgImage, let data = image.dataProvider?.data as Data? else { return .infinity }
+        var longest = 0, now = 0
+        for y in 0..<image.height {
+            let row = data[(data.startIndex + y * image.bytesPerRow)...].prefix((image.width - 12) * 4)  // not the scroll bar
+            let empty = zip(row, row.dropFirst(4)).allSatisfy { abs(Int($0) - Int($1)) < 12 }
+            now = empty ? now + 1 : 0
+            longest = max(longest, now)
+        }
+        return Double(longest)
+    }
+
     /// What the app does not do: go to another computer, and take more from a page than there is room for.
     private func limits() async {
+        // An address that belongs to nobody. A page that could go there would wait for it.
+        let outside = await answer(to: "'https://192.0.2.1/', { signal: AbortSignal.timeout(3000) }")
+        say("outside \(outside)")
+        guard outside.contains("TypeError") else { fail("a page can go to the internet") }
         let refused = await answer(to: "'api/raids/current/refresh', { method: 'POST' }")
         say("refresh \(refused)")
         guard refused.hasPrefix("502 "), refused.contains("받지 않습니다") else { fail("a download was not refused") }
@@ -399,7 +463,8 @@ struct SelfTest {
 
     /// What a request of a page is answered: "200 …", with what the answer says when it is refused.
     private func answer(to request: String) async -> String {
-        let ask = "const answer = await fetch(\(request)); return answer.status + ' ' + (await answer.json()).detail;"
+        let ask = "try { const answer = await fetch(\(request)); return answer.status + ' ' + (await answer.json()).detail; }"
+            + " catch (error) { return String(error); }"
         return (try? await program.tab(.battle).view.callAsyncJavaScript(ask, arguments: [:], in: nil,
                                                                          contentWorld: .page)) as? String ?? "?"
     }

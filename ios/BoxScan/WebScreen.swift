@@ -26,6 +26,16 @@ final class Pages: NSObject, WKURLSchemeHandler {
         self.engine = engine
     }
 
+    /// All that a page has comes from the program: nothing in it is fetched from the internet.
+    static func keepInside(_ pages: WKUserContentController) {
+        let rules = ["^http", "^ws"].map { #"{"trigger": {"url-filter": "\#($0)"}, "action": {"type": "block"}}"# }
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "inside", encodedContentRuleList: "[\(rules.joined(separator: ", "))]") { list, error in
+            guard let list else { return assertionFailure("\(String(describing: error))") }
+            pages.add(list)
+        }
+    }
+
     // MARK: - Requests
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
@@ -185,6 +195,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         (self.part, self.program) = (part, program)
         let settings = WKWebViewConfiguration()
         settings.setURLSchemeHandler(program.pages, forURLScheme: Pages.scheme)
+        Pages.keepInside(settings.userContentController)
         #if SELFTEST
         if ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil {
             // What goes wrong in a page's script is kept for the app's own test to report.

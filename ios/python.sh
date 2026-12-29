@@ -18,7 +18,7 @@ VERSION="3.15.3"
 SHA256="0b397be1701f9a82169a0105fb726ec094b42cf0c8e8e53a0a23eb459481278e"  # as python.org lists it (2026-12-24)
 ARCHIVE="python-$VERSION-iOS-XCframework.tar.gz"
 URL="https://www.python.org/ftp/python/$VERSION/$ARCHIVE"
-TRIMMED="2"  # raise it when the list of removed parts below changes, so that Python is unpacked anew
+TRIMMED="3"  # raise it when what is removed from it or put into it below changes, so that Python is unpacked anew
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
@@ -101,17 +101,21 @@ if [ ! -d "$FRAMEWORK" ] || [ "$(cat "$BUILD/python.from" 2> /dev/null || true)"
         echo "묶음의 구성이 예상과 다릅니다: $BUILD/unpacked" >&2
         exit 1
     fi
-    # What an app does not use of the standard library: its own tests, the tools for a desktop, and the binary
-    # modules that exist only for those tests.
-    for part in test idlelib ensurepip tkinter turtledemo lib2to3 pydoc_data; do
+    # What an app does not use of the standard library: its own tests, the tools for a desktop (one of them, the
+    # profiler, comes with more software of others), and the binary modules that exist only for those.
+    for part in test idlelib ensurepip tkinter turtledemo lib2to3 pydoc_data profiling; do
         rm -rf "$BUILD/unpacked/Python.xcframework/lib"/python3.*/"$part"
     done
     find "$BUILD/unpacked/Python.xcframework" -type f -path "*/lib-dynload/*" \
-        \( -name "_test*" -o -name "xx*" -o -name "_xx*" \) -delete
+        \( -name "_test*" -o -name "xx*" -o -name "_xx*" -o -name "_remote_debugging*" \) -delete
     # Nor the modules that python.org compiled ahead (three files for each module): a signed app cannot be written
     # into, so the app keeps what it compiles in its cache folder and looks only there (pycache_prefix in
     # PythonHost.m). The sizes with and without them are in docs/phone-apps.md 8.7.
     find "$BUILD/unpacked/Python.xcframework" -type d -name "__pycache__" -prune -exec rm -rf {} +
+    # Why it asks the phone for what Apple wants a reason for (docs/iphone-release.md 9.3).
+    for framework in "$BUILD/unpacked/Python.xcframework"/ios-*/Python.framework; do
+        cp "$HERE/Python.xcprivacy" "$framework/PrivacyInfo.xcprivacy"
+    done
     mv "$BUILD/unpacked/Python.xcframework" "$FRAMEWORK"
     rm -rf "$BUILD/unpacked"
     echo "$STAMP" > "$BUILD/python.from"

@@ -74,6 +74,8 @@ struct ScanTab: View {
                 case .record(let name): SavedScanView(name: name)
                 case .settings: SettingsView()
                 case .trial: TrialView()
+                case .privacy: PrivacyView()
+                case .licences: LicencesView()
                 }
             }
         }

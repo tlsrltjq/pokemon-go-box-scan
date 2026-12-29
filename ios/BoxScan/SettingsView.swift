@@ -31,9 +31,11 @@ struct SettingsView: View {
             }
             Section {
                 NavigationLink("추천 계산 시험", value: Program.Screen.trial)
+                NavigationLink("개인정보처리방침", value: Program.Screen.privacy)
+                NavigationLink("오픈소스와 데이터 출처", value: Program.Screen.licences)
                 LabeledContent("버전", value: ScanModel.version)
             } footer: {
-                Text("로그인이 없고, 읽은 것은 밖으로 보내지 않습니다. 인터넷은 보스, 이벤트, 필드 리서치, 출시 목록을 새로 받을 때만 씁니다. 앱을 보고 있는 동안 목록이 오래되면 저절로 받으며, 보통 하루에 1 MB가 되지 않습니다.")
+                Text("로그인이 없고, 읽은 것은 밖으로 보내지 않습니다. 인터넷은 보스, 이벤트, 필드 리서치, 출시 목록을 새로 받을 때만 씁니다. 앱을 보고 있는 동안 목록이 오래되면 저절로 받으며, 보통 하루에 1 MB가 되지 않습니다.\n\n박스 스캔은 개인이 만든 비공식 앱입니다. 포켓몬 GO를 운영하는 Scopely, 포켓몬컴퍼니, 닌텐도와 관계가 없고 이들이 승인한 앱이 아닙니다. 포켓몬과 포켓몬 GO는 각 권리자의 상표입니다.")
             }
             .listRowBackground(Color.surface)
         }

@@ -48,7 +48,15 @@ final class Program: ObservableObject {
 
     /// A screen over the first one of the scan tab. A scan goes by the name of its file.
     enum Screen: Hashable {
-        case review(String), record(String), settings, trial
+        case review(String), record(String), settings, trial, privacy, licences
+
+        /// It shows a scan, and that is of one box only.
+        var ofAScan: Bool {
+            switch self {
+            case .review, .record: true
+            case .settings, .trial, .privacy, .licences: false
+            }
+        }
     }
 
     @Published private(set) var state = State.off
@@ -172,7 +180,7 @@ final class Program: ObservableObject {
         profile = id
         UserDefaults.standard.set(id, forKey: "profile")
         scans = []
-        way = way.filter { [.settings, .trial].contains($0) }  // an open scan is of the other box
+        way = way.filter { !$0.ofAScan }  // an open scan is of the other box
         for tab in tabs.values { tab.home() }
         look()
     }
