@@ -1,10 +1,21 @@
-"""What the Android app is built from, held against what the project uses (android/app/)."""
+"""What the Android app is built from, held against what the project uses (android/app/), and the look at a built app
+(android/check_app.py)."""
+import contextlib
+import io
+import json
 import re
+import struct
+import sys
 import tomllib
 import unittest
+import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).parents[1]
+sys.path.insert(0, str(ROOT / "android"))
+import check_app  # noqa: E402
+
 # The app answers its own pages without a socket, so the web server that opens one stays out of it.
 LEFT_OUT = {"uvicorn"}
 
@@ -31,6 +42,88 @@ class PackagesTests(unittest.TestCase):
             name, version = re.match(r"([a-z0-9-]+)==([^\s;]+)", line).groups()
             listed[name] = (version, set(re.findall(r"--hash=(\S+)", line)))
         self.assertEqual(listed, needed)
+
+
+def compiled(step: int) -> bytes:
+    """The head of a compiled file (ELF, 64 bit) with two parts: one that is loaded in steps of `step`, one that is
+    not loaded and may lie anywhere."""
+    head = b"\x7fELF\x02" + bytes(27) + struct.pack("<Q", 64) + bytes(14) + struct.pack("<HH", 56, 2) + bytes(6)
+    parts = [struct.pack("<I", kind) + bytes(44) + struct.pack("<Q", align) for kind, align in ((1, step), (4, 4))]
+    return head + b"".join(parts)
+
+
+class CheckAppTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def app(self, name="app.apk", made_up=False, box=0, step=16384, asks=("CAMERA",), at=16384, signed=True) -> Path:
+        """An app as far as the look at it goes: words of the manifest, what it begins with, one library, one of
+        Python's archives."""
+        path, base = self.root / name, "base/" if name.endswith(".aab") else ""
+        words = " ".join(f"android.permission.{one}" for one in asks)
+        with zipfile.ZipFile(path, "w") as packed:
+            if base:
+                packed.writestr("base/manifest/AndroidManifest.xml", words)
+                if signed:
+                    packed.writestr("META-INF/KEY.RSA", b"")
+            else:
+                packed.writestr("AndroidManifest.xml", b"\x03" + words.encode("utf-16-le"))
+            seed = {"made": "2026-12-29T00:00:00+00:00", "made_up": made_up, "box": box, "reference": "abc"}
+            packed.writestr(f"{base}assets/seed/seed.json", json.dumps(seed))
+            if box and not made_up:
+                packed.writestr(f"{base}assets/seed/profiles.json", "{}")
+            archive = io.BytesIO()
+            with zipfile.ZipFile(archive, "w") as inner:
+                inner.writestr("_ssl.cpython-312.so", compiled(step))
+                inner.writestr("readme.txt", b"no compiled file")
+            packed.writestr(f"{base}assets/chaquopy/stdlib-arm64-v8a.imy", archive.getvalue())
+            for processor, place, more in (("x86_64", 16384, 5_000_000), ("arm64-v8a", at, 0)):
+                library = zipfile.ZipInfo(f"{base}lib/{processor}/libpython.so")
+                library.extra = bytes((place - packed.fp.tell() - 30 - len(library.filename)) % 16384)
+                packed.writestr(library, compiled(16384) + bytes(more))
+            if signed and not base:  # where a signature stands: before the list of files
+                packed.fp.seek(packed.start_dir)
+                packed.fp.write(check_app.SIGNED)
+                packed.start_dir = packed.fp.tell()
+        return path
+
+    def look(self, path: Path, store=False) -> tuple[list[str], str]:
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            wrong = check_app.look(path, store)
+        return wrong, said.getvalue()
+
+    def test_an_app_for_others_passes(self):
+        for name in ("app.apk", "app.aab"):
+            with self.subTest(name=name):
+                wrong, said = self.look(self.app(name), store=True)
+                self.assertEqual(wrong, [])
+                self.assertIn("게임 데이터만", said)
+                self.assertIn("권한: CAMERA\n", said)
+                self.assertIn("컴파일된 파일 3개 가운데 맞지 않는 것 0개, 자리가 어긋난 것 0개", said)
+                self.assertIn("차지하는 크기 약 0.0 MB", said)  # the 5 MB for another processor do not come along
+
+    def test_somebodys_box_and_the_internet_are_refused(self):
+        for name in ("app.apk", "app.aab"):
+            with self.subTest(name=name):
+                wrong, said = self.look(self.app(name, box=936, asks=("INTERNET", "CAMERA")))
+                self.assertIn("누군가의 박스 936마리", said)
+                self.assertEqual(len(wrong), 2, wrong)
+
+    def test_a_trial_may_be_made_up_and_unsigned_but_not_for_the_store(self):
+        for name in ("app.apk", "app.aab"):
+            with self.subTest(name=name):
+                trial = self.app(name, made_up=True, box=300, signed=False)
+                self.assertEqual(self.look(trial)[0], [])
+                self.assertEqual(len(self.look(trial, store=True)[0]), 2)
+
+    def test_compiled_files_for_small_pages_and_crooked_places_are_named(self):
+        wrong, _said = self.look(self.app(step=4096))
+        self.assertEqual(wrong, ["16 KB 페이지에 맞지 않습니다: assets/chaquopy/stdlib-arm64-v8a.imy:_ssl.cpython-312.so (4096)"])
+        wrong, _said = self.look(self.app(at=4096))
+        self.assertEqual(wrong, ["16 KB 페이지에 맞지 않습니다: lib/arm64-v8a/libpython.so"])
 
 
 if __name__ == "__main__":

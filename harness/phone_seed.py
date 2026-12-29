@@ -4,10 +4,13 @@ data folder.
 
     python harness/phone_seed.py made-up OUT        a made-up box and made-up game data (tests, GitHub)
     python harness/phone_seed.py copy DATA OUT      this computer's boxes and game data, for the owner's own phone
+    python harness/phone_seed.py game DATA OUT      this computer's game data and nobody's box, for a release
 
-Both write OUT/seed.json: when it was made, whether it is made up, and the boss whose recommendation the trial
+All write OUT/seed.json: when it was made, whether it is made up, and the boss whose recommendation the trial
 times. A copy holds the owner's box. It goes into the owner's own build of the app and nowhere else: never into
-the repository, a test or anything that GitHub builds."""
+the repository, a test or anything that GitHub builds. Game data alone holds nothing of a person's, but it was
+collected by others (boxscan/gamedata): whether an app may bring it to the public is the owner's decision
+(docs/market-research.md 6)."""
 from __future__ import annotations
 
 import argparse
@@ -138,14 +141,18 @@ def _snapshot(source: Path) -> str | None:
     return name if plain and (source / name).is_dir() else None
 
 
-def copy(data_dir: Path, out: Path) -> dict:
-    """The owner's data as a phone needs it: every profile's box, the game data that the program reads (not the
-    downloaded originals, 20 MB), the saved boss lists and calendars, and the Pokémon pictures. Scans, frames,
-    backups and saved recommendations stay on the computer."""
-    data_dir = data_dir.resolve()
+def _version(data_dir: Path) -> str:
     version = reference.current_version(data_dir)
     if version is None:
         raise ValueError(f"{data_dir}: 기준 데이터가 없습니다. `python -m boxscan reference update`로 먼저 받으세요.")
+    return version
+
+
+def copy(data_dir: Path, out: Path) -> dict:
+    """The owner's data as a phone needs it: every profile's box, the game data (_game_data) and the Pokémon
+    pictures. Scans, frames, backups and saved recommendations stay on the computer."""
+    data_dir = data_dir.resolve()
+    version = _version(data_dir)
     listed = [p for p in profiles.listing(data_dir)
               if (data_dir / profiles.FOLDER / p["id"] / DATABASE).is_file()]
     if not listed:
@@ -164,6 +171,25 @@ def copy(data_dir: Path, out: Path) -> dict:
             old.backup(new)
             # As the box lists them: an entry that was removed stays in the file for the history, not in the box.
             counts.append(new.execute("SELECT count(*) FROM pokemon WHERE deleted_at IS NULL").fetchone()[0])
+    _game_data(data_dir, out, version)
+    if (data_dir / "sprites").is_dir():
+        shutil.copytree(data_dir / "sprites", out / "sprites")
+    return _stamp(out, False, _boss(out), counts[0], version)
+
+
+def game(data_dir: Path, out: Path) -> dict:
+    """The game data (_game_data) without a profile, a box or pictures: the app begins with an empty box of its own.
+    The pictures are of the game's Pokémon and somebody else's, so an app for others does without them."""
+    data_dir = data_dir.resolve()
+    version = _version(data_dir)
+    _fresh(out)
+    _game_data(data_dir, out, version)
+    return _stamp(out, False, _boss(out), 0, version)
+
+
+def _game_data(data_dir: Path, out: Path, version: str) -> None:
+    """The game data that the program reads (not the downloaded originals, 20 MB), and the saved boss lists and
+    calendars."""
     folder = reference.root(out) / version
     folder.mkdir(parents=True)
     for name in (reference.DERIVED, "manifest.json"):
@@ -176,12 +202,13 @@ def copy(data_dir: Path, out: Path) -> dict:
             (out / name / "current").write_text(snapshot, encoding="utf-8")
     if (data_dir / "raid-bosses" / "max-tiers.json").is_file() and (out / "raid-bosses").is_dir():
         shutil.copy2(data_dir / "raid-bosses" / "max-tiers.json", out / "raid-bosses" / "max-tiers.json")
-    if (data_dir / "sprites").is_dir():
-        shutil.copytree(data_dir / "sprites", out / "sprites")
+
+
+def _boss(out: Path) -> str:
+    """The boss that the trial times: BOSS, or the first one that the game data knows."""
     data = reference.load(out)
-    boss = BOSS if data.forms(BOSS) else sorted(name for name, number in data.korean_names.items()
+    return BOSS if data.forms(BOSS) else sorted(name for name, number in data.korean_names.items()
                                                if number in data.stats)[0]
-    return _stamp(out, False, boss, counts[0], version)
 
 
 def main() -> None:
@@ -191,13 +218,14 @@ def main() -> None:
     made.add_argument("out", type=Path)
     made.add_argument("--species", type=int, default=150)
     made.add_argument("--box", type=int, default=300)
-    copied = kinds.add_parser("copy", help="this computer's boxes and game data")
-    copied.add_argument("data", type=Path)
-    copied.add_argument("out", type=Path)
+    for kind, holds in (("copy", "this computer's boxes and game data"), ("game", "this computer's game data, no box")):
+        copied = kinds.add_parser(kind, help=holds)
+        copied.add_argument("data", type=Path)
+        copied.add_argument("out", type=Path)
     asked = parser.parse_args()
     try:
         info = (made_up(asked.out, asked.species, asked.box) if asked.kind == "made-up"
-                else copy(asked.data, asked.out))
+                else {"copy": copy, "game": game}[asked.kind](asked.data, asked.out))
     except ValueError as error:
         sys.exit(str(error))
     size = sum(path.stat().st_size for path in asked.out.rglob("*") if path.is_file())

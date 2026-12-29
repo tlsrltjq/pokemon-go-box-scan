@@ -424,7 +424,8 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(reference.to_json(reference.load(self.root / "again")), reference.to_json(data))
         self.assertEqual(again["boss"], info["boss"])
 
-    def test_a_copy_takes_what_a_phone_needs_and_leaves_the_rest(self):
+    def computer(self) -> Path:
+        """A computer's data folder: a box of 10, one of them removed, game data, lists, pictures, a scan."""
         data = self.root / "data"
         phone_seed.made_up(data, species=8, box=10)
         (data / "seed.json").unlink()  # a computer's data folder has none
@@ -449,22 +450,44 @@ class SeedTests(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(next((data / "profiles").glob("*/box.sqlite3")))) as db, db:
             db.execute("UPDATE pokemon SET deleted_at = '2026-12-24T00:00:00+00:00' "
                        "WHERE id = (SELECT id FROM pokemon LIMIT 1)")
+        return data
 
+    def seeded(self) -> list[str]:
+        return sorted(path.relative_to(self.root / "seed").as_posix()
+                      for path in (self.root / "seed").rglob("*") if path.is_file())
+
+    # What anybody's app has the same of; the pictures are not among it.
+    GAME = ["seed.json", "reference/current", f"reference/{phone_seed.MADE_UP}/reference.json",
+            "events/current", "events/20261223T001937Z-made-up/events.json",
+            "raid-bosses/current", "raid-bosses/20261223T001937Z-made-up/raidboss.json", "raid-bosses/max-tiers.json"]
+
+    def test_a_copy_takes_what_a_phone_needs_and_leaves_the_rest(self):
+        data = self.computer()
         info = phone_seed.copy(data, self.root / "seed")
         # The box is counted as it is listed: the removed entry comes along in the file but is not one of the box.
         self.assertEqual((info["made_up"], info["box"], info["reference"]), (False, 9, phone_seed.MADE_UP))
         self.assertEqual(info["boss"], "가상몬1")  # the made-up game data has no 그란돈: the first species by name
-        copied = sorted(path.relative_to(self.root / "seed").as_posix()
-                        for path in (self.root / "seed").rglob("*") if path.is_file())
         profile = next((data / "profiles").iterdir()).name
-        self.assertEqual(copied, sorted([
-            "seed.json", "profiles.json", f"profiles/{profile}/box.sqlite3",
-            "reference/current", f"reference/{phone_seed.MADE_UP}/reference.json",
-            "events/current", "events/20261223T001937Z-made-up/events.json",
-            "raid-bosses/current", "raid-bosses/20261223T001937Z-made-up/raidboss.json", "raid-bosses/max-tiers.json",
-            "sprites/1.png"]))
+        self.assertEqual(self.seeded(), sorted([
+            *self.GAME, "profiles.json", f"profiles/{profile}/box.sqlite3", "sprites/1.png"]))
         self.assertEqual(self.rows(self.root / "seed"), 10)
         self.assertEqual(reference.to_json(reference.load(self.root / "seed")), reference.to_json(reference.load(data)))
+
+    def test_an_app_for_others_brings_game_data_and_nobodys_box(self):
+        data = self.computer()
+        info = phone_seed.game(data, self.root / "seed")
+        self.assertEqual((info["made_up"], info["box"], info["boss"], info["reference"]),
+                         (False, 0, "가상몬1", phone_seed.MADE_UP))
+        self.assertEqual(self.seeded(), sorted(self.GAME))
+        self.assertEqual(reference.to_json(reference.load(self.root / "seed")), reference.to_json(reference.load(data)))
+        # The program begins without a profile, and the app makes the first one: an empty box.
+        started = call(phone.start, data=str(self.root / "seed"), origin=ORIGIN)
+        self.addCleanup(phone.stop)
+        self.assertEqual((started["home"], started["profiles"]), ("/", 0))
+        status, _, made = ask("POST", "/api/profiles", [("content-type", "application/json"), ("origin", ORIGIN)],
+                              json.dumps({"name": "내 박스"}).encode())
+        self.assertEqual(status, 201)
+        self.assertEqual(json.loads(ask("GET", f"/p/{json.loads(made)['id']}/api/pokemon")[2]), {"pokemon": []})
 
     def test_only_an_empty_folder_or_an_older_seed_is_written_over(self):
         phone_seed.made_up(self.root / "seed", species=4, box=2)
