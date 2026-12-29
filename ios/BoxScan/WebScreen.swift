@@ -263,10 +263,15 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     private func slid() {
+        guard past != scrolled else { return }
+        // Told a moment later: a page that is laid out anew moves too, while SwiftUI is drawing. It may be back by then.
+        DispatchQueue.main.async { if self.past != self.scrolled { self.scrolled = self.past } }
+    }
+
+    /// The page has been moved so far that its heading is behind the bar.
+    private var past: Bool {
         let scroll = view.scrollView
-        let past = scroll.contentOffset.y + scroll.adjustedContentInset.top > Self.heading * scroll.zoomScale
-        // Told a moment later: a page that is laid out anew moves too, while SwiftUI is drawing.
-        if past != scrolled { DispatchQueue.main.async { self.scrolled = past } }
+        return scroll.contentOffset.y + scroll.adjustedContentInset.top > Self.heading * scroll.zoomScale
     }
 
     /// Opens the tab's first page, of the profile that is shown now.

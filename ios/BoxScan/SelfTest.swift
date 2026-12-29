@@ -33,6 +33,7 @@ struct SelfTest {
             await profiles()
             await pages()
             say("memory \(DeviceWatch.memory())MB with every tab open")
+            await letters()
         }
         say("DONE")
         exit(0)
@@ -506,6 +507,28 @@ struct SelfTest {
                 await picture(which + page.path)
             }
         }
+    }
+
+    /// The user may choose the largest letters while the app is open. The page of each tab is larger then, and no wider
+    /// than the screen; and the bar above it has no title of its own while the page's heading is still in sight.
+    private func letters() async {
+        program.choose(.scan)
+        guard let window = UIApplication.shared.front?.view.window else { fail("the app has no window") }
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        await picture("letters")
+        for part in Part.allCases where part != .scan {
+            let tab = program.tab(part)
+            program.choose(part)
+            guard await wait(20, { tab.view.scrollView.zoomScale > 1.2 })
+            else { fail("the page \(tab.page) does not follow the letters") }
+            await pause(1)
+            let beyond = await text("String(\(Self.beyond))", in: tab)
+            say("letters: \(tab.page) shown at \(Double(tab.view.scrollView.zoomScale).two), beyond the screen \(beyond),"
+                + " title in the bar \(tab.scrolled)")
+            guard beyond == "0", !tab.scrolled else { fail("the page \(tab.page) is not shown as it should with large letters") }
+            await picture("letters-\(tab.page)")
+        }
+        window.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
     }
 
     // MARK: - Tools
