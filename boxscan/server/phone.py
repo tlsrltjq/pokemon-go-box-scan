@@ -1,6 +1,7 @@
 """What a phone app calls. The app carries this Python inside itself and shows the computer's web screens in a web
-view (docs/phone-apps.md 8). It asks four things of it: start the server without a socket on the app's own data
-folder, answer a request of a screen, take in a scan file that the app has written, and time a recommendation.
+view (docs/phone-apps.md 8). It asks six things of it: start the server without a socket on the app's own data
+folder, answer a request of a screen, say how far that one is or stop it, take in a scan file that the app has
+written, know that the app was opened or left, and time a recommendation.
 Every call takes bytes and gives bytes, which Swift and Kotlin both have, so an app's own glue is "call this
 function with these bytes".
 
@@ -8,8 +9,14 @@ function with these bytes".
         ->  b'{"python": "3.15.3", "home": "/p/p-12ab34/", …}'
     request(b'{"method": "GET", "target": "/api/health", "headers": []}\\n')
         ->  b'{"status": 200, "headers": [["content-type", "application/json"], …]}\\n{"status":"ok"}'
+    progress(b'{"id": "7c0a…"}')        # of a request that had this "id" in its line of JSON
+        ->  b'{"done": 3, "of": 8}'
+    give_up(b'{"id": "7c0a…"}')
+        ->  b'{"known": true}'
     take(b'{"path": "/…/박스 스캔 2026-12-28 211305.boxscan", "profile": "p-12ab34"}')
         ->  b'{"id": "0b3d915d-…", "new": true}'
+    attend(b'{"shown": false, "scanning": true}')
+        ->  b'{"at_work": false}'
 
 A request is one line of JSON, a line feed, then the body as it is; an answer has the same shape. The JSON holds
 no line feed (json.dumps writes one as \\n), so the first line feed ends it.
@@ -17,31 +24,40 @@ no line feed (json.dumps writes one as \\n), so the first line feed ends it.
 The app has bars of its own where the pages have theirs, and some of what the pages offer needs a computer. So every
 page is marked as being in an app (IN_APP), and the style sheet and the scripts go by that mark.
 
-While it runs, this Python does not go to the internet. On the computer three buttons do (new reference data, the
-boss list, the Pokemon images); in an app they answer that it is not done there. How a phone gets new data is
-decided before a release (docs/phone-apps.md 8.5, stage 5).
+While it runs, this Python goes to no other address of the internet than those that the lists come from (the bosses,
+the event calendar, the field research, what is released: battle/sources.py). It fetches them by itself when they are
+old and the app is being looked at, and when the user presses 갱신 (the user's decision of 2026-12-29; until then an
+app fetched nothing at all). Nothing is sent there. The two larger downloads of a computer, new reference data and the
+Pokemon images, answer in an app that this is not done there.
 
 Nothing on the computer uses this; tests/test_phone_server.py calls it the way an app does."""
 import json
 import os
 import platform
 import shutil
+import sqlite3
 import sys
 import threading
 import time
 import traceback
 import unicodedata
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
+from ..battle import common, sources
 from ..box import profiles
-from ..gamedata import reference
+from ..files import storage_full
+from ..gamedata import download, reference
+from ..scan import phone as scan_files
 from ..store import JobStore
 from . import inprocess
+from .presence import Presence
 
 JSON = [("content-type", "application/json")]
 IDLE_WAIT_SECONDS = 600  # how long a timed run waits for requests that are still being answered
+RETRY_SECONDS = 60  # until it is tried again to write down that a scan has failed
 # What every page of server/web has once (tests/test_phone_server.py holds that so), and what an app gets for it: the
 # mark, and that the page goes on under the app's own bar at the bottom (env(safe-area-inset-bottom) is its height).
 IN_APP = {
@@ -56,11 +72,16 @@ IN_APP = {
 # does not have.
 SWITCH_SECONDS = 0.0005
 FAILED = "이 스캔을 정리하다가 오류가 났습니다. 스캔 목록에서 다시 열면 처음부터 다시 읽습니다."
+SEED = "seed.json"  # what the app's data was made from (harness/phone_seed.py); the app keeps it in the folder
+CLOSED = "휴대폰 앱은 인터넷에서 이 자료를 받지 않습니다."
+MADE_UP = "시험하려고 지어낸 자료가 든 앱이라 목록을 받지 않습니다."
 _guard = threading.Lock()
 _server: inprocess.Server | None = None
 _folder: Path | None = None
 _origin = ""  # the address of the app's own pages, as its web view names it ("boxscan://localhost")
 _reader: "_Reader | None" = None
+_presence = Presence()
+_waits: dict[str, common.Wait] = {}  # who waits for an answer, by the id that the app gave its request
 
 
 def _text(value: dict) -> bytes:
@@ -76,26 +97,42 @@ def _refused(status: int, detail: str) -> bytes:
     return _packed(status, JSON, _text({"detail": detail}))
 
 
-class _Offline(urllib.request.BaseHandler):
-    """Refuses every address before a connection is made. Everything that downloads here goes through
-    urllib.request.urlopen (tests/test_phone_server.py holds that so), and it asks its handlers this first."""
+class _Gate(urllib.request.BaseHandler):
+    """Refuses every address but those of the lists before a connection is made. Everything that downloads here goes
+    through urllib.request.urlopen (tests/test_phone_server.py holds that so). It asks its handlers this first, also
+    for the address that a source sends it on to."""
 
-    def default_open(self, _request):
-        raise OSError("휴대폰 앱은 인터넷에서 자료를 받지 않습니다.")
+    def default_open(self, request):
+        asked = request.full_url
+        if not any(asked == known or known.endswith("/") and asked.startswith(known) for known in sources.ADDRESSES):
+            raise download.Refused(CLOSED)
+        return None  # the next handler goes there
 
 
-def _go_offline() -> None:
-    closed = urllib.request.OpenerDirector()
-    closed.add_handler(_Offline())
-    urllib.request.install_opener(closed)
+def _open_only_the_lists() -> None:
+    urllib.request.install_opener(urllib.request.build_opener(
+        _Gate(), urllib.request.HTTPSHandler(context=download.certificates())))
+
+
+def _made_up(folder: Path) -> bool:
+    """Whether the app carries invented game data, for a test: none of the lists belongs to it."""
+    try:
+        return json.loads((folder / SEED).read_text(encoding="utf-8")).get("made_up") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _no_lists(_url: str) -> bytes:
+    raise download.Refused(MADE_UP)
 
 
 class _Reader:
     """Reads the scan files that the app gives, one after the other, in a thread of its own: what the worker does on a
-    computer. The text was read by the app, so nothing is recognized here and no other program is needed."""
+    computer. The text was read by the app, so nothing is recognized here and no other program is needed. After each
+    one it says so (`read`): the automatic save may have put something into the box."""
 
-    def __init__(self, store: JobStore):
-        self.store = store
+    def __init__(self, store: JobStore, read: Callable[[], None]):
+        self.store, self.read = store, read
         self._wake, self._ended = threading.Event(), False
         store.restart()  # what the app was ended in the middle of
         self._wake.set()
@@ -114,16 +151,23 @@ class _Reader:
         # Loaded here, so that the app's first page does not wait for it.
         from ..scan.analysis import analyze_scan
         from ..scan.video import run_next
-        while not self._ended:
-            self._wake.wait()
+        pause = None  # there is none as long as nothing goes wrong
+        while True:
+            self._wake.wait(pause)
+            if self._ended:
+                return
             self._wake.clear()
             try:
+                if pause is not None:
+                    self.store.fail_unfinished(FAILED)
+                    pause = None
                 while not self._ended and run_next(
                         self.store, "", phone_analyzer=lambda scan_id: analyze_scan(self.store, scan_id, ""),
                         failed=FAILED):
-                    pass
-            except Exception:  # a full disk, say: the scan stays in line for the next look
+                    self.read()
+            except Exception:  # a full disk, say. Nobody must wait for that scan for ever: it has failed
                 traceback.print_exc()
+                pause = 0 if pause is None else RETRY_SECONDS
 
 
 def _home(folder: Path) -> str:
@@ -136,17 +180,22 @@ def start(packed: bytes) -> bytes:
     """Starts the server on the app's data folder; asked again, it only reports. `origin` is the address that the
     app's web view gives the app's own pages: a request that names it as where it comes from is one of the
     server's own pages asking (the server refuses changes that any other site asks for)."""
-    global _server, _folder, _origin, _reader
+    global _server, _folder, _origin, _reader, _presence
     asked = json.loads(packed)
     began = time.perf_counter()
     with _guard:
         if _server is None:
             folder = Path(asked["data"])
             folder.mkdir(parents=True, exist_ok=True)
-            _go_offline()
+            _open_only_the_lists()
             sys.setswitchinterval(SWITCH_SECONDS)
-            _server, _folder, _origin = inprocess.start(folder), folder, str(asked.get("origin") or "")
-            _reader = _Reader(JobStore(folder))
+            made_up, _presence = _made_up(folder), Presence()
+            if not made_up:
+                sources.restore(folder)
+            _server = inprocess.start(folder, presence=_presence, prewarm=True, auto_refresh=not made_up,
+                                      raid_fetch=_no_lists if made_up else None)
+            _folder, _origin = folder, str(asked.get("origin") or "")
+            _reader = _Reader(JobStore(folder), read=_server.app.state.warmer.nudge)
         folder = _folder
     return _text({"python": platform.python_version(), "system": sys.platform, "data": str(folder),
                   "home": _home(folder), "profiles": len(profiles.listing(folder)),
@@ -158,13 +207,17 @@ def request(packed: bytes) -> bytes:
     """One request of a screen, answered by the same routes and checks as on the computer. Three things differ in a
     web view. It cannot unpack a compressed body that an app hands to it, so the page's offer to take one is left
     out. Its pages have the app's own address, which is put as the server's (see start). And a page is marked as
-    being in an app."""
+    being in an app. With an `id` of its own the request can be given up before it is answered (give_up)."""
     server = _server
     if server is None:
         return _refused(503, "앱의 Python이 아직 켜지지 않았습니다.")
     head, _, body = bytes(packed).partition(b"\n")
+    own, wait = "", common.Wait()
+    held = common.waiting.set(wait)  # the thread that calculates gets it too
     try:
         asked = json.loads(head)
+        own = str(asked.get("id") or "")
+        _waits[own] = wait
         headers = []
         for name, value in asked.get("headers") or []:
             name, value = str(name), str(value)
@@ -173,11 +226,42 @@ def request(packed: bytes) -> bytes:
             if name.lower() == "origin" and _origin and value == _origin:
                 value = f"http://{server.host}"
             headers.append((name, value))
-        answer = server.request(str(asked.get("method") or "GET"), str(asked["target"]), headers, body)
+        target = str(asked["target"])
+        with _presence.request(target):
+            answer = server.request(str(asked.get("method") or "GET"), target, headers, body)
     except Exception as error:  # an app has no other way to hear of it than the answer
         traceback.print_exc()
         return _refused(500, f"요청을 처리하지 못했습니다: {type(error).__name__}")
+    finally:
+        common.waiting.reset(held)
+        _waits.pop(own, None)
     return _packed(answer.status, *_marked(answer))
+
+
+def progress(packed: bytes) -> bytes:
+    """How far the calculation is that a request waits for: part 3 of 8, say. 0 of 0 when that is not known."""
+    wait = _waits.get(str(json.loads(packed)["id"])) or common.Wait()
+    return _text({"done": wait.done, "of": wait.of})
+
+
+def give_up(packed: bytes) -> bytes:
+    """Nobody waits any more for the request with this `id`: what it calculates ends after the step it is at, and it
+    is answered with a refusal. What was worked out until then is remembered for the next time. On a phone the next
+    calculation would share the processor with it otherwise."""
+    wait = _waits.get(str(json.loads(packed)["id"]))
+    if wait is not None:
+        wait.given_up = True
+    return _text({"known": wait is not None})
+
+
+def attend(packed: bytes) -> bytes:
+    """The app says whether it is on the screen and whether it is scanning, each time that this changes. What the
+    server does unasked (new lists, recommendations ahead) it does only while the user has the app before them and does
+    not scan. An app that never says it is taken to be looked at as long as its pages ask for something
+    (server/presence.py)."""
+    told = json.loads(packed)
+    _presence.tell(bool(told.get("shown")), bool(told.get("scanning")))
+    return _text({"at_work": _presence.there()})
 
 
 def _marked(answer: inprocess.Answer) -> tuple[list[tuple[str, str]], bytes]:
@@ -219,8 +303,8 @@ def take(packed: bytes) -> bytes:
             shutil.rmtree(folder / job["id"], ignore_errors=True)
         scan_id = str(uuid4())
         made = folder / scan_id
-        made.mkdir()
         try:
+            made.mkdir()
             try:
                 os.link(path, made / "source")  # the same file under a second name, which unpacking takes away again
             except OSError:
@@ -228,9 +312,11 @@ def take(packed: bytes) -> bytes:
             store.create(scan_id, name, profile=profile)
         except BaseException as error:
             shutil.rmtree(made, ignore_errors=True)
-            if not isinstance(error, OSError):
+            if not isinstance(error, (OSError, sqlite3.Error)):
                 raise
-            return _text({"detail": f"스캔 파일을 열지 못했습니다: {error.strerror or type(error).__name__}"})
+            if storage_full(error):
+                return _text({"detail": scan_files.UNWRITTEN})
+            return _text({"detail": f"스캔 파일을 열지 못했습니다: {getattr(error, 'strerror', None) or error}"})
     reader.look()
     return _text({"id": scan_id, "new": True})
 
@@ -252,12 +338,13 @@ def measure(packed: bytes) -> bytes:
     home = _home(folder)
     wanted = _text({"species": species, "tier": tier, **boss_recommend.DEFAULT_OPTIONS["raid"]})
     runs, answer = [], None
-    for _ in range(max(1, min(int(asked.get("runs") or 1), 10))):
-        server.wait_idle(IDLE_WAIT_SECONDS)
-        raid.clear_memo()
-        began = time.perf_counter()
-        answer = server.request("POST", f"{home}api/raid/recommend", JSON, wanted)
-        runs.append({"seconds": round(time.perf_counter() - began, 3), "status": answer.status})
+    with _presence.request(home):  # nothing is calculated ahead meanwhile
+        for _ in range(max(1, min(int(asked.get("runs") or 1), 10))):
+            server.wait_idle(IDLE_WAIT_SECONDS)
+            raid.clear_memo()
+            began = time.perf_counter()
+            answer = server.request("POST", f"{home}api/raid/recommend", JSON, wanted)
+            runs.append({"seconds": round(time.perf_counter() - began, 3), "status": answer.status})
     found = json.loads(answer.body)
     box = json.loads(server.request("GET", f"{home}api/pokemon").body)
     done = answer.status == 200
@@ -267,7 +354,7 @@ def measure(packed: bytes) -> bytes:
 
 
 def stop() -> None:
-    """Closes the server and opens the way to the internet again. For tests: an app's Python ends with the app."""
+    """Closes the server and opens the whole way to the internet again. For tests: an app's Python ends with the app."""
     global _server, _folder, _origin, _reader
     with _guard:
         server, reader = _server, _reader

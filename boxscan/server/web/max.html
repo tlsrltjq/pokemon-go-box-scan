@@ -6,6 +6,7 @@
   <title>맥스배틀 추천 · 포켓몬 GO 박스 스캔</title>
   <link rel="stylesheet" href="/assets/style.css">
   <script src="/assets/common.js" defer></script>
+  <script src="/assets/lists.js" defer></script>
   <script src="/assets/calendar.js" defer></script>
   <script src="/assets/raids.js" defer></script>
   <script src="/assets/max.js" defer></script>
@@ -19,7 +20,7 @@
       <h1>맥스배틀 추천</h1>
       <button type="button" id="manual-open" class="secondary">다른 보스 계산</button>
     </header>
-    <div id="tier-tabs" class="tier-tabs" role="group" aria-label="맥스배틀" hidden></div>
+    <div id="tier-tabs" class="tier-tabs" data-keep="tabs" role="group" aria-label="맥스배틀" hidden></div>
     <!-- Settings for every current boss, folded under a line that says the current ones (recalculates on
          change), then the bosses. -->
     <details class="raid-settings">
@@ -43,7 +44,7 @@
       <p>지금·곧 열리는 맥스배틀 보스마다 내 박스의 다이맥스·거다이맥스 개체 중 혼자 가장 빨리 쓰러뜨릴 3마리를 출전 순서대로 고릅니다. 보스를 누르면 그 자리에서 자세히 펼쳐집니다.</p>
       <p id="source-detail" class="muted"></p>
       <div class="sprite-tools" id="sprite-tools"></div>
-      <p class="muted only-app">앱의 보스 목록·일정·리서치와 게임 데이터는 앱을 설치할 때 컴퓨터에서 옮겨 온 것입니다. 앱은 인터넷에 접속하지 않습니다. 컴퓨터에서 갱신한 뒤 앱을 다시 설치하면 새것으로 바뀝니다.</p>
+      <p class="muted only-app">앱을 켜 두면 보스 목록·일정·리서치를 저절로 새로 받고, 갱신을 누르면 바로 확인합니다. 공개된 목록을 내려받기만 하며, 박스나 개인 정보는 보내지 않습니다. 기준 데이터(능력치·기술)와 포켓몬 이미지는 앱을 업데이트해야 바뀝니다.</p>
       <p class="muted">보스는 출처의 현재 맥스배틀 목록과, 이벤트 달력의 맥스배틀 데이·맥스 먼데이(진행 중이거나 7일 안에 시작)에서 가져옵니다. 등급은 게임에서 직접 고른 값, 이벤트 페이지(LeekDuck)에 적힌 값, 거다이맥스 순으로 쓰고, 없으면 3성으로 짐작합니다. 평소 파워스폿 보스는 공개된 목록이 없어 '다른 보스 계산'으로 계산합니다. 같은 박스·설정의 결과는 저장해 두었다가 바로 보여 주고, 박스가 바뀌면 다시 계산합니다. 맥스배틀은 최대 4명입니다.</p>
     </details>
     <dialog id="manual-dialog" class="sheet" aria-label="보스 직접 계산">

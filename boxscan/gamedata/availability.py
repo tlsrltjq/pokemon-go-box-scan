@@ -3,8 +3,8 @@
 The game data also holds Pokémon and forms that are not in the game yet (코라이돈, 가라르 불비달마
 달마모드, 버드렉스 백마 탄 모습), so a ranking made from it lists Pokémon nobody can use. PvPoke, the
 community PvP tool (code and data under the MIT license), keeps a game master with one entry per form,
-Shadow and Mega form and a `released` flag for each. It is downloaded only when the user refreshes the
-raid boss list, with the release dates of releases.py; nothing about the box is sent.
+Shadow and Mega form and a `released` flag for each. It is downloaded with the raid boss list
+(battle/sources.py); nothing about the box is sent.
 
 PvPoke names a form by its own id (`kyurem_white`, `giratina_altered`, `tauros_paldea_aqua`), the game
 data by a form code ("White", "Normal", "Paldea_Aqua"). `Checker` matches the two by dex and the form's
@@ -13,18 +13,15 @@ words; a form PvPoke does not have counts as not released.
 import hashlib
 import json
 import re
-import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import releases
-from ..files import replace_file
+from . import download, snapshots
 
 SOURCE_NAME = "PvPoke"
 CREDIT = "PvPoke gamemaster (MIT)"
 URL = "https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster.json"
 PAGE_URL = "https://github.com/pvpoke/pvpoke/blob/master/src/data/gamemaster.json"
-MAX_BYTES = 4 * 1024 * 1024  # about 0.9MB on 2026-12-08
 KEEP_VERSIONS = 5
 MINIMUM = 1000  # fewer entries means the file changed shape
 FILE = "forms.json"
@@ -92,42 +89,33 @@ def root(data_dir: Path) -> Path:
     return data_dir / "availability"
 
 
-def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
-    """Download PvPoke's game master, read its released flags and save them as a new version. A failed
-    download or a file that reads too few entries keeps the previous version (nothing is saved)."""
-    fetch = fetch or (lambda url: releases.fetch_limited(url, MAX_BYTES))
+def update(data_dir: Path, fetch=None, now: datetime | None = None, keep: int = KEEP_VERSIONS) -> dict:
+    """Download PvPoke's game master, read its released flags and save them as a new version when they differ from the
+    version in use (the file changes more often than they do). A failed download or a file that reads too few entries
+    keeps the previous version (nothing is saved)."""
+    fetch = fetch or download.Downloads(data_dir / download.FOLDER)
     now = now or datetime.now(timezone.utc)
     raw = fetch(URL)
-    if len(raw) > MAX_BYTES:
-        raise AvailabilityError("PvPoke 게임 데이터가 예상보다 큽니다.")
     rows = parse(raw)
-    version = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{SOURCE_NAME}"
-    folder = root(data_dir) / version
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / RAW).write_bytes(raw)
-    (folder / FILE).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-    manifest = {"version": version, "source": SOURCE_NAME, "credit": CREDIT,
-                "fetched_at": now.isoformat(timespec="seconds"),
-                "files": {RAW: {"url": PAGE_URL, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}},
-                "counts": {"forms": len(rows), "released": sum(1 for r in rows if r["released"])}}
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-    partial = root(data_dir) / "current.partial"
-    partial.write_text(version, encoding="utf-8")
-    replace_file(partial, root(data_dir) / "current")
-    folders = sorted((p for p in root(data_dir).iterdir() if p.is_dir() and (p / "manifest.json").is_file()),
-                     key=lambda p: p.name, reverse=True)
-    for old in folders[KEEP_VERSIONS:]:
-        if old.name != version:
-            shutil.rmtree(old, ignore_errors=True)
-    return manifest
+    try:
+        before = current(data_dir)
+    except (OSError, ValueError, KeyError):
+        before = None
+    if before and before["rows"] == rows:
+        return before["manifest"]
+    files = {RAW: raw, FILE: json.dumps(rows, ensure_ascii=False).encode("utf-8")}
+    return snapshots.save(root(data_dir), SOURCE_NAME, now, files, {
+        "credit": CREDIT,
+        "files": {RAW: {"url": PAGE_URL, "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}},
+        "counts": {"forms": len(rows), "released": sum(1 for r in rows if r["released"])}}, keep)
 
 
 def current(data_dir: Path) -> dict | None:
     """{"manifest", "rows"} of the saved version, or None."""
-    pointer = root(data_dir) / "current"
-    if not pointer.is_file():
+    version = snapshots.pointed(root(data_dir))
+    if version is None:
         return None
-    folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
+    folder = root(data_dir) / version
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     return {"manifest": manifest, "rows": json.loads((folder / FILE).read_text(encoding="utf-8"))}
 

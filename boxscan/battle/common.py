@@ -3,6 +3,8 @@ settings, the ranking of solo runs and the names shown for types and weather. Mo
 2026-12-10 (review checklist 3-1 (나)) so max_battle no longer reaches into the raid module for them;
 raid.py imports them back, so `raid.TYPE_NAMES` and the like still work."""
 import math
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from ..gamedata.reference import Reference
@@ -21,6 +23,37 @@ TYPE_NAMES = {"NORMAL": "노말", "FIGHTING": "격투", "FLYING": "비행", "POI
 
 class RaidError(ValueError):
     """The request cannot be calculated. The message is shown to the user."""
+
+
+class GivenUp(RaidError):
+    """Nobody waits for the calculation any more."""
+
+
+@dataclass
+class Wait:
+    """Somebody who waits for a calculation: whether that is still so, and how far the calculation is."""
+    given_up: bool = False
+    done: int = 0
+    of: int = 0  # 0 as long as the number of parts is not known
+    pause: Callable[[], None] | None = None  # called between two steps: lets others go first (prewarm.py)
+
+
+# Set for the requests of a phone app (server/phone.py) and for what is calculated ahead there (prewarm.py), where one
+# processor does all of it and a calculation can be stopped. On a computer it goes on to its end.
+waiting: ContextVar[Wait | None] = ContextVar("waiting", default=None)
+
+
+def step(done: int = 0, of: int = 0) -> None:
+    """Between two steps of a calculation: it ends here when it was given up. With `of` it says how far it is."""
+    wait = waiting.get()
+    if wait is None:
+        return
+    if wait.pause is not None:
+        wait.pause()
+    if wait.given_up:
+        raise GivenUp("계산을 멈췄습니다.")
+    if of:
+        wait.done, wait.of = done, of
 
 
 @dataclass
@@ -69,6 +102,5 @@ def rank(outcomes: list[tuple[bool, float, float]]) -> tuple:
     """Solo raid ranking over boss moveset scenarios, larger is better. Each outcome is
     (boss defeated, my damage, end ms): more scenarios cleared first, then more damage where the boss
     survives, then the faster clears."""
-    return (sum(1 for defeated, _, _ in outcomes if defeated),
-            round(sum(dealt for defeated, dealt, _ in outcomes if not defeated)),
-            -sum(end for defeated, _, end in outcomes if defeated))
+    ends = [end for defeated, _, end in outcomes if defeated]
+    return len(ends), round(sum([dealt for defeated, dealt, _ in outcomes if not defeated])), -sum(ends)

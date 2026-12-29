@@ -5,7 +5,6 @@ const questStatus = document.querySelector("#status");
 const questTabs = document.querySelector("#quest-tabs");
 const questList = document.querySelector("#quest-list");
 const questSearch = document.querySelector("#quest-search");
-const questRefresh = document.querySelector("#refresh");
 let research = null;
 let activeKind = "all";
 
@@ -21,7 +20,7 @@ function rewardTile(reward, hit) {
 }
 
 function questCard(task, kind, text) {
-  return element("article", { class: `quest-card k-${kind}` },
+  return element("article", { class: `quest-card k-${kind}`, "data-keep": `${kind} ${task.english}` },
     element("header", {},
       element("strong", {}, task.text),
       task.text !== task.english ? element("span", { class: "quest-english" }, task.english) : null),
@@ -34,6 +33,11 @@ function filtered(text) {
 }
 
 function showResearch() {
+  if (!research?.version) {
+    questTabs.replaceChildren();
+    questList.replaceChildren();
+    return;
+  }
   const text = questSearch.value.trim();
   const groups = filtered(text);
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
@@ -56,44 +60,24 @@ function showResearch() {
 }
 
 async function loadResearch() {
-  try {
-    research = await jsonResponse(await fetch("api/research"));
-  } catch (error) {
-    research = null;
-    questStatus.textContent = error.message;
-  }
-  const source = document.querySelector("#research-source");
-  const credit = document.querySelector("#research-credit");
-  if (!research?.version) {
-    source.textContent = IN_APP ? "저장된 리서치 목록이 없습니다." : "리서치 목록을 아직 받지 않았습니다. 갱신을 누르면 받습니다.";
-    credit.textContent = "";
-    questTabs.replaceChildren();
-    questList.replaceChildren();
-    return;
-  }
-  const fetched = new Date(research.fetched_at);
-  source.textContent = `과제 ${research.count}개 · ${fetched.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 받음`;
-  credit.textContent = `출처: ${research.credit} (${research.source}). 포켓몬 보상만 실려 있고 아이템·별의모래 보상은 없습니다. `
+  research = await jsonResponse(await fetch("api/research"));
+  questStatus.textContent = "";
+  document.querySelector("#research-credit").textContent = !research.version ? ""
+    : `출처: ${research.credit} (${research.source}) · ${cameText(research.fetched_at)}. 포켓몬 보상만 실려 있고 아이템·별의모래 보상은 없습니다. `
     + "100% CP는 보상 CP 범위의 최댓값입니다. 과제 문장은 아는 형식만 한국어로 바꾸고, 나머지는 출처의 영어 그대로 둡니다. "
     + "출처의 이로치 표시는 2026-12-15에 모두 '안 나옴'이라 믿지 않습니다(표시가 있으면 ✦).";
-  showResearch();
+  keepingPlace(showResearch);
 }
 
 questSearch.addEventListener("input", showResearch);
 
-questRefresh.addEventListener("click", async () => {
-  questRefresh.disabled = true;
-  questStatus.textContent = "리서치 목록을 보스 목록·이벤트 달력과 함께 내려받고 있습니다.";
-  try {
-    const listing = await jsonResponse(await fetch("api/raids/current/refresh", { method: "POST" }));
-    await loadResearch();
-    questStatus.textContent = listing.events_error ?? "";
-  } catch (error) {
-    questStatus.textContent = error.message;
-  } finally {
-    questRefresh.disabled = false;
-  }
-});
-
 spriteDownloader(document.querySelector("#sprite-tools"));
-loadResearch();
+
+// A new list comes by itself (lists.js); the kind and the name that were chosen stay.
+loadResearch().catch(error => { questStatus.textContent = error.message; }).finally(() => watchLists({
+  line: document.querySelector("#research-source"),
+  status: questStatus,
+  showing: () => ({ research: research?.version ?? null }),
+  more: () => (research?.version ? [` · 과제 ${research.count}개`] : []),
+  reload: loadResearch,
+}));

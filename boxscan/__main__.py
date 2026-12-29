@@ -175,7 +175,7 @@ def main() -> None:
         # background round and up to two for the user's own requests (boss_recommend.use_processes).
         workers = max(1, min(3, (os.cpu_count() or 2) - 1))
         uvicorn.run(create_app(args.data_dir, host, password, open_lan=args.no_password, auto_backup=True, prewarm=True,
-                               calc_processes=workers),
+                               calc_processes=workers, auto_refresh=True),
                     host=host, port=args.port, proxy_headers=False)
         return
 
@@ -267,13 +267,10 @@ def main() -> None:
             print(f"  이벤트 달력 ({events.SOURCE_NAME}) ← {events.SOURCE_URL}")
             print(f"  다이맥스·거다이맥스·메가 출시 목록 ({releases.CREDIT})")
             print(f"  포켓몬·폼·그림자 출시 여부 ({availability.CREDIT}) ← {availability.PAGE_URL}")
-            try:
-                found = sources.refresh(args.data_dir)
-            except (OSError, ValueError) as error:
-                raise SystemExit(f"갱신하지 못했습니다. 기존 목록을 유지합니다: {error}")
-            for name, error in found["bosses"]["errors"].items():
-                print(f"  보스 목록 {name}: 받지 못함 ({error})")
+            found = sources.refresh(args.data_dir)
             errors = found["errors"]
+            for name, error in (found["bosses"] or {"errors": {}})["errors"].items():
+                print(f"  보스 목록 {name}: 받지 못함 ({error})")
             calendar = found["events"]
             print(f"이벤트 달력: 갱신하지 못했습니다. 기존 달력을 유지합니다: {errors['events']}" if calendar is None else
                   f"이벤트 달력: 이벤트 {calendar['count']}개 · 이벤트 페이지에서 읽은 1·3성 보스 {calendar['page_raids']}개 이벤트 · "
@@ -288,6 +285,8 @@ def main() -> None:
             known = found["availability"]
             print(f"출시 여부: 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['availability']}" if known is None else
                   f"출시 여부: 항목 {known['counts']['forms']}개 · 출시 {known['counts']['released']}개")
+            if "bosses" in errors:
+                raise SystemExit(f"보스 목록을 갱신하지 못했습니다. 기존 목록을 유지합니다: {errors['bosses']}")
         data = reference.load(args.data_dir)
         if data is None:
             raise SystemExit("기준 데이터가 없습니다. `reference update`를 실행하세요.")

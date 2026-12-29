@@ -731,6 +731,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 .raid-bar .field input { margin: 0; }
 .source-line { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin: .1rem 0 .3rem; font-size: .8rem; color: var(--muted); }
 .source-line #refresh { min-height: 2rem; padding: .1rem .8rem; font-size: .84rem; margin-left: auto; }
+.source-line .warn-text { font-weight: 400; }
 .check-badge { min-height: 1.8rem; padding: .1rem .7rem; font-size: .8rem; font-weight: 700; border-radius: 99rem;
   background: var(--surface-2); color: var(--muted); border: 0; }
 .check-badge.warn { background: var(--warn-soft); color: var(--warn-text); }
@@ -1084,11 +1085,12 @@ button.small { min-height: 2rem; padding: .2rem .7rem; font-size: .85rem; }
 @media (max-width: 30rem), (max-height: 30rem) { .live-progress.floating { position: static; } }
 
 /* ================================================================ in a phone app (html.in-app, server/phone.py)
-   The app's own bars hold the menu, the pages of a section, the search and the profiles. What needs the internet, the
-   worker or a file from elsewhere is not on the pages there; .only-app says instead how it is in the app. */
+   The app's own bars hold the menu, the pages of a section, the search and the profiles. What needs the worker, a file
+   from elsewhere or more of the internet than the lists is not on the pages there; .only-app says instead how it is in
+   the app. */
 .only-app { display: none; }
 .in-app .only-app { display: revert; }
-.in-app :is(.only-computer, .appbar, #refresh, #setup, .new-scan, #live-progress, #scans-section) { display: none; }
+.in-app :is(.only-computer, .appbar, #setup, .new-scan, #live-progress, #scans-section) { display: none; }
 /* The app's tab bar floats over the end of the page and of a sheet: what is in them ends above it. */
 .in-app { --appbar-height: 0px; scroll-padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
 .in-app body { padding-bottom: env(safe-area-inset-bottom); }

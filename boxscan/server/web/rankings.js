@@ -82,7 +82,7 @@ function rankRow(item, number, top) {
     rankPills("owned", "내 박스", item.owned, rankMine),
     rankPills("evolve", item.owned.length ? "진화로 하나 더" : "진화시켜 키우기", evolve,
       o => `${o.species} ${rankMine(o)}`, 2));
-  return element("li", { class: "rank-row" + (number <= 3 ? " podium" : "") + (item.owned.length ? " owned" : "") },
+  return element("li", { class: "rank-row" + (number <= 3 ? " podium" : "") + (item.owned.length ? " owned" : ""), "data-keep": item.label },
     element("span", { class: "rank-no" }, String(number)),
     avatar({ species: item.species, name: item.label, dex: item.dex, form: item.form, temp: item.temp, types: item.types }),
     element("div", { class: "rank-who" },
@@ -145,9 +145,17 @@ function rankSources() {
   const warn = document.getElementById("rank-warn");
   warn.hidden = !missing.length;
   warn.textContent = missing.length
-    ? `${missing.map((name, n) => n + 1 < missing.length ? withParticle(name) : name).join(" ")} 출시 목록이 없어 게임에 없는 포켓몬도 순위에 나올 수 있습니다.${
-      IN_APP ? "" : " 레이드 추천에서 갱신을 누르면 함께 받습니다."}`
+    ? `${missing.map((name, n) => n + 1 < missing.length ? withParticle(name) : name).join(" ")} 출시 목록이 없어 게임에 없는 포켓몬도 순위에 나올 수 있습니다. 레이드 추천에서 갱신을 누르면 함께 받습니다.`
     : "";
+}
+
+async function rankLoad() {
+  rank.data = await fetch("api/rankings").then(jsonResponse);
+  if (!rank.data.kinds[rank.kind]) rank.kind = "raid";
+  if (!rank.data.types.some(t => t.code === rank.type)) rank.type = "ELECTRIC";
+  rank.data.show ??= rank.data.limit;
+  rankSources();
+  keepingPlace(rankRender);
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -160,14 +168,17 @@ document.addEventListener("DOMContentLoaded", async () => {
   rank.mine = params.get("mine") === "1";
   const status = document.getElementById("status");
   try {
-    rank.data = await fetch("api/rankings").then(jsonResponse);
-    if (!rank.data.kinds[rank.kind]) rank.kind = "raid";
-    if (!rank.data.types.some(t => t.code === rank.type)) rank.type = "ELECTRIC";
-    rank.data.show ??= rank.data.limit;
+    await rankLoad();
     status.hidden = true;
-    rankSources();
-    rankRender();
   } catch (error) {
     status.textContent = error.message;
+    return;
   }
+  // The lists of what is released change by themselves (lists.js).
+  watchLists({
+    line: document.getElementById("rank-lists"),
+    status,
+    showing: () => ({ availability: rank.data.availability?.version ?? null, releases: rank.data.releases?.version ?? null }),
+    reload: rankLoad,
+  });
 });

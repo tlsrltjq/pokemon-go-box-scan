@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # With an Android emulator attached (adb) and the debug build installed: pictures of the app's screens, for looking at
 # them after a change. What they show is made up (the debug build's "pretend" start, MainActivity.kt): Pokémon of a
-# scan that never ran. By day, by night, and with large text. The pictures go to the folder $1.
+# scan that never ran. By day, by night, and with large text. The pictures go to the folder $1. WalkTest takes others.
 set -uo pipefail
 out=${1:?the folder for the pictures}
 mkdir -p "$out"
@@ -20,12 +20,9 @@ open; picture home
 lower; picture home-lower
 open --es pretend scanning; picture scanning
 open --es pretend missed; picture missed
-open --es pretend saved; picture saved
-lower; picture saved-lower
 adb shell cmd uimode night yes
 open; picture night-home
 open --es pretend missed; picture night-missed
-open --es pretend saved; picture night-saved
 adb shell cmd uimode night no
 adb shell settings put system font_scale 1.5
 open; picture large-home

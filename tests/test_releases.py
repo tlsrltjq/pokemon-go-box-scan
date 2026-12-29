@@ -107,6 +107,9 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(manifest["counts"], {"dynamax": 6, "gigantamax": 2, "mega": 4})
             saved = releases.current(data_dir)
             self.assertEqual(saved["manifest"]["version"], manifest["version"])
+            pages["Dynamax"] += "\nA sentence below the tables.\n"  # an edit that changes no row makes no new version
+            again = releases.update(data_dir, fetch, datetime(2026, 12, 9, tzinfo=timezone.utc))
+            self.assertEqual(again["version"], manifest["version"])
             pages["Mega"] = "==List of Mega-Evolved Pokémon==\n==Updates==\n"
             with self.assertRaises(releases.ReleaseListError):
                 releases.update(data_dir, fetch, datetime(2026, 12, 9, tzinfo=timezone.utc))

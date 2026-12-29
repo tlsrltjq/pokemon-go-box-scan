@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The scan tab: a viewfinder. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeWidth="2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M4,8.5V6.5A2.5,2.5 0 0 1 6.5,4H8.5M15.5,4H17.5A2.5,2.5 0 0 1 20,6.5V8.5M20,15.5V17.5A2.5,2.5 0 0 1 17.5,20H15.5M8.5,20H6.5A2.5,2.5 0 0 1 4,17.5V15.5" />
+    <path
+        android:strokeWidth="2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M7.5,12H16.5" />
+</vector>

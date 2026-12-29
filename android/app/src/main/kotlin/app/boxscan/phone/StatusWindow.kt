@@ -26,9 +26,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * The small window over the game with what has been read. It is a window of the system's "다른 앱 위에 표시" kind, which
- * the user allows in the phone's settings; without that the scan runs with its sounds alone. The window can be dragged,
- * and its place is remembered.
+ * The small window over the game with what has been read. It is a window of the system's "다른 앱 위에 표시" kind.
+ * Android allows an app that captures the screen such a window for as long as it does (from Android 11 on,
+ * MediaProjectionManager.getMediaProjection), so nobody has to turn anything on. A user who has turned it off in the
+ * phone's settings scans with the sounds alone. The window can be dragged, and its place is remembered.
  *
  * It is marked secure, so a captured screen shows a black box in its place and its words are never read as the game's.
  * They stay away from the game's words all the same: no CP, no HP, no numbers.
@@ -67,6 +68,12 @@ class StatusWindow(private val context: Context) {
     private var params: WindowManager.LayoutParams? = null
     private var room = 0 to 0  // how far the window can go to the right and down, in pixels
 
+    /**
+     * In the last scan it was not allowed to open, and the user has not turned it on since. Only a scan shows that:
+     * outside one the phone says of an app that nobody has decided about that it may not open a window.
+     */
+    val refused: Boolean get() = places.getBoolean(REFUSED, false) && !Settings.canDrawOverlays(context)
+
     /** Called when a scan starts. The window opens when the user leaves the app. */
     fun prepare(shape: Shape) {
         close()
@@ -93,8 +100,10 @@ class StatusWindow(private val context: Context) {
     @SuppressLint("ClickableViewAccessibility")  // the window is only dragged: nothing happens on a tap
     private fun open() {
         if (shape == Shape.None || view != null) return
-        if (!Settings.canDrawOverlays(context)) {
-            noted?.invoke("${shape.title} 안 열림(‘다른 앱 위에 표시’를 허용하지 않음)", null)
+        val refused = !Settings.canDrawOverlays(context)
+        places.edit().putBoolean(REFUSED, refused).apply()
+        if (refused) {
+            noted?.invoke("${shape.title} 안 열림(‘다른 앱 위에 표시’가 꺼져 있음)", null)
             return
         }
         try {
@@ -170,6 +179,10 @@ class StatusWindow(private val context: Context) {
             }
             return true
         }
+    }
+
+    private companion object {
+        const val REFUSED = "refused"  // among the places
     }
 }
 

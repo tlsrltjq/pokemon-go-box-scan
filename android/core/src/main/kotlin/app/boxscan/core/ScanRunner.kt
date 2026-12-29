@@ -27,6 +27,13 @@ class ScanRunner(
             writer.changed = value
         }
 
+    /** Called on the scan's own thread when the screens can no longer be written: the phone's storage is full, say. */
+    var broken: (() -> Unit)?
+        get() = writer.broken
+        set(value) {
+            writer.broken = value
+        }
+
     private val queue = Executors.newSingleThreadScheduledExecutor { Thread(it, "boxscan.scan") }
     private val writer = ScanWriter(folder, manifest, queue, reader, pictures, processor)
     private val lock = Any()

@@ -68,8 +68,10 @@ object Lines {
     }
 }
 
-/** With the name that a search for the cause needs. */
-val Throwable.described: String get() = "${message ?: "까닭 없음"} (${javaClass.simpleName})"
+/** What went wrong: a full phone in words, as its user can mend that, else with the name that a search needs. */
+val Throwable.described: String
+    get() = if ("No space left" in message.orEmpty()) "저장 공간이 모자랍니다"
+    else "${message ?: "까닭 없음"} (${javaClass.simpleName})"
 
 /** For what may fail without anyone having to know: closing, tidying up. */
 inline fun quietly(work: () -> Unit) {

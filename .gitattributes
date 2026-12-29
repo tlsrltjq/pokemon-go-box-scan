@@ -25,6 +25,9 @@ ios/.gitignore text eol=lf
 *.xml text eol=lf
 *.properties text eol=lf
 android/.gitignore text eol=lf
+android/app/requirements.txt text eol=lf
+android/app/keep.pro text eol=lf
+android/app/src/main/assets/licences.txt text eol=lf
 *.sh text eol=lf
 # Preserve the original Markdown hard breaks and whitespace in the archived spec.
 docs/archive/spec-v1.1.md whitespace=-blank-at-eol

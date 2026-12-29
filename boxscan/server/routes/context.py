@@ -4,6 +4,7 @@ while the user's own recommendation is calculated. Made once by api.create_app a
 module's router(). Only the web layer: the rules themselves stay in the domain modules."""
 import contextvars
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
 
@@ -14,6 +15,7 @@ from starlette.requests import Request
 from ...gamedata import availability, reference, releases
 from ...box import profiles
 from ...battle import boss_calendar, rankings
+from ...battle.refresher import Refresher
 from ...box.box import BoxStore
 from ...store import JobStore
 
@@ -38,12 +40,14 @@ class Context:
     def __init__(self, store: JobStore, capture, raid_fetch=None, reference_fetch=None):
         self.store = store
         self.capture = capture  # live.Manager
-        self.raid_fetch = raid_fetch  # tests download from a fake
+        self.raid_fetch = raid_fetch  # tests download the lists from a fake
         self.reference_fetch = reference_fetch
         self.boxes: dict[str, BoxStore] = {}
         self.boxes_lock = threading.Lock()
         self.calculating = [0]  # recommendations the user is waiting for; the background round waits
         self.calculating_lock = threading.Lock()
+        self.give_way: Callable[[], None] = lambda: None  # tells the background round of one (prewarm.py)
+        self.refresher: Refresher | None = None  # looks for new lists; set by app.create_app
         self.recent_options: dict[tuple[str, str], dict] = {}  # (profile, kind) -> the settings last asked for
 
     def profile_id(self) -> str:
@@ -110,6 +114,7 @@ class Context:
         """Runs a recommendation off the event loop; the background round (prewarm) waits meanwhile."""
         with self.calculating_lock:
             self.calculating[0] += 1
+        self.give_way()
         try:
             return await run_in_threadpool(work)
         finally:

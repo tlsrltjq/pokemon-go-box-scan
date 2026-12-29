@@ -8,15 +8,15 @@ const form = document.querySelector("#raids-form");
 const status = document.querySelector("#raids-status");
 const list = document.querySelector("#boss-list");
 const tabs = document.querySelector("#tier-tabs");
-const refreshButton = document.querySelector("#refresh");
 let listing = null;
 let run = 0;
+let look = () => {};  // whether there is a new list (lists.js)
 let activeTab = null;  // one tier, or null for every tier
 let clearOnly = false;  // only the bosses the shown party beats
 let openKey = null;  // the card that is open
-const chosenParty = new Map();  // "raid-3" -> the way to fight picked in its open card
+const chosenParty = new Map();  // key(boss) -> the way to fight picked in its open card
 const limits = new Map();  // tier -> time limit in seconds, for raids
-const results = new Map();  // "raid-3" -> recommendation result
+const results = new Map();  // key(boss) -> recommendation result
 
 const TIER_ORDER = ["mega_legendary", "5", "mega", "3", "1"];
 // The tiers, most played first; one without bosses is not shown.
@@ -56,41 +56,30 @@ function range(summary, unit = "") {
   return summary.min === summary.max ? `${f(summary.avg)}${unit}` : `${f(summary.avg)}${unit} (${f(summary.min)}–${f(summary.max)})`;
 }
 
-function ago(iso) {
-  const hours = (Date.now() - new Date(iso).getTime()) / 3_600_000;
-  if (hours < 1) return "1시간 이내";
-  if (hours < 48) return `${Math.floor(hours)}시간 전`;
-  return `${Math.floor(hours / 24)}일 전`;
-}
-
-const key = boss => `${boss.kind}-${boss.index}`;
+// What a boss is known by, here and to the server (routes/bosses.py IDENTITY): its place in the list is another one in
+// the next list, which may come while the page is open.
+const identity = ({ kind, species, form, temp, shadow, tier }) => ({ kind, species, form, temp, shadow, tier });
+const key = boss => Object.values(identity(boss)).map(part => part || "").join("|");
+const cardOf = id => document.getElementById(`boss-row-${id}`);
 
 // Bosses that differ only in a costume (피카츄 두 가지 의상) fight the same: one card for them.
 function groups() {
   const ok = (KIND === "max" ? listing.max_battles : listing.raids).filter(b => b.status === "ok");
   const found = new Map();
   for (const boss of ok) {
-    const id = [boss.kind, boss.species, boss.form ?? "", boss.temp ?? "", boss.shadow, boss.tier].join("|");
-    if (!found.has(id)) found.set(id, []);
-    found.get(id).push(boss);
+    if (!found.has(key(boss))) found.set(key(boss), []);
+    found.get(key(boss)).push(boss);
   }
   return [...found.values()].sort((a, b) => TIER_ORDER.indexOf(a[0].tier) - TIER_ORDER.indexOf(b[0].tier));
 }
 
 function showSource() {
-  const source = document.querySelector("#source");
   const detail = document.querySelector("#source-detail");
   if (!listing.version) {
-    source.textContent = IN_APP ? "저장된 보스 목록이 없습니다." : "저장된 보스 목록이 없습니다. 갱신을 눌러 오늘 목록을 받으세요.";
     detail.textContent = "";
     return;
   }
-  const fetched = new Date(listing.fetched_at);
-  const old = (Date.now() - fetched.getTime()) / 3_600_000 >= 24;
-  const time = fetched.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  source.replaceChildren(element("span", { title: `${time} 받음` }, `보스 목록 ${ago(listing.fetched_at)} 받음`),
-    old ? element("span", { class: "warn-text" }, ` · 하루 넘게 지났습니다.${IN_APP ? "" : " 갱신하세요."}`) : "",
-    ...Object.entries(listing.errors || {}).map(([name, error]) => element("span", { class: "warn-text" }, ` · ${name}을(를) 받지 못함: ${error}`)));
+  const time = new Date(listing.fetched_at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const failed = listing.raids.filter(b => b.status !== "ok");
   detail.replaceChildren("출처 ", element("a", { href: listing.source_home, target: "_blank", rel: "noopener" }, listing.source),
     ` (레이드: LeekDuck 정리, 맥스배틀: Snacknap 정리) · ${time} 받음 · 레이드 ${listing.raids.length}개 · 맥스배틀 ${listing.max_battles.length}개` +
@@ -247,18 +236,18 @@ function bossCard(group) {
     openKey = open ? null : id;
     if (before && before !== id) redraw(before);
     redraw(id);
-    const card = document.querySelector(`#boss-row-${id}`);
+    const card = cardOf(id);
     card.querySelector(".boss-line").focus({ preventScroll: true, focusVisible: ring });
     const covered = Math.max(0, document.querySelector(".appbar").getBoundingClientRect().bottom);  // it scrolls away on a phone
     if (card.getBoundingClientRect().top < covered) card.scrollIntoView();  // one above it closed
   });
-  return element("li", { class: `boss-card${open ? " open" : ""}${ended ? " ended" : ""}`, id: `boss-row-${id}` }, line,
+  return element("li", { class: `boss-card${open ? " open" : ""}${ended ? " ended" : ""}`, id: `boss-row-${id}`, "data-keep": "card" }, line,
     open ? bossDetail(group) : null);
 }
 
 function redraw(id) {
   const group = groups().find(g => key(g[0]) === id);
-  if (group) document.querySelector(`#boss-row-${id}`)?.replaceWith(bossCard(group));
+  if (group) cardOf(id)?.replaceWith(bossCard(group));
 }
 
 function tabCounts() {
@@ -288,8 +277,7 @@ function renderTabs() {
 function renderList() {
   if (!listing?.version) {
     tabs.replaceChildren();
-    list.replaceChildren(element("p", { class: "empty" }, IN_APP ? "저장된 보스 목록이 없습니다. '다른 보스 계산'으로는 계산할 수 있습니다."
-      : "저장된 보스 목록이 없습니다. 갱신을 눌러 받으세요."));
+    list.replaceChildren(element("p", { class: "empty" }, "저장된 보스 목록이 없습니다. '다른 보스 계산'으로는 계산할 수 있습니다."));
     renderNext();
     return;
   }
@@ -374,7 +362,7 @@ function partyDetail(boss, s) {
       const ring = button.matches(":focus-visible");
       chosenParty.set(key(boss), choice);
       redraw(key(boss));
-      document.querySelector(`#boss-row-${key(boss)} .boss-modes [aria-pressed=true]`)?.focus({ preventScroll: true, focusVisible: ring });
+      cardOf(key(boss))?.querySelector(".boss-modes [aria-pressed=true]")?.focus({ preventScroll: true, focusVisible: ring });
     });
     return button;
   })) : null;
@@ -441,7 +429,7 @@ function renderNext() {
   const items = upcoming.flatMap(e => e.bosses.filter(b => b.mapped).map(b => ({ boss: b, event: e })));
   holder.replaceChildren(element("div", { class: "row-head" }, element("h3", {}, "다음 레이드"),
     element("span", { class: "muted" }, "누르면 그 보스로 파티를 미리 계산합니다 (등급은 짐작값)")),
-    element("div", { class: "next-rail" }, ...items.slice(0, 12).map(({ boss, event }) => {
+    element("div", { class: "next-rail", "data-keep": "next" }, ...items.slice(0, 12).map(({ boss, event }) => {
       const tier = boss.temp === "PRIMAL" ? "mega_legendary" : boss.temp ? "mega" : "5";
       const params = new URLSearchParams({ species: boss.species, tier });
       if (boss.temp) params.set("temp", boss.temp);
@@ -472,11 +460,11 @@ function tierPicker(boss) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ species: boss.species, form: boss.form, tier: select.value || null }),
       }));
-      const updated = listing.max_battles.find(b => key(b) === key(boss));
-      results.delete(key(boss));
+      // The tier is part of what the boss is known by: it is another one now.
+      const updated = listing.max_battles.find(b => b.tier_source && b.species === boss.species && b.form === boss.form);
       openKey = updated ? key(updated) : null;
       renderList();
-      if (updated) await recommendOne(updated);
+      if (updated && !results.has(key(updated))) await recommendOne(updated);
     } catch (error) {
       note.textContent = error.message;
       select.disabled = false;
@@ -485,18 +473,23 @@ function tierPicker(boss) {
   return element("label", { class: "tier-picker" }, element("span", {}, "게임에서 본 등급"), select, note);
 }
 
-async function recommendOne(boss) {
+async function recommendOne(boss, options = readOptions(), mine = run) {
+  let result;
   try {
-    showResult(boss, await jsonResponse(await fetch("api/raids/current/recommend", {
+    result = await jsonResponse(await fetch("api/raids/current/recommend", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version: listing.version, kind: boss.kind, index: boss.index, ...readOptions() }),
-    })));
+      body: JSON.stringify({ ...identity(boss), ...options }),
+    }));
   } catch (error) {
-    showResult(boss, { error: error.message });
+    if (error.status === 404) await look();  // the boss has just gone from the list: a new one is shown now
+    result = { error: error.message };
   }
+  if (mine === run) showResult(boss, result);
 }
 
 function showResult(boss, result) {
+  const before = results.get(key(boss));
+  if (before?.summary && (result.error || JSON.stringify(before.summary) === JSON.stringify(result.summary))) return;
   results.set(key(boss), result);
   if (clearOnly) { renderList(); return; }  // the result decides whether the boss is in the list
   redraw(key(boss));
@@ -523,72 +516,67 @@ function showOptions() {
     rejoin == null ? null : rejoin ? `재입장 ${rejoin}초` : "재입장 없음"].filter(Boolean).join(" · ");
 }
 
-// Calculates the bosses of the tier on screen first, then the rest.
-async function recommendAll() {
+// How far the calculations are, in the page's status line, and nothing when they are over; other words there stay.
+function showProgress(text) {
+  if (text || status.dataset.progress) status.textContent = text;
+  status.dataset.progress = text;
+}
+
+// Nothing is calculated for a page of a phone app that nobody looks at: the next boss waits until they are back.
+const looked = () => (!IN_APP || !document.hidden ? null
+  : new Promise(resolve => document.addEventListener("visibilitychange", resolve, { once: true })));
+
+// Calculates the bosses of the tier on screen first, then the rest. `anew`: the list was read again and the settings are
+// the same, so what is shown stays until something else comes for it.
+async function recommendAll(anew = false) {
   const mine = ++run;
   const options = readOptions();
-  results.clear();
-  renderList();
-  if (!listing.version) {  // no list of bosses is stored yet: there is nothing to ask the server for
-    status.textContent = "";
-    return;
+  showProgress("");
+  if (!anew) {
+    results.clear();
+    renderList();
   }
+  if (!listing.version) return;  // no list of bosses is stored yet: there is nothing to ask the server for
   const tabTest = TABS.find(([id]) => id === activeTab)?.[2] ?? (() => false);
   let firsts = groups().map(g => g[0]).sort((a, b) => tabTest(b) - tabTest(a));
   // Saved results (also those the server calculated ahead) all at once; only the rest one by one.
   try {
     const saved = await jsonResponse(await fetch("api/raids/current/cached", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version: listing.version, ...options }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: KIND, ...options }),
     }));
     if (mine !== run) return;
-    const found = new Map(saved.results.map(r => [`${r.kind}-${r.index}`, r]));
+    const found = new Map(saved.results.map(result => [key(result), result]));
     for (const boss of firsts) if (found.has(key(boss))) showResult(boss, found.get(key(boss)));
     firsts = firsts.filter(boss => !found.has(key(boss)));
-  } catch (error) {
-    if (error.status === 409) { status.textContent = error.message; return; }
+  } catch {
+    // Then every one of them is asked for.
   }
-  let done = 0;
-  for (const boss of firsts) {
+  for (const [done, boss] of firsts.entries()) {
+    await looked();
     if (mine !== run) return;  // a newer run started
-    status.textContent = `추천 계산 중 ${done + 1}/${firsts.length}`;
-    try {
-      const result = await jsonResponse(await fetch("api/raids/current/recommend", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version: listing.version, kind: boss.kind, index: boss.index, ...options }),
-      }));
-      if (mine === run) showResult(boss, result);
-    } catch (error) {
-      if (mine === run) showResult(boss, { error: error.message });
-      if (error.status === 409) { status.textContent = error.message; return; }
-    }
-    done += 1;
+    showProgress(`추천 계산 중 ${done + 1}/${firsts.length}`);
+    await recommendOne(boss, options, mine);
   }
-  if (mine === run) status.textContent = "";
+  if (mine === run) showProgress("");
 }
 
-async function load(url, init) {
-  listing = await jsonResponse(await fetch(url, init));
+async function read() {
+  await loadCalendar().catch(() => {});  // its dates are on the cards; without it the bosses are still shown
+  listing = await jsonResponse(await fetch("api/raids/current"));
   showSource();
   showCalendarCheck();
-  recommendAll();
 }
 
-refreshButton.addEventListener("click", async () => {
-  refreshButton.disabled = true;
-  status.textContent = "보스 목록과 이벤트 달력을 내려받고 있습니다.";
-  try {
-    await load("api/raids/current/refresh", { method: "POST" });
-    await loadCalendar();
-    renderList();
-    const problems = [listing.events_error, listing.releases_error].filter(Boolean);
-    if (problems.length) tell(status, problems.join(" "));
-  } catch (error) {
-    tell(status, error.message);
-  } finally {
-    refreshButton.disabled = false;
-  }
-});
+// There is a new list, or an event has begun or ended: the open card, the settings and the place on the page stay.
+async function reload() {
+  if (!listing) return start();  // it could not be read when the page opened
+  await read();
+  const there = new Set(groups().map(group => key(group[0])));
+  for (const id of [...results.keys()]) if (!there.has(id)) results.delete(id);
+  keepingPlace(renderList);
+  recommendAll(true);
+}
+
 let pending = null;
 form.addEventListener("change", () => {  // the settings apply at once
   showOptions();
@@ -602,22 +590,34 @@ form.addEventListener("submit", event => {
 
 spriteDownloader(document.querySelector("#sprite-tools"));
 
-(async () => {
+async function start() {
   try {
     const options = await jsonResponse(await fetch("api/raid/options"));
     for (const tier of options.tiers) limits.set(tier.id, tier.time_limit);
     form.elements.weather.replaceChildren(...options.weather.map(w => element("option", { value: w.id }, w.name)));
     showOptions();
-    await loadCalendar();
-    await load("api/raids/current");
+    await read();
+    status.textContent = "";
+    recommendAll();
   } catch (error) {
     status.textContent = error.message;
     showOptions();
     // Nothing was loaded: do not leave "불러오는 중" standing under the error (first run, 2026-12-23).
-    if (!listing) {
-      document.querySelector("#source").textContent = "보스 목록을 불러오지 못했습니다.";
-      list.replaceChildren();
-    }
+    document.querySelector("#source").textContent = "보스 목록을 불러오지 못했습니다.";
+    list.replaceChildren();
+    throw error;
   }
-})();
+}
+
+start().catch(() => {}).finally(() => {
+  look = watchLists({
+    line: document.querySelector("#source"),
+    status,
+    showing: () => ({ bosses: listing?.version ?? null, events: calendar?.version ?? null }),
+    until: () => listing?.until,
+    more: () => Object.entries(listing?.errors ?? {}).map(([name, error]) =>
+      element("span", { class: "warn-text" }, ` · ${name}을(를) 받지 못함: ${error}`)),
+    reload,
+  });
+});
 })();

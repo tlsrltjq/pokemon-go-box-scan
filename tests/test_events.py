@@ -1,6 +1,6 @@
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -136,11 +136,29 @@ class EventTests(unittest.TestCase):
             for broken in (offline, fetch_events(data={"x": 1}), fetch_events(data=[])):
                 with self.subTest(broken=broken), self.assertRaises((OSError, ValueError)):
                     events.update(data_dir, fetch=broken, now=datetime(2026, 11, 27, tzinfo=timezone.utc))
+            again = events.update(data_dir, fetch=fetch_events(), now=datetime(2026, 11, 28, tzinfo=timezone.utc))
+            self.assertEqual(again["version"], manifest["version"])  # it says the same: no new version
             self.assertEqual(events.current(data_dir)["manifest"]["version"], manifest["version"])
             for day in range(1, 15):  # old downloads are pruned
-                events.update(data_dir, fetch=fetch_events(), now=datetime(2026, 12, day, tzinfo=timezone.utc))
+                another = [{"eventID": "a", "name": f"Event {day}", "eventType": "event", "start": "2026-11-26T18:00:00.000"}]
+                events.update(data_dir, fetch=fetch_events(data=another), now=datetime(2026, 12, day, tzinfo=timezone.utc))
             folders = [p for p in events.root(data_dir).iterdir() if p.is_dir()]
             self.assertEqual(len(folders), events.KEEP_VERSIONS)
+
+    def test_the_calendar_says_when_it_changes_next(self):
+        """Until then an open page is right; from then on it asks again (web/lists.js)."""
+        with TemporaryDirectory() as temporary:
+            events.update(Path(temporary), fetch=fetch_events(), now=datetime(2026, 11, 26, tzinfo=timezone.utc))
+            saved = events.current(Path(temporary))
+        times = sorted({e[side] for e in saved["events"] for side in ("start", "end") if e[side]})
+        self.assertGreater(len(times), 3)
+        just_before = times[1] - timedelta(minutes=1)
+        self.assertEqual(events.next_change(saved, just_before), times[1].isoformat(timespec="minutes"))
+        self.assertEqual(events.next_change(saved, times[1]), times[2].isoformat(timespec="minutes"))
+        self.assertEqual(events.view(saved, None, now=just_before)["until"], times[1].isoformat(timespec="minutes"))
+        lineup = {"events": [], "lineups": [{"start": just_before, "end": None}]}
+        self.assertEqual(events.next_change(lineup, times[0]), just_before.isoformat(timespec="minutes"))
+        self.assertEqual((events.next_change(saved, times[-1]), events.next_change(None)), (None, None))
 
 
 if __name__ == "__main__":

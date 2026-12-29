@@ -247,7 +247,7 @@ class AppFileTests(Fixture):
 
     def test_the_app_and_the_computer_read_the_same(self):
         data = Path(os.environ["BOXSCAN_PHONE_FILE"]).read_bytes()
-        # The iPhone's test draws a row of mega level icons for the first one, the Android ones do not.
+        # Each of them draws a row of mega level icons for the first one. Android's opener works on a phone only.
         icons = sys.platform == "darwin" and "메가진화로".encode() in data
         scan = self.read(data, icons)
         self.assertEqual(scan["analysis"]["status"], "done", scan["error"] or scan["analysis"]["error"])

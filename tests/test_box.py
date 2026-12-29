@@ -1,5 +1,6 @@
 import json
 import re
+import sqlite3
 import threading
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from boxscan.box import review
 from boxscan.server import app
 from boxscan.server.app import create_app
 from boxscan.box.box import BoxStore, Conflict, merge
+from boxscan.files import storage_full
 from boxscan.store import JobStore
 
 from test_reference_level import CPM, IV, synthetic_reference
@@ -24,6 +26,18 @@ class BoxStoreTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.box = BoxStore(self.root)
+
+    def test_a_full_disk_is_said_and_changes_nothing(self):
+        """2026-12-29, a phone without any room left: SQLite had taken the change back by itself, taking it back once
+        more was an error, and that error hid the one that the user can do something about."""
+        kept = self.box.approve("scan", 0, {"species": "하나몬", "cp": 100}, SOURCE)["id"]
+        with self.assertRaises(sqlite3.OperationalError) as full, self.box._write() as db:
+            db.execute("DELETE FROM approvals")
+            db.execute("PRAGMA max_page_count = 1")  # never fewer than there are, so there is no room for another
+            db.execute("INSERT INTO growth_plan (data, updated_at) VALUES (?, '')", ("x" * 100_000,))
+        self.assertTrue(storage_full(full.exception), full.exception)
+        self.assertEqual([(entry["id"], entry["cp"]) for entry in self.box.list()], [(kept, 100)])
+        self.assertIsNotNone(self.box.approval("scan", 0))
 
     def test_new_entry_retry_returns_the_same_entry(self):
         first = self.box.approve("scan", 0, {"species": "하나몬", "cp": 100}, SOURCE)
@@ -339,6 +353,7 @@ class ApprovalApiTests(unittest.TestCase):
         self.store.create(self.scan_id, "합성.mp4")
         self.store.claim()
         self.store.finish(self.scan_id)
+        self.store.set_analysis(self.scan_id, "done")
         folder = self.store.root / self.scan_id
         folder.mkdir()
         individual = {"frames": [1, 2], "start_seconds": 0, "end_seconds": 2,

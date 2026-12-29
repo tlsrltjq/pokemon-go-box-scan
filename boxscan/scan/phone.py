@@ -30,6 +30,7 @@ MAX_PART_BYTES = 30 * 1024 ** 2
 MAX_LINES = 400  # of text on one screen
 BROKEN = "스캔 파일이 깨졌거나 휴대폰 앱이 만든 파일이 아닙니다. 휴대폰 앱에서 다시 보내 주세요."
 NEWER = "이 컴퓨터의 박스 스캔이 모르는 버전의 스캔 파일입니다. 박스 스캔을 업데이트한 뒤 다시 올려 주세요."
+UNWRITTEN = "스캔을 풀어 저장하지 못했습니다. 저장 공간이 모자라지 않은지 확인한 뒤 다시 열어 주세요."
 EMPTY = "스캔 파일에 읽은 화면이 없습니다. 휴대폰 앱에서 게임 화면이 읽히는지 확인하고 다시 스캔해 주세요."
 
 
@@ -58,7 +59,10 @@ def unpack(folder: Path) -> dict:
 
     def write(name: str, data: bytes) -> None:
         written.append(folder / name)
-        written[-1].write_bytes(data)
+        try:
+            written[-1].write_bytes(data)
+        except OSError as error:  # nothing is wrong with the file: its owner must not throw it away
+            raise ScanFileError(UNWRITTEN) from error
 
     try:
         if source.stat().st_size > MAX_BYTES:

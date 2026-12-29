@@ -25,8 +25,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from ..files import storage_full
+
 IN_PATH = re.compile(r"{(\w+)}")
 NO_BODY = {204, 205, 304}
+FULL = "저장 공간이 모자라 저장하지 못했습니다. 저장 공간을 비운 뒤 다시 해 주세요."
 # The same texts are read and refused as before (compared with FastAPI 0.162.4 on 2026-12-24): Python's own
 # int() and UUID() take more (other scripts' digits, hyphens anywhere), and a number may end in ".0".
 WHOLE = re.compile(r"\s*([+-]?[0-9]+(?:_[0-9]+)*)(?:\.0+)?\s*")
@@ -90,6 +93,14 @@ async def http_error(_request: Request, error: HTTPException) -> Response:
     if error.status_code in NO_BODY:
         return Response(status_code=error.status_code, headers=error.headers)
     return JSONResponse({"detail": error.detail}, status_code=error.status_code, headers=error.headers)
+
+
+async def write_error(_request: Request, error: Exception) -> Response:
+    """A full disk or phone is said, as the user can do something about it. Any other error is the program's own: it
+    goes to the log, and the answer is a 500."""
+    if not storage_full(error):
+        raise error
+    return JSONResponse({"detail": FULL}, status_code=507)
 
 
 def reader(annotation):

@@ -1,24 +1,15 @@
 package app.boxscan.phone
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -27,115 +18,77 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.boxscan.core.Manifest
+import app.boxscan.core.Measurements
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** A saved scan: what is in it, how to bring it to the computer, and how the phone held up. */
+/** A scan's file: what is in it, how to bring it to a computer, and how the phone held up. */
 @Composable
-fun SavedScanScreen(model: ScanModel, scan: SavedScan, onShare: () -> Unit, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val report = remember(scan.id) { Report(scan.manifest) }
-    var asking by remember { mutableStateOf(false) }
-    var copied by remember(scan.id) { mutableStateOf(false) }
+fun SavedScanScreen(program: Program, name: String, doors: Doors) {
+    val model = program.model
+    val scan = model.saved.firstOrNull { it.id == name }
     // The message says how this scan ended. Once the screen is left it has been read.
-    DisposableEffect(Unit) { onDispose { model.message = null } }
+    DisposableEffect(name) { onDispose { model.message = null } }
 
-    Column(Modifier.fillMaxSize().background(colours.ground)) {
-        TopBar(colours.ground) {
-            BackControl(onBack)
-            Text(scan.title, Modifier.weight(1f).padding(end = 8.dp).semantics { heading() }, style = Type.headline)
-        }
-        Rule()
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar(program.rows.firstOrNull { it.id == name }?.title ?: "스캔", program::back)
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PageContent {
-                model.message?.let { Notice(it) }
-                if (scan.manifest.pokemon.isEmpty()) {
-                    Notice(
-                        "포켓몬 화면을 하나도 읽지 못했습니다. ‘앱 하나’를 공유했다면 포켓몬 GO를 골랐는지, " +
-                            "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요.",
-                    )
-                }
-                Card(title = scan.summary) {
-                    PokemonList(scan.manifest.pokemon)
-                    MainButton("컴퓨터로 보내기", onClick = onShare)
-                    Text(
-                        "같은 Wi-Fi에서 이 휴대폰의 브라우저로 박스 스캔 웹을 열고 ‘녹화 영상 올리기’에서 이 파일을 고르면 됩니다. " +
-                            "파일 고르는 창의 메뉴에 ‘박스 스캔’이 있습니다. 퀵 쉐어나 메신저로 보내도 됩니다. " +
-                            "박스에는 컴퓨터에서 확인한 뒤 저장됩니다.",
-                        color = colours.quiet,
-                        style = Type.footnote,
-                    )
-                }
-                Card(title = "시험 기록") {
-                    report.items.forEach { ReportRow(it) }
-                    QuietButton(
-                        if (copied) "복사했습니다" else "기록 복사",
-                        onClick = {
-                            val clip = ClipData.newPlainText("박스 스캔 시험 기록", report.text)
-                            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-                            copied = true
-                        },
-                    )
-                }
-                QuietButton(
-                    "이 스캔 지우기",
-                    onClick = { asking = true },
-                    colour = colours.danger,
-                    alignment = Alignment.Center,
-                )
-            }
+            if (scan != null) PageContent { Record(program, scan, doors) }
         }
-    }
-    if (asking) {
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        asking = false
-                        model.delete(scan)
-                    },
-                ) { Text("지우기", color = colours.danger, style = Type.body, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { asking = false }) { Text("취소", color = colours.accent, style = Type.body) }
-            },
-            text = { Text("이 스캔을 지울까요? 되돌릴 수 없습니다.", style = Type.body) },
-            containerColor = colours.surface,
-            textContentColor = colours.words,
-        )
     }
 }
 
-/** The way back to the list of scans. The phone's own back button or gesture does the same. */
 @Composable
-private fun BackControl(onBack: () -> Unit) {
-    Row(
-        Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onBack).heightIn(min = 48.dp)
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Chevron(colours.accent, back = true)
-        Text("뒤로", color = colours.accent, style = Type.body)
+private fun Record(program: Program, scan: SavedScan, doors: Doors) {
+    val report = remember(scan.id) { Report(scan.manifest) }
+    var deleting by remember { mutableStateOf(false) }
+    program.model.message?.let { Notice(it) }
+    if (scan.manifest.pokemon.isEmpty()) {
+        Notice(
+            if (scan.manifest.measured.recording == null) {
+                "포켓몬 화면을 하나도 읽지 못했습니다. ‘앱 하나’를 공유했다면 포켓몬 GO를 골랐는지, " +
+                    "포켓몬마다 상세 화면을 1~2초 보여 주었는지 보고 다시 스캔해 주세요."
+            } else {
+                "이 영상에서 포켓몬 화면을 하나도 읽지 못했습니다. 포켓몬 GO를 찍은 화면 녹화인지, " +
+                    "포켓몬마다 상세 화면을 1~2초 보여 주었는지 봐 주세요."
+            },
+        )
+    }
+    Card(title = scan.summary) {
+        PokemonList(scan.manifest.pokemon)
+        MainButton("컴퓨터로 보내기", onClick = { doors.send(scan.file) })
+        Text(
+            "컴퓨터의 박스에도 넣을 때만 보내면 됩니다. 이 휴대폰의 박스와 컴퓨터의 박스는 따로입니다. " +
+                "같은 Wi-Fi에서 이 휴대폰의 브라우저로 박스 스캔 웹을 열고 ‘녹화 영상 올리기’에서 이 파일을 고르면 됩니다. " +
+                "파일 고르는 창의 메뉴에 ‘박스 스캔’이 있습니다. 퀵 쉐어나 메신저로 보내도 됩니다.",
+            color = colours.quiet,
+            style = Type.footnote,
+        )
+    }
+    Card(title = "시험 기록") {
+        report.items.forEach { ReportRow(it) }
+        CopyButton("기록 복사", report.text)
+    }
+    QuietButton(
+        "이 스캔 지우기", onClick = { deleting = true }, colour = colours.danger, alignment = Alignment.Center,
+    )
+    if (deleting) {
+        val row = program.rows.firstOrNull { it.id == scan.id } ?: ScanRow(scan, null, done = false)
+        DeleteScan({ program.delete(listOf(row)) }) { deleting = false }
     }
 }
 
@@ -188,28 +141,29 @@ private fun Verdict(good: Boolean) {
     }
 }
 
-/** The measurements as answers to the four things the first version has to find out. */
+/** The measurements as answers to the four things the first version has to find out. A recording has others. */
 class Report(private val manifest: Manifest) {
     /** `good` is null when there was nothing to judge. */
     data class Item(val question: String, val answer: String, val good: Boolean?)
 
-    val items: List<Item>
+    val items: List<Item> = manifest.measured.recording?.let(::ofRecording) ?: ofScan()
 
-    init {
+    /** How the text was read, after the words that say how often. */
+    private fun reading(often: String): List<String> {
         val m = manifest.measured
-        val reading = mutableListOf("게임 뒤에서 ${m.textRunsBehind}번 읽음")
+        val reading = mutableListOf(often)
         if (m.textRuns > 0) {
             reading += "한 번에 평균 ${(m.textSeconds / m.textRuns).short}초, 가장 느릴 때 ${m.textSlowest.short}초"
         }
         reading += "실패 ${m.textFailures}번"
-        if (m.textWaiting > 2) reading += "가장 밀렸을 때 ${m.textWaiting}장"
+        // A recording waits for the reader.
+        if (m.recording == null && m.textWaiting > 2) reading += "가장 밀렸을 때 ${m.textWaiting}장"
         m.textError?.let { reading += "오류: $it" }
+        return reading
+    }
 
-        val capture = mutableListOf("받은 화면 ${m.screens}장")
-        capture += if (m.pauses == 0) "멈춘 적 없음" else "${m.pauses}번 멈춤, 가장 길게 ${m.longestPause.short}초"
-        capture += "끝난 까닭: ${m.stopped ?: "모름"}"
-        capture += listOfNotNull(m.device, m.source, m.screenFormat)
-
+    private fun heat(): Item {
+        val m = manifest.measured
         val heat = mutableListOf(if (m.heat.isEmpty()) "발열 기록 없음" else "발열 " + m.heat.joinToString(" → "))
         val start = m.batteryStart
         val end = m.batteryEnd
@@ -221,6 +175,38 @@ class Report(private val manifest: Manifest) {
         heat += "CPU 평균 ${m.processorAverage}%" +
             (if (m.processorBusiest > 0) ", 가장 바쁜 1분 ${m.processorBusiest}%" else "")
         heat += "메모리 최대 ${m.memoryMegabytes}MB"
+        // Of the names for heat (보통, 조금 따뜻함, 따뜻함, 뜨거움, 매우 뜨거움) the last two need a look.
+        return Item(
+            "뜨거워지거나 배터리가 많이 닳았나", heat.joinToString(" · "), m.heat.none { it.endsWith("뜨거움") },
+        )
+    }
+
+    private fun ofRecording(recording: Measurements.Recording): List<Item> {
+        val m = manifest.measured
+        val took = recording.took
+        val film = listOfNotNull(
+            "${recording.size}, ${recording.length.spelled}",
+            "${manifest.seconds.spelled}까지 읽음",
+            if (took == null) "도중에 앱이 꺼져 걸린 시간은 모름" else "읽는 데 ${took.spelled}",
+            "끝난 까닭: ${m.stopped ?: "모름"}",
+            m.device,
+        )
+        return listOf(
+            Item(
+                "글자를 읽었나", reading("${m.textRuns}번 읽음").joinToString(" · "),
+                m.textRuns > 0 && m.textFailures == 0,
+            ),
+            Item("영상을 얼마나 빨리 읽었나", film.joinToString(" · "), took?.let { it <= manifest.seconds }),
+            heat(),
+        )
+    }
+
+    private fun ofScan(): List<Item> {
+        val m = manifest.measured
+        val capture = mutableListOf("받은 화면 ${m.screens}장")
+        capture += if (m.pauses == 0) "멈춘 적 없음" else "${m.pauses}번 멈춤, 가장 길게 ${m.longestPause.short}초"
+        capture += "끝난 까닭: ${m.stopped ?: "모름"}"
+        capture += listOfNotNull(m.device, m.source, m.screenFormat)
 
         // A single picture without the CP is common: the Pokémon moves in front of it. Covered is a CP that was not
         // on any of a Pokémon's pictures.
@@ -233,15 +219,14 @@ class Report(private val manifest: Manifest) {
         )
         // A window that did not open covers nothing, and without a Pokémon there was nothing to cover.
         val judged = m.windowSize != null && pokemon.isNotEmpty()
-        items = listOf(
+        return listOf(
             Item(
-                "게임 뒤에서 글자를 읽었나", reading.joinToString(" · "),
+                "게임 뒤에서 글자를 읽었나", reading("게임 뒤에서 ${m.textRunsBehind}번 읽음").joinToString(" · "),
                 m.textRunsBehind > 0 && m.textFailures == 0 && m.textWaiting <= BEHIND,
             ),
             // A screen is on for one or two seconds, so none is lost in a pause shorter than that.
             Item("끊기지 않았나", capture.joinToString(" · "), m.longestPause < 1 && m.screens > 0),
-            // Of the names for heat (보통, 조금 따뜻함, 따뜻함, 뜨거움, 매우 뜨거움) the last two need a look.
-            Item("뜨거워지거나 배터리가 많이 닳았나", heat.joinToString(" · "), m.heat.none { it.endsWith("뜨거움") }),
+            heat(),
             Item(
                 "작은 창이 글자를 가렸나", covered.joinToString(" · "),
                 if (judged) withoutCP * 10 <= pokemon.size && m.appraisedUnread * 10 <= m.appraised else null,
