@@ -145,7 +145,7 @@ struct TrialView: View {
                 Fact("켜는 데", "\((started.loading + started.preparing).plain)초")
                 Fact("데이터", started.seed.words)
             }
-            Text("컴퓨터에서 쓰는 계산 코드가 이 아이폰 안에서 그대로 돕니다. 인터넷도 컴퓨터도 쓰지 않습니다.")
+            Text("컴퓨터에서 쓰는 계산 코드가 이 아이폰 안에서 그대로 돕니다. 계산에는 인터넷도 컴퓨터도 쓰지 않습니다.")
                 .font(.footnote)
                 .foregroundStyle(Color.quiet)
         }

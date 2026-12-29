@@ -33,7 +33,7 @@ struct SettingsView: View {
                 NavigationLink("추천 계산 시험", value: Program.Screen.trial)
                 LabeledContent("버전", value: ScanModel.version)
             } footer: {
-                Text("로그인이 없고, 읽은 것은 밖으로 보내지 않습니다. 앱은 인터넷에 접속하지 않습니다.")
+                Text("로그인이 없고, 읽은 것은 밖으로 보내지 않습니다. 인터넷은 보스, 이벤트, 필드 리서치, 출시 목록을 새로 받을 때만 씁니다. 앱을 보고 있는 동안 목록이 오래되면 저절로 받으며, 보통 하루에 1 MB가 되지 않습니다.")
             }
             .listRowBackground(Color.surface)
         }
@@ -118,7 +118,7 @@ struct SettingsView: View {
         } header: {
             Text("이 아이폰의 데이터")
         } footer: {
-            Text("이 앱의 박스는 컴퓨터의 박스와 따로입니다. 컴퓨터의 지금 박스를 가져오려면 컴퓨터에서 만든 백업 파일을 아이폰으로 보낸 뒤 ‘백업과 복원’에서 고르세요. 보스 목록과 일정은 앱을 다시 설치할 때 새것으로 바뀌고 박스는 그대로 남습니다.")
+            Text("이 앱의 박스는 컴퓨터의 박스와 따로입니다. 컴퓨터의 지금 박스를 가져오려면 컴퓨터에서 만든 백업 파일을 아이폰으로 보낸 뒤 ‘백업과 복원’에서 고르세요. 앱을 업데이트하면 게임의 기준 데이터만 새것으로 바뀌고 박스는 그대로 남습니다. 앱을 지우면 박스도 지워지니 먼저 백업해 두세요.")
         }
         .listRowBackground(Color.surface)
     }
