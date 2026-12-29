@@ -19,6 +19,8 @@
 
 `data/` 폴더 전체는 `.gitignore`에 들어 있어 커밋되지 않습니다.
 
+**이 자료를 담아 만든 휴대폰 앱은 자기 휴대폰에만 넣습니다.** 자료마다 다시 나눠 줘도 되는지와, 공개판에서 바꿀 수 있는 출처는 [android-release.md](android-release.md) 2장에 있습니다.
+
 ## Mac에서 한 번에 받기
 
 ```sh
@@ -46,7 +48,7 @@ uv run --locked python -m boxscan serve
 - 받은 원본과 정리한 `reference.json`, 받은 시각·주소·SHA-256이 담긴 `manifest.json`을 버전 폴더에 두고 `data/reference/current`가 쓰는 버전을 가리킵니다. 새 자료가 검사를 통과하지 못하면 이전 버전을 계속 씁니다.
 - 앱을 업데이트한 뒤에는 내려받지 않고 정리 파일만 다시 만드는 `reference rebuild`로 충분한 경우가 많습니다(메가 설정, 회피 설정처럼 새로 읽는 값이 생겼을 때).
 - 게임 마스터는 게임 파일에서 추출한 비공식 자료이고 저장소에는 교육용이라고만 적혀 있습니다. PokeMiners 게임 마스터가 2026-08-29 이후 갱신되지 않아 2026-11-15에 alexelgt로 바꿨습니다.
-- 재배포 조건은 확인하지 않았습니다. 그래서 저장소에 넣지 않고 사용자가 직접 받게 합니다.
+- 재배포 조건(2026-12-29 확인): alexelgt/game_masters와 pogoapi.net에는 사용권이 없어 다시 나눠 줘도 된다고 볼 수 없습니다. PokeAPI는 BSD-3이라 고지문을 넣으면 됩니다. 그래서 저장소에 넣지 않고 사용자가 직접 받게 합니다.
 
 ### 현재 레이드·맥스배틀 보스
 
@@ -57,16 +59,19 @@ uv run --locked python -m boxscan serve
 
 - 출처: [pokemon-go-api](https://github.com/pokemon-go-api/pokemon-go-api). LeekDuck 레이드 보스 페이지와 Snacknap 맥스배틀 목록을 다시 정리한 자료이며, 하루 약 8번 갱신됩니다.
 - 최근 20개 버전을 남기고, 실패하면 이전 목록을 씁니다. 다른 공급원과의 비교는 README의 `지금 열린 레이드`에 있습니다.
-- 재배포·상업 이용 조건은 확인하지 않았습니다.
+- 재배포 조건(2026-12-29 확인): 저장소에 사용권이 없고 `composer.json`에는 독점이라고 적혀 있습니다. 원천인 Snacknap의 약관은 긁어 가기를 금지합니다. 다시 나눠 줄 수 없는 것으로 봅니다.
 
 ### 이벤트 달력
 
 | 파일 | 주소 |
 | --- | --- |
 | `events.json` | https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/events.json |
+| `research.json`(필드 리서치, `data/research/`에 저장) | https://raw.githubusercontent.com/bigfoott/ScrapedDuck/data/research.json |
+| `raid-lineups.json` | https://leekduck.com/raids/manifest.json |
+| 7일 안의 이벤트 안내 페이지(15개까지) | https://leekduck.com/ 아래의 그 이벤트 페이지 |
 
 - 출처: [ScrapedDuck](https://github.com/bigfoott/ScrapedDuck). LeekDuck 이벤트 목록을 LeekDuck의 허락을 받아 정리한 자료입니다.
-- 이용 조건: ScrapedDuck·LeekDuck 출처 표시, 유료화·광고 수익 금지. 화면 아래에 출처를 표시합니다. 개인 사용에는 문제가 없지만 유료 앱에는 쓸 수 없습니다.
+- 이용 조건: ScrapedDuck·LeekDuck 출처 표시, 유료화·광고 수익 금지. 화면 아래에 출처를 표시합니다. 개인 사용에는 문제가 없지만 유료 앱에는 쓸 수 없습니다. 아래 두 줄은 LeekDuck에서 직접 읽는 것이라 ScrapedDuck이 받은 허락에 들어가지 않습니다. LeekDuck에는 다시 써도 된다는 조건이 적혀 있지 않습니다(2026-12-29 확인).
 - `레이드 추천`과 `이벤트` 화면은 저장된 달력과 저장된 보스 목록을 현지 시각으로 맞춰 보고 어긋나면 알립니다. 이때도 내려받지 않습니다(README `목록과 달력 맞춰 보기`).
 - 최근 10개 버전을 남기고, 실패하면 이전 달력을 씁니다. 달력 항목을 누르면 LeekDuck 안내 페이지가 브라우저 새 탭으로 열립니다(사용자가 누를 때만).
 
