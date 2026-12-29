@@ -625,7 +625,11 @@ class ScanModel(private val context: Context) {
 /** "12월 23일 (화) 오후 2:05" */
 val Instant.asTitle: String get() = atZone(ZoneId.systemDefault()).format(DAY)
 
+/** "12월 23일 오후 2:05": beside the buttons of a bar there is no room for the day of the week in large letters. */
+val Instant.asShortTitle: String get() = atZone(ZoneId.systemDefault()).format(SHORT_DAY)
+
 private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M월 d일 (E) a h:mm", Locale.KOREAN)
+private val SHORT_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M월 d일 a h:mm", Locale.KOREAN)
 
 val Checklist.Screen.title: String
     get() = when (this) {

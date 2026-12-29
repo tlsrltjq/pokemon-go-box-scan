@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -118,12 +119,15 @@ val colours: Palette
 
 /** The iPhone app's text styles. The sizes are in sp, so they follow the font size chosen on the phone. */
 object Type {
-    val title = TextStyle(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
-    val headline = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 16.sp, lineHeight = 23.sp)
-    val subheadline = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
-    val footnote = TextStyle(fontSize = 13.sp, lineHeight = 19.sp)
-    val caption = TextStyle(fontSize = 12.sp, lineHeight = 17.sp)
+    /** Lines break between words, as the pages' do (style.css), not within one. Before Android 13 this does nothing. */
+    private val words = TextStyle(lineBreak = LineBreak.Simple.copy(wordBreak = LineBreak.WordBreak.Phrase))
+
+    val title = words.copy(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+    val headline = words.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+    val body = words.copy(fontSize = 16.sp, lineHeight = 23.sp)
+    val subheadline = words.copy(fontSize = 14.sp, lineHeight = 20.sp)
+    val footnote = words.copy(fontSize = 13.sp, lineHeight = 19.sp)
+    val caption = words.copy(fontSize = 12.sp, lineHeight = 17.sp)
 }
 
 /** The app's colours and text around its screens. */

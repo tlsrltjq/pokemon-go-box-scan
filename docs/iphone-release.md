@@ -153,8 +153,8 @@ gh run list --workflow=iphone.yml --limit 3
 ```
 
 - **나와야 하는 것:** `completed success … main push` 꼴의 줄. 맨 위가 지금 커밋의 것입니다.
-- **통과:** 지금 커밋의 줄이 `success`입니다. **2026-12-29:** PC의 작업과 합친 `7dcc93b`가 `success`였습니다(`52523650145`, 26분). 그 뒤의 것은 모두 15분 만에 `failure`가 됐는데, 앱을 만들어 보지도 못한 것입니다. GitHub에 남는 Mac이 없었습니다.
-- **안 되면:** `gh run view 번호`로 까닭을 봅니다. `The job was not acquired by Runner of type hosted even after multiple attempts`이거나 `cancelled`이면 GitHub에 남는 Mac이 없었던 것이니 `gh run rerun 번호 --failed`로 다시 부탁합니다. 그 밖의 `failure`는 `gh run view 번호 --log-failed`로 봅니다. 화면 사진과 앱이 한 말은 `gh run download 번호 -n python-in-app`으로 받습니다. `gh`가 없으면 GitHub 웹의 Actions에서 같은 것을 봅니다.
+- **통과:** 지금 커밋의 줄이 `success`입니다. **2026-12-29:** PC의 작업과 합친 `7dcc93b`가 `success`였습니다(`52523650145`, 26분). 그 뒤 `8cafb07`까지 여덟 번은 모두 `failure`입니다. 일곱 번은 GitHub에 남는 Mac이 없어 15분 만에 시작도 못 하고 끝났습니다. 한 번(`c8d6f74`, `52548007463`)은 Mac을 받아 돌았고 앱의 자체 시험이 실패했습니다. 앱이 아니라 시험의 문제였고 고쳤습니다(6.2). 서명 없는 앱의 빌드와 점검(8장)은 그때 통과했습니다.
+- **안 되면:** `gh run view 번호`로 까닭을 봅니다. `The job was not acquired by Runner of type hosted even after multiple attempts`이거나 `cancelled`이면 GitHub에 남는 Mac이 없었던 것이니 `gh run rerun 번호 --failed`로 다시 부탁합니다. 목록에는 둘 다 `failure`로만 나오므로 번호마다 봅니다. 그 밖의 `failure`는 `gh run view 번호 --log-failed`로 봅니다. 화면 사진과 앱이 한 말은 `gh run download 번호 -n python-in-app`으로 받습니다. `gh`가 없으면 GitHub 웹의 Actions에서 같은 것을 봅니다.
 
 ## 2. 안드로이드에서 한 일과 아이폰에서 한 일
 
@@ -261,6 +261,9 @@ gh run list --workflow=iphone.yml --limit 3
 | `6e896cb` | 남에게 줄 앱에 만든 사람의 폴더 이름이 남았는지 살피기 | 8.2 |
 | `6e03fc7` | 다시 읽은 화면이 비거나 맨 위로 가지 않고 보던 자리에 있기 | 3.5 |
 | `362919d` | 확인 화면의 제목에서 시각이 잘리지 않게 하기 | 3.5 |
+| `ff69e48` | 멈춘 보스 목록을 이어서 계산해도 고른 날씨와 인원 지키기 | 3.5, 4.3 |
+| `ae9dc0c` | 드물게 실패하던 백업 표시의 시험 고치기 | 6.1 |
+| `0463982` | 느린 Mac에서도 계산 멈추기를 시험하게 하고, GitHub 검사의 시간 한도를 60분으로 늘리기 | 1.6, 6.2 |
 
 ## 3. 안드로이드에서 찾은 결함이 아이폰에도 있나
 
@@ -289,7 +292,7 @@ grep -n buildConfiguration ios/BoxScan.xcodeproj/xcshareddata/xcschemes/BoxScan.
   grep -a 'SELFTEST file of' ~/boxscan-check/first/selftest.txt
   ```
 
-- **나와야 하는 것:** 백업이 아니라는 답(400번대)과 메모리: `SELFTEST file of 60 MB: 422 … memory 190 -> 371 MB`(2026-12-30).
+- **나와야 하는 것:** 백업이 아니라는 답(400번대)과 메모리: `SELFTEST file of 60 MB: 422 … memory 271 -> 451 MB`(2026-12-30).
 - **통과:** 보내기 전보다 200 MB 넘게 늘지 않습니다. 넘으면 자체 시험이 멈춥니다. 시뮬레이터는 메모리가 모자라도 앱을 끄지 않으므로 숫자로 봅니다. 실제 아이폰에서는 큰 백업을 골라 봅니다(11장).
 - **안 되면:** 남은 복사는 웹 창이 준 조각을 모을 때 한 번(`WebScreen.swift`), Python의 것으로 옮길 때 한 번(`PythonHost.m`)입니다. 거기서 줄입니다.
 
@@ -347,6 +350,7 @@ grep -a 'SELFTEST scan of' ~/boxscan-check/first/selftest.txt
 | `파일` 앱에서 넣거나 지운 스캔이 앱으로 돌아와도 목록에 그대로였다 | `e70baa1` | 해당 없다 |
 | 박스나 데이터만 바꿔 다시 만든 앱은 서명이 맞지 않았다 | `d819521` (8.1) | 해당 없다 |
 | 확인 화면의 제목에서 시각이 잘렸다(`12월 30일 (수) 오전 1…`) | `362919d` | 해당 없다 |
+| 날씨나 인원을 바꾼 보스 목록을 멈췄다가 `이어서 계산`을 누르면, 화면을 처음부터 다시 읽어 조건이 `날씨 없음`과 `혼자`로 돌아갔다. 이제 열려 있던 화면이 남은 보스만 묻는다(`WebScreen.swift`의 `freshen`). 레이드로 봤다. 맥스배틀은 같은 코드지만 지어낸 데이터에 맥스 보스가 없어 보지 못했다 | `ff69e48` | **볼 것.** 같은 방법으로 이어 간다(`WebTab.kt`의 `stopCalculating`과 `freshen`). 돌려 보지는 않았다 |
 | 앱을 켜 둔 채 글자 크기를 바꾸면, 위 막대의 작은 제목이 화면의 제목과 함께 보였다 | `1f24554` | 해당 없다 |
 | 휴대폰 폭에서 줄이 낱말 가운데서 바뀌었다(`다음 레이/드`). 큰 글자에서는 기술 이름과 단추의 글도 잘렸다 | `8dc5f34` | **볼 것.** 함께 쓰는 `style.css`를 고쳤다 |
 | 박스나 배틀을 아래로 내려 보다가 스캔을 저장하고 돌아오면, 화면이 비거나 맨 위로 가 있었다. 다시 읽는 화면이 처음에 짧으면 WebKit이 보던 자리로 돌아가지 못하고, 전에 보던 곳만 그린다. 이제 앱이 보던 자리를 지킨다(`WebScreen.swift`의 `settle`) | `6e03fc7` | **볼 것.** 안드로이드의 웹 창은 다른 부품이라 같은 일은 없을 것으로 본다. 돌려 보지는 않았다 |
@@ -386,7 +390,7 @@ grep -rn '인터넷' ios --include='*.swift'
 | | |
 | --- | --- |
 | 어디 | `Calculations.swift`: 지금 도는 계산을 알고, 0.4초마다 어디까지 했는지 묻고, 멈춘다. `Engine.swift`의 `progress`와 `giveUp`, `Program.swift`의 `share`, `stopWork`, `goOn`, 막대는 `AppTabs.swift`, 어느 요청이 추천인지는 `Place.swift`의 `calculates` |
-| 멈추면 | 같은 탭에서 다른 화면을 열거나 `취소`를 누르면 Python의 계산까지 멈춘다. 다른 탭에 다녀오는 동안에는 이어진다. 끝난 보스의 결과는 남는다. 그날의 보스들을 계산하다 멈추면 `추천 계산을 멈췄습니다 · 이어서 계산`이 8초 동안 나오고, `배틀`을 다시 눌러도 남은 보스부터 이어진다 |
+| 멈추면 | 같은 탭에서 다른 화면을 열거나 `취소`를 누르면 Python의 계산까지 멈춘다. 다른 탭에 다녀오는 동안에는 이어진다. 끝난 보스의 결과는 남는다. 그날의 보스들을 계산하다 멈추면 `추천 계산을 멈췄습니다 · 이어서 계산`이 8초 동안 나오고, `배틀`을 다시 눌러도 남은 보스부터 이어진다. 고른 날씨와 인원은 그대로다 |
 | 시험 | `PlaceTests.testWhatCanTakeLong`. 6.2가 모든 날씨 비교와 그날의 보스를 시작하고 멈춘 뒤 다음 계산이 걸린 시간을 적는다(사진 `calculating.png`, `stopped.png`) |
 
 ### 4.4 저장 공간이 꽉 찼을 때
@@ -679,7 +683,7 @@ ls "$D/raid-bosses/cache" | wc -l
 
 - **나와야 하는 것:** 끝에 `Executed 57 tests, with 0 failures`. **2026-12-30:** 그렇게 나왔고 건너뛴 것도 없습니다.
 - **통과:** 실패가 없고, 이 Mac에서는 건너뛴 것도 없습니다. GitHub에서는 Apple Vision을 쓰는 둘(`testAppleVisionReadsTheSame`, `testAppleVisionReadsItToo`)을 건너뜁니다.
-- **안 되면:** `testTextThatTakesMuchOfTheProcessorIsSpreadOut` 하나만 실패했으면 Mac이 한가할 때 다시 돌립니다. 시간을 재는 시험이라 다른 빌드와 겹치면 실패합니다. 2026-12-30에 한 번 그랬고, 다시 돌리니 모두 통과했습니다. `skipped`의 까닭은 바로 앞줄에 있습니다. 규칙이 다르다고 나오면 [iphone-app.md](iphone-app.md) 4장의 "규칙이 두 벌인 이유와 맞추는 방법"을 봅니다.
+- **안 되면:** `testTextThatTakesMuchOfTheProcessorIsSpreadOut` 하나만 실패했으면 Mac이 한가할 때 다시 돌립니다. 시간을 재는 시험이라 다른 빌드와 겹치면 실패합니다. 2026-12-30에 한 번 그랬고, 다시 돌리니 모두 통과했습니다. 드물게 실패하던 `testOnlyWhatComesAgainIsLeftOutOfABackup`은 고쳤습니다. macOS는 백업에서 빼는 표시를 켜 달라고 하면 잠시 뒤 한 번 더 켭니다. 시험이 켜자마자 끄니 꺼진 표시가 되살아났습니다. 이 Mac을 바쁘게 해 두고 돌리니 전의 시험은 360번 가운데 10번 실패했고, 고친 시험은 600번 모두 통과했습니다. 앱에는 켜자마자 끄는 일이 없습니다. `skipped`의 까닭은 바로 앞줄에 있습니다. 규칙이 다르다고 나오면 [iphone-app.md](iphone-app.md) 4장의 "규칙이 두 벌인 이유와 맞추는 방법"을 봅니다.
 
 ### 6.2 앱의 자체 시험
 
@@ -698,13 +702,13 @@ bash ios/simulator-test.sh ~/boxscan-check/first
   packages: anyio-4.16.0 certifi-2026.10.23 et_xmlfile-2.0.0 idna-3.20 openpyxl-3.1.5 starlette-1.10.0
   SELFTEST python 3.15.3 loading 0.57 preparing 0.36 compiled false home /p/… made-up true seed 300 box 300
   SELFTEST runs 200:0.24 200:0.23 200:0.24 party 6 memory 74MB
-  SELFTEST stopped: 26 of 45 bosses have no party; after 0.02 s the next calculation could begin
+  SELFTEST stopped: 45 of 45 bosses have no party; after 0.01 s the next calculation could begin
   SELFTEST text privacy: 10 parts, 26 paragraphs, read to the end in 3 steps, …
   SELFTEST text licences: 15 parts, 329 paragraphs, read to the end in 57 steps, …
   SELFTEST outside TypeError: Load failed
   SELFTEST refresh 502 …
   SELFTEST large 413 휴대폰 앱은 이렇게 큰 파일을 받지 않습니다.
-  SELFTEST file of 60 MB: 422 백업 파일(zip)을 열 수 없습니다. memory 190 -> 371 MB
+  SELFTEST file of 60 MB: 422 백업 파일(zip)을 열 수 없습니다. memory 271 -> 451 MB
   SELFTEST read again: raid left at 5014, now at 5014 of 10786, at most 11 without a letter
   SELFTEST scan of 2: box 300 -> 301, 2마리 중 1마리 저장
   SELFTEST recording 720×1560 of 18.00 s read in 2.55 s: 6 pictures, 0 not read, 2 Pokémon, 영상이 끝남
@@ -726,6 +730,8 @@ bash ios/simulator-test.sh ~/boxscan-check/first
 | this Mac has no iOS simulator | 1.3을 본다 |
 | `error: Python 준비가 안 됐습니다` 또는 `준비해 둔 Python이나 패키지가 지금 코드와 다릅니다` | `sh ios/python.sh --made-up`을 다시 한다 |
 | SELFTEST FAILED … | 뒤에 까닭이 있다. `selftest.txt`와 마지막 사진을 함께 본다 |
+
+**느린 Mac.** 2026-12-30에 `c8d6f74`의 GitHub 검사가 `the list does not say that it is being calculated: nothing`으로 실패했습니다. 이 Mac에서도 사진마다 9초씩 늦추니 같은 말로 멈췄습니다. 앞의 사진 네 장을 찍는 동안 그날의 보스 45마리가 모두 계산돼, 계산하는 중인지 볼 것이 남지 않은 것입니다. 28마리는 열려 있던 화면이, 17마리는 미리 계산(5.5)이 했습니다. GitHub의 기록에는 요청의 합계만 있어 그쪽에서 누가 몇 마리를 계산했는지는 모릅니다. 그 단계까지 GitHub의 Mac은 1분쯤, 이 Mac은 10초쯤 걸립니다. 이제 그 단계는 아직 아무도 묻지 않은 날씨로 목록을 묻고, 계산을 시작해서 멈출 때까지 사진을 찍지 않습니다. 고친 뒤에는 사진마다 9초씩 늦춰도 끝까지 통과했습니다. 앱만 느린 코어로 돌린 첫 실행도 통과했습니다(추천 하나에 0.8~0.9초, GitHub의 Mac은 0.6~0.9초). GitHub에서는 아직 돌지 않았습니다.
 
 녹화의 줄이 `Apple Vision cannot read here`이면 앱이 아니라 그 Mac의 문제입니다. 사용자의 Mac에서는 나오지 않아야 합니다.
 
@@ -1068,7 +1074,7 @@ done
 | 육성 목록 전체 / 첫 항목(6.6) | 32종에 82초 / 50초 | 재지 않음 | `육성 목록 뽑기`를 누르고 첫 항목과 `다 뽑았습니다`까지. 끝난 뒤 뜨거운지도 본다 | 잴 것 |
 | 모든 날씨 비교 / 취소한 뒤 다음 답 | 10초 / 0.1초 | 2.6초 / 0.02초 | `보스 직접 계산`. 취소는 탭 막대 위의 단추 | 잴 것 |
 | 18초짜리 녹화 읽기 | 9초 | 2.6~2.8초(그린 화면. GitHub의 Mac에서는 13초) | 비슷한 길이의 화면 기록. 시험 기록에 시간이 나온다 | 잴 것 |
-| 메모리: 모든 탭 / 추천 뒤 | 207~210 / 196~314 MB | 181 MB(지어낸 300마리) / 87~118 MB | `추천 계산 시험`의 `기록 복사` 마지막 줄 | 잴 것 |
+| 메모리: 모든 탭 / 추천 뒤 | 207~210 / 196~314 MB | 181 MB(지어낸 300마리. 6.2가 보스 45마리를 한 번 더 계산하게 고친 뒤로는 259 MB) / 87~118 MB | `추천 계산 시험`의 `기록 복사` 마지막 줄 | 잴 것 |
 | 10분 스캔의 발열과 배터리 | 가상 휴대폰이라 뜻이 없다 | 되지 않는다 | 시험 기록의 발열, 직접 적은 배터리 % | 잴 것 |
 
 아이폰은 ▶로 넣은 앱에서, 충전기를 빼고, 앱을 새로 켠 뒤에 잽니다. 미리 계산해 둔 보스는 바로 나옵니다. `그날의 레이드 보스 모두`와 `한 마리를 뺀 뒤`는 앱을 새로 넣었거나 박스를 바꾼 뒤 20초 안에 `배틀`을 열어 잽니다. 싸워 본 결과는 앱이 꺼지면 잊습니다. 앱을 껐다 켠 뒤에 한 마리를 빼면 처음만큼 걸립니다(시뮬레이터에서 5.5초).
@@ -1186,7 +1192,7 @@ done
 - [x] 이 작업이 든 판을 받았다 (1.2)
 - [x] 도구 버전이 맞다 (1.3)
 - [x] `sh ios/python.sh`를 다시 했고 패키지에 certifi가 있다 (1.4)
-- [ ] GitHub의 아이폰 검사가 이 커밋에서 초록이다 (1.6). `7dcc93b`에서는 초록이었다. 그 뒤로는 GitHub에 남는 Mac이 없어 돌지 못했다
+- [ ] GitHub의 아이폰 검사가 이 커밋에서 초록이다 (1.6). `7dcc93b`에서는 초록이었다. 그 뒤로는 한 번만 Mac을 받았고 자체 시험이 실패했다. 고친 시험은 GitHub에서 아직 돌지 않았다
 
 **시뮬레이터**
 

@@ -39,7 +39,7 @@ jobs:
   # The app needs Xcode 27; a phone is needed for everything about the screen capture and for the speed of a phone.
   app:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60  # a slow one has needed 9 minutes for the first build of the app alone
     env:
       BOXSCAN_PHONE_FILE: /tmp/made-up.boxscan
       BOXSCAN_RECORDING_FILE: /tmp/made-up.mov

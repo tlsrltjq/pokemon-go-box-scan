@@ -66,7 +66,7 @@ h2 { margin: 0 0 .6rem; font-size: 1.35rem; letter-spacing: -.01em; }
 h3 { letter-spacing: -.01em; }
 p { margin: .4rem 0 1rem; }
 /* Korean may break anywhere; a sentence reads better broken between words. A word that is wider than its place still breaks. */
-p, li, dd, label, .muted, .warn-text { word-break: keep-all; overflow-wrap: break-word; }
+h1, h2, h3, h4, p, li, dt, dd, label, .muted, .summary-meta, .warn-text { word-break: keep-all; overflow-wrap: break-word; }
 form, .card { background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none; }
 label { font-weight: 700; }
 input { display: block; width: 100%; margin-bottom: 1rem; font: inherit; color: inherit; }
@@ -656,7 +656,9 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 .entry-head .icon-button { align-self: start; width: 2.75rem; padding: 0; }
 .entry-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0; }
 .entry-actions button { min-height: 2.25rem; padding: .2rem .7rem; font-size: .84rem; }
-.entry-ivs { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) 1.5rem; align-items: center; gap: .3rem .6rem; font-size: .9rem; }
+/* The Android app makes only the letters larger, not a column that is given in rem: one of short labels grows with them. */
+.entry-ivs { display: grid; grid-template-columns: minmax(2.4rem, max-content) minmax(0, 1fr) minmax(1.5rem, max-content); align-items: center;
+  gap: .3rem .6rem; font-size: .9rem; }
 .entry-ivs .muted { margin: 0; font-size: inherit; }
 .entry-ivs .bar { height: 8px; }
 .entry-ivs b { text-align: right; }
@@ -801,8 +803,8 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 .party-table .avatar { --size: 2.1rem; margin-inline: auto; }
 .party-table small { display: block; font-size: .78rem; color: var(--muted); }
 /* Label and value lines: the opened boss card and the chosen Pokémon of 내 박스. */
-.facts { display: grid; grid-template-columns: 5.4rem minmax(0, 1fr); gap: .3rem .6rem; margin: .7rem 0; padding-top: .7rem; border-top: 1px solid var(--line);
-  font-size: .86rem; line-height: 1.4; }
+.facts { display: grid; grid-template-columns: minmax(5.4rem, max-content) minmax(0, 1fr); gap: .3rem .6rem; margin: .7rem 0; padding-top: .7rem;
+  border-top: 1px solid var(--line); font-size: .86rem; line-height: 1.4; }
 .facts dt { font-size: inherit; }
 .facts dd { min-width: 0; }
 .facts dd span { font-size: inherit; color: inherit; }
@@ -897,7 +899,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
   grid-template-areas: "no img who score box"; gap: .3rem .8rem; align-items: center; padding: .45rem .35rem;
   border-bottom: 1px solid var(--line); }
 .rank-row > .avatar { grid-area: img; }
-.rank-no { grid-area: no; font-weight: 700; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rank-no { grid-area: no; font-weight: 700; text-align: right; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rank-row.podium .rank-no { color: var(--text); font-size: 1.05rem; }
 .rank-who { grid-area: who; min-width: 0; }
 .rank-name { display: flex; flex-wrap: wrap; gap: .2rem .4rem; align-items: center; }

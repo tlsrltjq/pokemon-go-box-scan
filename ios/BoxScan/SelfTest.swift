@@ -122,7 +122,8 @@ struct SelfTest {
     }
 
     /// What takes long: today's bosses, and one boss in every weather. The user sees how far it is and stops first the
-    /// one that they have asked for, then the list; a press on the tab goes on with that.
+    /// one that they have asked for, then the list; a press on the tab goes on with that. There is no picture between
+    /// the start of a calculation and its stop: on a slow Mac that takes longer than the calculation.
     private func calculating(_ started: Engine.Started) async {
         let tab = program.tab(.battle), form = "document.querySelector('#raid-form')", first = "추천을 계산하는 중입니다"
         /// How many of today's bosses have this in the place of a party.
@@ -131,29 +132,45 @@ struct SelfTest {
                 String([...document.querySelectorAll('.boss-card .boss-outcome')].filter(end => end.textContent.includes('\(words)')).length)
                 """, in: tab)) ?? -1
         }
-        // The page is open since the moved address: opened again now, it would take the place of the one asked below.
-        guard await wait(60, { await cards("계산 중") > 1 && program.work?.words == first })
-        else { fail("the list does not say that it is being calculated: \(program.work?.words ?? "nothing")") }
-        // Sent as with the keyboard's return key, which the browser here keeps for the names that the field suggests. On a
-        // fast Mac one calculation takes too short for a picture, so the page asks for others at the same time.
-        _ = await text("""
+        /// Asks for the trial's boss in every weather and waits until the app says how far that is. Sent as with the
+        /// keyboard's return key, which the browser here keeps for the names that the field suggests. On a fast Mac one
+        /// calculation is over too soon, so the page asks for others at the same time: for more and more trainers.
+        func ask(_ trainers: Int) async {
+            _ = await text("""
+                (() => {
+                    const form = \(form), wanted = { species: '\(started.seed.boss)', tier: '\(started.seed.tier)' };
+                    document.querySelector('#manual-open').click();
+                    form.elements.species.value = wanted.species;
+                    form.elements.tier.value = wanted.tier;
+                    form.elements.trainers.value = '\(trainers)';
+                    form.elements.compare_weather.checked = true;
+                    form.elements.species.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+                    for (const more of [1, 2, 3, 4]) fetch('api/raid/recommend', { method: 'POST',
+                        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...wanted,
+                            trainers: \(trainers) + more, mega: 'off', rejoin_delay_s: 10, compare_weather: true }) });
+                    return '';
+                })()
+                """, in: tab)
+            guard await wait(120, { program.work.map { $0.progress.of == 8 && $0.progress.done > 0 } == true })
+            else { fail("it does not say how far the calculation is: \(program.work?.words ?? "nothing")") }
+        }
+        // The page is open since the moved address: opened again now, it would take the place of the one asked below. It
+        // may have its whole list by now, partly calculated ahead (battle/prewarm.py): when GitHub's Mac was slow with
+        // the pictures, nothing was left to wait for. So the list is asked for in a weather that nobody had it in yet.
+        guard await wait(30, { await text("""
             (() => {
-                const form = \(form), wanted = { species: '\(started.seed.boss)', tier: '\(started.seed.tier)' };
-                document.querySelector('#manual-open').click();
-                form.elements.species.value = wanted.species;
-                form.elements.tier.value = wanted.tier;
-                form.elements.compare_weather.checked = true;
-                form.elements.species.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
-                for (const trainers of ['2', '3', '4', '5']) fetch('api/raid/recommend', { method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ ...wanted, trainers, mega: 'off', rejoin_delay_s: 10, compare_weather: true }) });
-                return '';
+                const form = document.querySelector('#raids-form');
+                form.elements.weather.value = 'RAINY';  // it stays empty until the page knows the weathers
+                form.dispatchEvent(new Event('change'));
+                return form.elements.weather.value;
             })()
-            """, in: tab)
-        guard await wait(120, { program.work.map { $0.progress.of == 8 && $0.progress.done > 0 } == true })
-        else { fail("it does not say how far the calculation is: \(program.work?.words ?? "nothing")") }
+            """, in: tab) == "RAINY" })
+        else { fail("the list cannot be had in another weather") }
+        guard await wait(60, { await cards("계산 중") > 1 && program.work?.words == first })
+        else { fail("the list does not say that it is being calculated: \(program.work?.words ?? "nothing"),"
+                    + " \(await cards("계산 중")) of \(await cards("")) bosses wait") }
+        await ask(1)
         say("work [\(program.work?.words ?? "")]")
-        await picture("calculating")
         program.stopWork()
         guard await wait(10, { await text("""
             String(document.querySelector('#status').textContent === '\(Calculations.oneStopped)'
@@ -179,7 +196,13 @@ struct SelfTest {
             return some == all && waiting == 0 && failed == 0
         })
         else { fail("the list was not gone on with: \(await cards("계산하지 못함")) bosses have no party") }
+        guard await text("document.querySelector('#raids-form').elements.weather.value", in: tab) == "RAINY"
+        else { fail("the list was gone on with in another weather than the user's") }
         await picture("bosses")
+        await ask(6)
+        await picture("calculating")
+        guard await wait(120, { program.work == nil }) else { fail("the calculations do not end: \(program.work?.words ?? "")") }
+        _ = await text("(() => { document.querySelector('#manual-close').click(); return ''; })()", in: tab)
     }
 
     /// The two long texts behind the settings, every paragraph of them.
@@ -282,19 +305,25 @@ struct SelfTest {
         else { fail("the app offers a backup that it cannot bring back") }
     }
 
-    /// A page that was left far down is read again when something was changed elsewhere meanwhile, or when iOS has taken
-    /// its memory: it is all there, and where the user had left it.
+    /// A page is read again when something was changed elsewhere meanwhile, or when iOS has taken its memory: it is all
+    /// there, and where the user had left it, be it at its top or far down.
     private func returning() async {
         let end = NSSelectorFromString("_killWebContentProcess")  // for tests only
         for part in [Part.box, .battle] {
             let tab = program.tab(part), scroll = tab.view.scrollView
             program.choose(part)
-            for (share, taken) in [(1, false), (0.5, false), (0.5, true)] {
+            for (share, taken) in [(nil, false), (1, false), (0.5, false), (0.5, true)] as [(Double?, Bool)] {
                 guard await wait(60, { scroll.contentSize.height > 3 * scroll.bounds.height })
                 else { fail("the page \(tab.page) is too short for this") }
                 for _ in 0..<2 {  // the list of the box goes on when its end is seen
-                    scroll.contentOffset.y = (scroll.contentSize.height - scroll.bounds.height) * share
-                    await pause(1)
+                    guard let share else { break }
+                    guard await wait(20, {  // a page that was just read again is held for some seconds
+                        let there = (scroll.contentSize.height - scroll.bounds.height) * share
+                        scroll.contentOffset.y = there
+                        await pause(1)
+                        return abs(scroll.contentOffset.y - there) < 2
+                    })
+                    else { fail("the page \(tab.page) cannot be moved") }
                 }
                 let place = scroll.contentOffset.y
                 program.choose(.scan)

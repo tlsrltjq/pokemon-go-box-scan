@@ -114,9 +114,8 @@ class WalkTest {
     fun aPartyOnTheBattlePage() {
         val seed = program.started!!.seed
         val began = System.nanoTime()
-        main { program.open("raid?species=${Uri.encode(seed.boss)}&tier=${seed.tier}") }
-        val tab = program.tab(Part.Battle)
-        waitForPage(tab, "a party", "document.querySelectorAll('#party > *').length > 0", 120)
+        val boss = "raid?species=${Uri.encode(seed.boss)}&tier=${seed.tier}"
+        val tab = open(Part.Battle, boss, "document.querySelectorAll('#party > *').length > 0", 120)
         say("a party on the battle page after ${((System.nanoTime() - began) / 1e9).two} s")
         assertEquals(Part.Battle, main { program.part })
         assertEquals(Engine.ORIGIN, page(tab, "location.origin"))
@@ -135,14 +134,9 @@ class WalkTest {
     @Test
     fun aCalculationIsStopped() {
         val seed = program.started!!.seed
-        val tab = program.tab(Part.Battle)
         val form = "document.querySelector('#raid-form')"
-        main {
-            program.choose(Part.Battle)
-            tab.go("raid")
-        }
         val filled = listOf("weather", "tier").joinToString(" && ") { "$form.elements.$it.options.length > 1" }
-        waitForPage(tab, "the form", "$form && $filled")
+        val tab = open(Part.Battle, "raid", "$form && $filled")
         page(
             tab,
             """
@@ -186,9 +180,7 @@ class WalkTest {
 
     /** What a request of a page is answered: "200 …", with what the answer says when it is refused. */
     private fun answer(request: String): String {
-        val tab = program.tab(Part.Battle)
-        main { program.choose(Part.Battle) }
-        waitForPage(tab, "the battle page", "!!document.querySelector('#boss-list')")
+        val tab = open(Part.Battle, "raid", "document.querySelector('#boss-list')")
         page(
             tab,
             "window.walk = null; fetch($request)" +
@@ -248,12 +240,7 @@ class WalkTest {
         assumeTrue("Android does not say what stays within the phone", Build.VERSION.SDK_INT >= 31)
         val left = { TrafficStats.getUidTxBytes(Process.myUid()) - TrafficStats.getTxBytes("lo") }
         val before = left()
-        val tab = program.tab(Part.Battle)
-        main {
-            program.choose(Part.Battle)
-            tab.load(Engine.ORIGIN + program.home + "raid")
-        }
-        waitForPage(tab, "the battle page", "document.querySelectorAll('form').length > 0")
+        open(Part.Battle, "raid", "document.querySelectorAll('form').length > 0")
         Thread.sleep(12_000)  // it tries again every ten seconds
         val network = context.getSystemService(ConnectivityManager::class.java).activeNetwork
         val bytes = left() - before
@@ -265,9 +252,7 @@ class WalkTest {
     /** A file that a page offers is made by the app, which asks where to put it. */
     @Test
     fun aFileThatAPageOffers() {
-        main { program.choose(Part.Box) }
-        val tab = program.tab(Part.Box)
-        waitForPage(tab, "the box", "document.querySelectorAll('a[download]').length > 0")
+        val tab = open(Part.Box, "box", "document.querySelectorAll('a[download]').length > 0")
         // A backup with the pictures of scans would be too large to be handed out here, or to be taken back.
         assertEquals("true", page(tab, "document.querySelector('[name=with_scans]').closest('label').hidden"))
         page(tab, "document.querySelector('a[download]').click()")
@@ -329,6 +314,8 @@ class WalkTest {
         waitFor("the list to say so", 20) { program.rows.first { it.id == file.name }.read?.saved == 1 }
         val summary = main { program.rows.first { it.id == file.name }.summary }
         say("a scan of 2: the box had $before and has ${box()}, $summary")
+        // The next start lists it so too, before Python is there.
+        assertEquals(main { program.rows }, main { Program(context, app.engine, ScanModel(context)).rows })
         picture("saved")
         main { program.way = listOf(Program.Screen.Record(file.name)) }
         assertNotNull("no record", device.wait(Until.findObject(By.text("시험 기록")), 10_000))
@@ -417,15 +404,12 @@ class WalkTest {
     /** The phone's way back: out of a page's sheet, to the tab that a link came from, to the first tab. */
     @Test
     fun theWayBack() {
-        val tab = program.tab(Part.Box)
         val growth = program.tab(Part.Growth)
-        page(tab, "window.walk = 'the page before'")
         main {
             program.choose(Part.Growth)
             growth.go("rankings")
-            program.open("box")
         }
-        waitForPage(tab, "the box", "!window.walk && document.querySelectorAll('#pokemon li button').length > 0")
+        val tab = open(Part.Box, "box", "document.querySelectorAll('#pokemon li button').length > 0")
         page(tab, "document.querySelector('#pokemon li button').click()")
         waitForPage(tab, "the sheet", "document.querySelector('#entry-dialog').open")
         picture("entry")
@@ -509,13 +493,7 @@ class WalkTest {
     @Test
     fun everyPageOpens() {
         for (part in Part.entries - Part.Scan) for (page in part.pages) {
-            val tab = program.tab(part)
-            main {
-                program.choose(part)
-                tab.go(page.path)
-            }
-            val there = "location.pathname === '${program.home}${page.path}' && document.readyState === 'complete'"
-            waitForPage(tab, page.path, there)
+            val tab = open(part, page.path, "location.pathname === '${program.home}${page.path}'")
             val letters = settled(tab)
             assertEquals("in-app", page(tab, "document.documentElement.className"))
             assertEquals(page.path, emptyList<String>(), main { tab.problems.toList() })
@@ -529,7 +507,7 @@ class WalkTest {
     private fun settled(tab: WebTab): Int {
         var before = ""
         repeat(200) {
-            val now = page(tab, "document.body.innerText")
+            val now = page(tab, "document.body?.innerText")
             if (now == before && now.length > 15 && "불러오는 중" !in now) return now.length
             before = now
             Thread.sleep(300)
@@ -540,9 +518,7 @@ class WalkTest {
     /** Android takes the pages' process away when it needs the memory, for the game, say: they come back. */
     @Test
     fun aPageThatAndroidTookAwayComesBack() {
-        val tab = program.tab(Part.Box)
-        main { program.choose(Part.Box) }
-        waitForPage(tab, "the box", "!!document.querySelector('#box-count')")
+        val tab = open(Part.Box, "box", "document.querySelector('#box-count')")
         page(tab, "window.walk = 'before'")
         main { tab.crash() }
         waitForPage(tab, "the box again", "!!document.querySelector('#box-count') && !window.walk", 60)
@@ -572,6 +548,20 @@ class WalkTest {
         throw AssertionError("waited $seconds s for $what: $here")
     }
 
+    /**
+     * Opens a page as a link does, and waits until its scripts have run and `there` is true on it. Until it comes, the
+     * page before it in the tab still answers, and may be the same one: what a test does on that is lost.
+     */
+    private fun open(part: Part, address: String, there: String, seconds: Int = 60): WebTab {
+        val tab = program.tab(part)
+        // One may be on its way already: the box begins with the app.
+        if (main { tab.address } != null) waitForPage(tab, "the page before", "$WHOLE && location.host")
+        page(tab, "window.before = true")
+        main { program.open(address) }
+        waitForPage(tab, address, "!window.before && $WHOLE && $there", seconds)
+        return tab
+    }
+
     private fun waitForPage(tab: WebTab, what: String, script: String, seconds: Int = 60) {
         val end = System.nanoTime() + seconds * 1_000_000_000L
         while (System.nanoTime() < end) {
@@ -579,7 +569,7 @@ class WalkTest {
             Thread.sleep(150)
         }
         picture("late")
-        val words = page(tab, "document.body.innerText.slice(0, 600)")
+        val words = page(tab, "document.body?.innerText.slice(0, 600)")
         throw AssertionError("waited $seconds s for $what on ${tab.address}: $words ${tab.problems}")
     }
 
@@ -626,6 +616,7 @@ class WalkTest {
 
     private companion object {
         val SHARING: Pattern = Pattern.compile("(com\\.(google\\.)?android\\.intentresolver)|android")
+        const val WHOLE = "document.readyState === 'complete'"
         const val VALUES = "3818 187 15 14 13 물기 | 3104 158 1 12 0 애교부리기"
     }
 }

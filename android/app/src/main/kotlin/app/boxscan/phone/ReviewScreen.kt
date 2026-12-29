@@ -50,7 +50,7 @@ fun ReviewBar(program: Program, name: String, doors: Doors) {
             BackControl(program::back)
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(
-                    row?.title ?: "스캔", Modifier.semantics { heading() }, style = Type.subheadline,
+                    row?.created?.asShortTitle ?: "스캔", Modifier.semantics { heading() }, style = Type.subheadline,
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 row?.let {
