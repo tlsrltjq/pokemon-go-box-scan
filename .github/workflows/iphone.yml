@@ -8,6 +8,7 @@ on:
       - boxscan/**
       - harness/phone_cases.py
       - harness/phone_seed.py
+      - tests/test_iphone_app.py
       - tests/test_phone.py
       - tests/test_phone_server.py
       - uv.lock
@@ -33,8 +34,9 @@ jobs:
   # built with the computer's Python inside it (boxscan/, docs/phone-apps.md 8.7), as Xcode's Run button builds it plus
   # the app's own test, and started in a simulator. There it goes through the app the way a user does, all with a
   # made-up box: a recommendation, the drawn scan from its page into the box, the film, a second profile, every page
-  # (ios/simulator-test.sh). A second build with another box checks that what was saved stays on the phone. The app
-  # needs Xcode 27; a phone is needed for everything about the screen capture and for the speed of a phone.
+  # (ios/simulator-test.sh). A second build with another box checks that what was saved stays on the phone, a third one
+  # without a box begins with an empty one. Last, the app is built for an iPhone and looked through (ios/check_app.py).
+  # The app needs Xcode 27; a phone is needed for everything about the screen capture and for the speed of a phone.
   app:
     runs-on: xcode-27
     timeout-minutes: 45
@@ -46,7 +48,7 @@ jobs:
       - run: swift test
         working-directory: ios/ScanCore
       - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv run --locked python -m unittest discover -s tests -p "test_phone*.py" -v
+      - run: uv run --locked python -m unittest discover -s tests -p "test_*phone*.py" -v
       - name: Python for the app, the packages and a made-up box
         run: sh ios/python.sh
       - name: Python inside the app, in a simulator
@@ -60,7 +62,7 @@ jobs:
             ${{ runner.temp }}/python-in-app/*.txt
             ${{ runner.temp }}/python-in-app/*.png
           if-no-files-found: ignore
-      - name: Build for an iPhone, unsigned, and the size of that app
+      - name: Build for an iPhone, unsigned, and a look through that app
         if: success() || failure()
         run: |
           xcodebuild -project ios/BoxScan.xcodeproj -scheme BoxScan -quiet -destination generic/platform=iOS \
@@ -71,3 +73,4 @@ jobs:
           echo "frameworks: $(ls BoxScan.app/Frameworks | wc -l | tr -d ' ')"
           ditto -c -k --keepParent BoxScan.app "$RUNNER_TEMP/app.zip"
           echo "zipped: $(du -k "$RUNNER_TEMP/app.zip" | cut -f 1) KB"
+          uv run --locked --project "$GITHUB_WORKSPACE" python "$GITHUB_WORKSPACE/ios/check_app.py" BoxScan.app
