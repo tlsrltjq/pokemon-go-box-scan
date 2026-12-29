@@ -72,7 +72,7 @@ fun LicencesScreen(program: Program) {
     }.value
     val open = remember { mutableStateListOf<Licence>() }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        ScreenBar("오픈소스 사용권", program::back)
+        ScreenBar("오픈소스와 데이터 출처", program::back)
         val rest = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         LazyColumn(Modifier.weight(1f).windowInsetsPadding(rest).pageWidth().padding(horizontal = 16.dp)) {
             // The first part says in short what there is.

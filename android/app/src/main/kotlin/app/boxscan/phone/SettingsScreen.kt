@@ -56,10 +56,14 @@ fun SettingsScreen(program: Program, doors: Doors) {
                     Rule()
                     GoingRow("개인정보처리방침") { program.way += Program.Screen.Privacy }
                     Rule()
-                    GoingRow("오픈소스 사용권") { program.way += Program.Screen.Licences }
+                    GoingRow("오픈소스와 데이터 출처") { program.way += Program.Screen.Licences }
                     Rule()
                     Fact("버전", ScanModel.VERSION)
                     Small("로그인이 없고, 읽은 것은 밖으로 보내지 않습니다. 앱에는 인터넷 권한이 없습니다.")
+                    Small(
+                        "박스 스캔은 개인이 만든 비공식 앱입니다. 포켓몬 GO를 운영하는 Scopely, 포켓몬컴퍼니, 닌텐도와 관계가 없고 " +
+                            "이들이 승인한 앱이 아닙니다. 포켓몬과 포켓몬 GO는 각 권리자의 상표입니다.",
+                    )
                 }
             }
         }

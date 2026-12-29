@@ -58,6 +58,26 @@ class PackagesTests(unittest.TestCase):
                 elsewhere = re.search("원문은 (.+) 아래", line[0])
                 self.assertIn(f"\n# {elsewhere[1] if elsewhere else name}\n", listed, "without its text")
 
+    def test_the_list_names_where_the_game_data_is_from(self):
+        """Every address that the program fetches data from (docs/data-sources.md) stands for somebody in the list. The
+        pictures of the Pokémon are not among them: they never go into an app."""
+        text = (ROOT / "android/app/src/main/assets/licences.txt").read_text(encoding="utf-8")
+        listed = text.split("\n# 게임 데이터\n")[1].split("\n# ")[0]
+        names = {"alexelgt": "alexelgt/game_masters", "pogoapi.net": "pogoapi.net", "PokeAPI": "PokeAPI",
+                 "pvpoke": "PvPoke", "bulbapedia": "Bulbapedia", "pokemon-go-api": "pokemon-go-api",
+                 "ScrapedDuck": "ScrapedDuck", "leekduck.com": "LeekDuck"}
+        files = [*(ROOT / "boxscan/gamedata").glob("*.py"), ROOT / "boxscan/battle/bosses.py"]
+        fetched = {address for path in files
+                   for address in re.findall(r"https?://[\w./-]+", path.read_text(encoding="utf-8"))}
+        for sign, name in names.items():
+            with self.subTest(name):
+                self.assertTrue([address for address in fetched if sign in address], "not fetched any more")
+                self.assertIn(name, listed)
+        others = [address for address in fetched if not any(sign in address for sign in names)]
+        self.assertEqual([address for address in others if "pokemonshowdown" not in address], [])
+        for notice in ("Copyright (c) 2019 pvpoke", "Paul Hallett and PokéAPI contributors"):
+            self.assertIn(notice, listed)
+
 
 def compiled(step: int) -> bytes:
     """The head of a compiled file (ELF, 64 bit) with two parts: one that is loaded in steps of `step`, one that is

@@ -392,13 +392,14 @@ class WalkTest {
     fun theLicences() {
         main { program.way = listOf(Program.Screen.Settings, Program.Screen.Licences) }
         assertNotNull("no list", device.wait(Until.findObject(By.textStartsWith("- Python 3.12")), 10_000))
+        assertNotNull("not where the data is from", device.findObject(By.text("게임 데이터")))
         lower(By.text("Python 3.12")).click()
         lower(By.textStartsWith("A. HISTORY OF THE SOFTWARE"))
         picture("licences")
         device.findObject(By.text("Python 3.12")).click()
         lower(By.text("구글 라이브러리 안에 든 오픈소스"))
         repeat(15) { swipe(5) }
-        assertTrue("the app is gone", device.hasObject(By.text("오픈소스 사용권")))
+        assertTrue("the app is gone", device.hasObject(By.text("오픈소스와 데이터 출처")))
         repeat(2) { device.pressBack() }
         waitFor("the first screen", 10) { program.way.isEmpty() }
     }

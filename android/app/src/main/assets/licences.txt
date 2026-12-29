@@ -1,6 +1,6 @@
 # 이 앱에 든 다른 사람의 소프트웨어
 
-이 앱은 아래 소프트웨어를 함께 담고 있습니다. 사용권 이름 뒤에 원문이 이어집니다.
+이 앱은 아래 소프트웨어를 함께 담고 있습니다. 게임 데이터의 출처와 사용권 원문은 그 아래에 있습니다.
 
 - Python 3.12: PSF License. 함께 든 OpenSSL(Apache License 2.0), SQLite(누구나 쓸 수 있게 내놓은 것), libffi(MIT), bzip2(BSD 꼴), liblzma(누구나 쓸 수 있게 내놓은 것 또는 0BSD)
 
@@ -27,6 +27,48 @@
 - JSR 330(javax.inject), JSpecify: Apache License 2.0. Copyright The JSR-330 Expert Group, The JSpecify Authors
 
 - Google ML Kit 한국어 글자 인식과 Google Play services: 오픈소스가 아니며 ML Kit 약관(developers.google.com/ml-kit/terms)과 Android SDK 약관을 따릅니다. 그 안에 든 오픈소스는 맨 아래에 있습니다.
+
+# 게임 데이터
+
+레벨 계산과 추천에 쓰는 값은 다른 사람들이 모아 공개한 자료에서 옮겨 왔습니다. 이들이 이 앱을 만들거나 승인한 것은 아닙니다. 포켓몬의 이름과 게임의 내용은 각 권리자의 것입니다.
+
+- 종족값, 기술, 레벨별 배율, 메가진화: alexelgt/game_masters, PoGo API(pogoapi.net)
+
+- 한국어 이름: PokeAPI. BSD-3-Clause
+
+- 게임에 나온 포켓몬과 모습: PvPoke(MIT), Bulbapedia(CC BY-NC-SA)
+
+- 지금 열린 레이드와 맥스배틀: pokemon-go-api
+
+- 이벤트와 필드 리서치: ScrapedDuck, LeekDuck(leekduck.com)
+
+PokeAPI의 사용권 원문입니다.
+
+Copyright (c) © 2013–2023 Paul Hallett and PokéAPI contributors (https://github.com/PokeAPI/pokeapi#contributing). Pokémon and Pokémon character names are trademarks of Nintendo.
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+* Neither the name of PokéAPI nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+PvPoke의 사용권 원문입니다.
+
+MIT License
+
+Copyright (c) 2019 pvpoke
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 # Python 3.12
 
