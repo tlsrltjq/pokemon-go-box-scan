@@ -3,6 +3,7 @@ settings, the ranking of solo runs and the names shown for types and weather. Mo
 2026-12-10 (review checklist 3-1 (나)) so max_battle no longer reaches into the raid module for them;
 raid.py imports them back, so `raid.TYPE_NAMES` and the like still work."""
 import math
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -34,10 +35,11 @@ class Wait:
     given_up: bool = False
     done: int = 0
     of: int = 0  # 0 as long as the number of parts is not known
+    pause: Callable[[], None] | None = None  # called between two steps: lets others go first (prewarm.py)
 
 
-# Set for the requests of a phone app (server/phone.py), where one processor does all of it and the user can stop a
-# calculation. On a computer nobody asks, and a calculation goes on to its end.
+# Set for the requests of a phone app (server/phone.py) and for what is calculated ahead there (prewarm.py), where one
+# processor does all of it and a calculation can be stopped. On a computer it goes on to its end.
 waiting: ContextVar[Wait | None] = ContextVar("waiting", default=None)
 
 
@@ -46,6 +48,8 @@ def step(done: int = 0, of: int = 0) -> None:
     wait = waiting.get()
     if wait is None:
         return
+    if wait.pause is not None:
+        wait.pause()
     if wait.given_up:
         raise GivenUp("계산을 멈췄습니다.")
     if of:
