@@ -66,7 +66,11 @@ class WalkTest {
             program.way = emptyList()
             program.choose(Part.Scan)
         }
-        assertTrue("the app is not in front", device.wait(Until.hasObject(By.pkg(context.packageName)), 20_000) == true)
+        val here = Until.hasObject(By.pkg(context.packageName))
+        if (device.wait(here, 5000) != true) {  // a slow emulator's question about one of its own apps may be over it
+            device.findObject(By.res("android", "aerr_wait"))?.click()
+        }
+        assertTrue("the app is not in front", device.wait(here, 20_000) == true)
     }
 
     @Test
@@ -259,7 +263,7 @@ class WalkTest {
 
         // The box's page was read before that: it is read again when its tab is opened.
         main { program.choose(Part.Box) }
-        val counted = "document.querySelector('#box-count').textContent.includes('${before + 1}')"
+        val counted = "document.querySelector('#box-count')?.textContent.includes('${before + 1}')"
         waitForPage(program.tab(Part.Box), "the box to count it", counted)
         main { program.delete(listOf(program.rows.first { it.id == file.name })) }
         waitFor("the scan to be deleted", 20) { program.rows.none { it.id == file.name } && !file.exists() }
