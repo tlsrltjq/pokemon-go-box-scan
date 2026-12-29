@@ -257,6 +257,13 @@ def texts(app: App, store: bool) -> list[str]:
     return wrong
 
 
+def names_builder(app: App) -> list[str]:
+    """Files that say in which folder, and so under whose name, the app was built: a compiled file keeps where its source
+    stood until Xcode makes an archive. Python's own files come from elsewhere."""
+    home = str(Path.home()).encode()
+    return [name for name in app.names if not name.startswith("Frameworks/") and home in (app.folder / name).read_bytes()]
+
+
 def look(folder: Path, store: bool) -> list[str]:
     """Prints what the app is and gives back what is wrong with it."""
     app = App(folder)
@@ -282,6 +289,8 @@ def look(folder: Path, store: bool) -> list[str]:
           f" 컴파일된 파일 {len(files)}개, 개인정보 파일이 모자란 곳 {len(lacking)}개")
     if store and system != IPHONE:
         wrong.append("아이폰용으로 만든 앱이 아닙니다.")
+    if store and (named := names_builder(app)):
+        wrong.append(f"만든 사람의 컴퓨터 폴더가 적혀 있습니다: {named[0]}. 보관(archive)으로 만드세요(docs/iphone-release.md 7.2).")
     return wrong + inside(app, files, system) + lacking + texts(app, store) + signed_for(app, store)
 
 

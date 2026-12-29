@@ -215,6 +215,17 @@ class CheckAppTests(unittest.TestCase):
         self.assertEqual(len(wrong), 2, wrong)
         self.assertEqual(len(self.look(self.app({"seed/seed.json": None}))[0]), 1)
 
+    def test_who_built_it_stays_out(self):
+        """What is only built, and no archive, names the folder of its source, and with it the owner of the Mac."""
+        home = str(Path.home()).encode()
+        built = self.app({"BoxScan": compiled("_OBJC_CLASS_$_NSUserDefaults") + home + b"/box/ios/"})
+        self.assertEqual(self.look(built)[0], [])
+        wrong, _said = self.look(built, store=True)
+        self.assertEqual(len(wrong), 1, wrong)
+        self.assertIn("폴더가 적혀 있습니다: BoxScan.", wrong[0])
+        python = self.app({"Frameworks/Python.framework/Python": compiled("_stat") + home})  # built by python.org
+        self.assertEqual(self.look(python, store=True)[0], [])
+
     def test_a_signature_has_to_hold(self):
         broken = check_app.Signature("BoxScan.app: a sealed resource is missing or invalid", False)
         self.assertIn("a sealed resource", self.look(self.app(), signature=broken)[0][0])
