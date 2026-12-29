@@ -15,6 +15,8 @@ struct SavedScan: Identifiable, Hashable {
 
     static let day = Date.FormatStyle(locale: Locale(identifier: "ko_KR"))
         .month(.wide).day().weekday(.abbreviated).hour().minute()
+    /// Without the day of the week: beside the buttons of a bar there is no room for it (12월 30일 오전 10:09).
+    static let short = Date.FormatStyle(locale: Locale(identifier: "ko_KR")).month(.wide).day().hour().minute()
 }
 
 /// Runs a scan from the start button to the saved file.

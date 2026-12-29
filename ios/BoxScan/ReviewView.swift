@@ -38,7 +38,7 @@ struct ReviewView: View {
             }
         }
         .background(Color.ground)
-        .navigationTitle(row?.title ?? "스캔")
+        .navigationTitle(row?.created.formatted(SavedScan.short) ?? "스캔")
         .navigationSubtitle(row?.summary ?? "")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
