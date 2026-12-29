@@ -61,6 +61,8 @@ build() {  # LOG: the app for that simulator; a second build only puts Python an
         exit 1
     fi
     echo "building for the simulator took $SECONDS s"
+    # A simulator does not mind an app that was changed after it was signed; an iPhone does not take it.
+    codesign --verify --deep --strict "$APP"
 }
 
 build "$OUT/build.txt"

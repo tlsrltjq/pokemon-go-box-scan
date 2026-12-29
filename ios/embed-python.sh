@@ -41,5 +41,14 @@ rsync -a --delete --exclude "__pycache__" "$PROJECT_DIR/../boxscan" "$CODESIGNIN
 rsync -a --delete "$PROJECT_DIR/python-build/packages/" "$CODESIGNING_FOLDER_PATH/app_packages/"
 rsync -a --delete "$PROJECT_DIR/python-build/seed/" "$CODESIGNING_FOLDER_PATH/seed/"
 
+# The frameworks of an earlier build go first: one of a module that Python no longer has would stay for good.
+for origin in "$CODESIGNING_FOLDER_PATH"/Frameworks/*.framework/*.origin; do
+    if [ -f "$origin" ]; then rm -rf "$(dirname "$origin")"; fi
+done
 install_python Python.xcframework app
 install_site_packages Python.xcframework app_packages
+
+# Xcode signs the app anew only when it knows that something in it has changed, and it knows of nothing that is copied
+# here. So this file is named to it as what the script makes (Output Files), and it is a new one in every build. An
+# iPhone does not take an app that is not as it was signed.
+touch "$CODESIGNING_FOLDER_PATH/seed/seed.json"
