@@ -17,11 +17,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -116,15 +121,28 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
         data object Privacy : Screen
     }
 
+    private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
     var state by mutableStateOf<State>(State.Off)
         private set
     var profiles by mutableStateOf<List<Profile>>(emptyList())
         private set
+    private var chosenProfile by mutableStateOf(settings.getString("profile", null).orEmpty())
 
-    /** The id of the profile whose box is shown. */
-    var profile by mutableStateOf("")
-        private set
-    var scans by mutableStateOf<List<Scan>>(emptyList())
+    /** The id of the profile whose box is shown. Until the program has started, of the one that was shown last. */
+    var profile: String
+        get() = chosenProfile
+        private set(value) {
+            chosenProfile = value
+            settings.edit().putString("profile", value).apply()
+        }
+
+    /** What the program said last of each profile's scans, when it was reading none of them. */
+    private var said = runCatching { Json.decodeFromString(SCANS, settings.getString("listed", null).orEmpty()) }
+        .getOrDefault(emptyMap())
+
+    /** The scans that the program has taken in for the shown profile. Until it says so, what it said last. */
+    var scans by mutableStateOf(said[profile].orEmpty())
         private set
     var part by mutableStateOf(Part.Scan)
         private set
@@ -171,7 +189,6 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     /** The tabs that links led away from, for the phone's way back. */
     private var trail = emptyList<Part>()
 
-    private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private var looking = false
     private var lookAgain = false
 
@@ -241,23 +258,19 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
             list = listOfNotNull(first.getOrNull())
         }
         profiles = list
-        val kept = settings.getString("profile", null)
-        if (list.none { it.id == profile }) {
-            profile = (list.firstOrNull { it.id == kept } ?: list.firstOrNull())?.id.orEmpty()
-        }
+        if (list.none { it.id == profile }) profile = list.firstOrNull()?.id.orEmpty()
     }
 
     /** Shows another account's box, in every tab. */
     fun use(id: String) {
         if (id == profile || profiles.none { it.id == id }) return
         profile = id
-        settings.edit().putString("profile", id).apply()
         way = way.filter { it is Screen.Settings || it is Screen.Trial }  // an open scan is of the other box
         anew()
     }
 
     private fun anew() {
-        scans = emptyList()
+        scans = said[profile].orEmpty()
         reviewed = null
         trail = emptyList()
         pages.filter { it.address != null }.forEach { it.home() }
@@ -491,6 +504,7 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
                 }
                 if (list == null) continue
                 scans = list
+                keep(whose, list)
                 val new = model.saved.firstOrNull { file ->
                     model.notes[file.id]?.profile == whose && file.id !in asked && file.id !in leaving &&
                         file.manifest.pokemon.isNotEmpty() && list.none { it.filename == file.id }
@@ -506,6 +520,13 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
             }
             looking = false
         }
+    }
+
+    /** For the next start: Python takes a second or more to begin, and the list is on the screen before that. */
+    private fun keep(profile: String, list: List<Scan>) {
+        if (said[profile] == list || list.any { it.busy }) return
+        said = said.filterKeys { id -> profiles.any { it.id == id } } + (profile to list)
+        settings.edit().putString("listed", Json.encodeToString(SCANS, said)).apply()
     }
 
     /** Gives the file to the program, and gets the scan's id in it. */
@@ -567,23 +588,26 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     /** Takes a scan off this phone: the file and the pictures that were read. What was saved stays in the box. */
     fun delete(rows: List<ScanRow>, staying: Boolean = false) {
         scope.launch {
-            for (row in rows) {
-                // The program forgets the scan before its file is gone: meanwhile it must not be taken for a new one.
-                leaving += row.id
+            // The program forgets a scan before its file is gone: meanwhile it must not be taken for a new one.
+            val names = rows.map { it.id }
+            leaving += names
+            // It may still be starting. When it did not start, only the files go: the storage may be full.
+            val ready = snapshotFlow { state }.first { it is State.On || it is State.Failed } is State.On
+            for (name in names) {
                 try {
                     // As it is now: the program may have read the scan since the row was drawn.
-                    scans.firstOrNull { it.filename == row.id }?.let {
+                    val known = if (ready) ask(Scans.serializer(), home + "api/scans").scans else emptyList()
+                    known.firstOrNull { it.filename == name }?.let {
                         ask(Freed.serializer(), home + "api/scans/" + it.id, "DELETE")
                     }
-                    model.saved.firstOrNull { it.id == row.id }?.let(model::delete)
-                    scans = scans.filter { it.filename != row.id }
+                    model.saved.firstOrNull { it.id == name }?.let(model::delete)
+                    scans = scans.filter { it.filename != name }
                 } catch (error: IOException) {
                     problem = error.message
                     break
-                } finally {
-                    leaving -= row.id
                 }
             }
+            leaving -= names
             if (!staying) way = emptyList()
             look()
         }
@@ -594,7 +618,8 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
         get() {
             val files = model.saved.filter { file ->
                 val whose = model.notes[file.id]?.profile
-                whose == null || whose == profile || profiles.none { it.id == whose }
+                // One whose profile is gone is listed in all. Which ones there are is known once the program runs.
+                whose == null || whose == profile || profiles.isNotEmpty() && profiles.none { it.id == whose }
             }
             val known = scans.associateBy { it.filename }
             val names = model.saved.mapTo(mutableSetOf()) { it.id }
@@ -610,6 +635,7 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     companion object {
         /** The folder, in the app's cache, of a file that is on its way to another app (res/xml/shared.xml). */
         const val SHARED = "shared"
+        private val SCANS = MapSerializer(String.serializer(), ListSerializer(Scan.serializer()))
     }
 }
 

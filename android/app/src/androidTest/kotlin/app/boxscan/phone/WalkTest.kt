@@ -314,6 +314,8 @@ class WalkTest {
         waitFor("the list to say so", 20) { program.rows.first { it.id == file.name }.read?.saved == 1 }
         val summary = main { program.rows.first { it.id == file.name }.summary }
         say("a scan of 2: the box had $before and has ${box()}, $summary")
+        // The next start lists it so too, before Python is there.
+        assertEquals(main { program.rows }, main { Program(context, app.engine, ScanModel(context)).rows })
         picture("saved")
         main { program.way = listOf(Program.Screen.Record(file.name)) }
         assertNotNull("no record", device.wait(Until.findObject(By.text("시험 기록")), 10_000))
