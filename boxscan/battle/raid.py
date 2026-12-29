@@ -36,10 +36,10 @@ the game master's mega boost (same type x1.3, other types x1.1; primal Groudon, 
 Rayquaza boost their listed types). Alone in a raid my other Pokémon wait on the bench, so they do
 not get the boost.
 """
-import copy
 import hashlib
 import heapq
 import json
+import marshal
 import math
 import threading
 from collections import OrderedDict
@@ -557,9 +557,10 @@ def _best_parties(considered: list[dict], sizes: list[int], limit_ms: int, swap_
 # a battle uses: the game data's battle settings, type chart and weather, the boss, its movesets, the time
 # limit, the weather, the trainers, dodging, and each party member's stats, types and moves (never its
 # name or box id). So a box edit simulates only the Pokémon that changed, and parties that are the same as
-# before come back at once. Kept for this process only, the newest MEMO_SIZE.
+# before come back at once. Kept for this process only, the newest MEMO_SIZE, as marshal's bytes: whoever asks gets a
+# copy of its own, and copy.deepcopy took most of the time when nothing had to fight again.
 MEMO_SIZE = 200_000
-_memo: OrderedDict[str, object] = OrderedDict()
+_memo: OrderedDict[str, bytes] = OrderedDict()
 _memo_lock = threading.Lock()
 
 
@@ -568,10 +569,10 @@ def _remembered(key: str, calculate):
     with _memo_lock:
         if key in _memo:
             _memo.move_to_end(key)
-            return copy.deepcopy(_memo[key])
+            return marshal.loads(_memo[key])
     value = calculate()
     with _memo_lock:
-        _memo[key] = copy.deepcopy(value)
+        _memo[key] = marshal.dumps(value)
         while len(_memo) > MEMO_SIZE:
             _memo.popitem(last=False)
     return value
