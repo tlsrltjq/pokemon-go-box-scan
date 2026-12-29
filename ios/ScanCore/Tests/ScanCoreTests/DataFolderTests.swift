@@ -136,15 +136,44 @@ final class DataFolderTests: XCTestCase {
     }
 
     #if canImport(Darwin)
-    func testOnlyTheGameDataIsLeftOutOfABackup() throws {
-        try data.plant(seed("first", made: 10, box: "x"))
+    func testOnlyWhatComesAgainIsLeftOutOfABackup() throws {
+        let first = try seed("first", made: 10, box: "x")
+        try data.plant(first)
         func excluded(_ path: String) throws -> Bool? {
-            try root.appendingPathComponent(path).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+            try URL(fileURLWithPath: root.appendingPathComponent(path).path)  // a new one: what is asked is remembered
+                .resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
         }
-        XCTAssertEqual(try excluded("data"), false)
-        XCTAssertEqual(try excluded("data/profiles"), false)
-        XCTAssertEqual(try excluded("data/reference"), true)
-        XCTAssertEqual(try excluded("data/raid-bosses"), true)
+        // What the program fetches and works out itself comes between the starts.
+        try write("a list", "data/downloads/raidboss.json")
+        try write("when they came", "data/lists.json")
+        try write("a result", "data/raid-bosses/cache/saved.json")
+        // An older build of the app has left the boss lists out as a whole.
+        var bosses = root.appendingPathComponent("data/raid-bosses"), mark = URLResourceValues()
+        mark.isExcludedFromBackup = true
+        try bosses.setResourceValues(mark)
+        XCTAssertEqual(try data.plant(first).change, .nothing)
+        for path in ["", "/profiles", "/profiles.json", "/raid-bosses", "/raid-bosses/max-tiers.json"] {
+            XCTAssertEqual(try excluded("data" + path), false, path)
+        }
+        for path in ["/reference", "/downloads", "/lists.json", "/raid-bosses/cache"] {
+            XCTAssertEqual(try excluded("data" + path), true, path)
+        }
+    }
+
+    /// A new phone that was set up from the old one's backup: all that was marked is missing.
+    func testAPhoneThatWasSetUpFromABackup() throws {
+        let build = try seed("build", made: 10, box: "the computer's box")
+        try write("events of the build", "build/events/current")
+        try data.plant(build)
+        try write("the phone's box", "data/profiles/p-12ab34/box.sqlite3")
+        try write("tiers seen on the phone", "data/raid-bosses/max-tiers.json")
+        for name in DataFolder.notBackedUp { try? FileManager.default.removeItem(at: data.folder.appendingPathComponent(name)) }
+        XCTAssertEqual(try data.plant(build).change, .gameData)
+        XCTAssertEqual(read("data/reference/v10/data.json"), "reference of 10")
+        XCTAssertEqual(read("data/events/current"), "events of the build")
+        XCTAssertEqual(read("data/raid-bosses/current"), "v10\n")
+        XCTAssertEqual(read("data/raid-bosses/max-tiers.json"), "tiers seen on the phone")
+        XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the phone's box")
     }
     #endif
 }

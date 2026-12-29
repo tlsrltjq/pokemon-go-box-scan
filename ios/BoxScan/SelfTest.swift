@@ -190,6 +190,10 @@ struct SelfTest {
         UIApplication.shared.front?.dismiss(animated: false)
         guard await wait(10, { !(UIApplication.shared.front is UIActivityViewController) })
         else { fail("the sheet does not go away") }
+        // A backup with the pictures of the scans could not be brought back.
+        guard await text("String(document.querySelector('[name=with_scans]').closest('label').checkVisibility())",
+                         in: program.tab(.box)) == "false"
+        else { fail("the app offers a backup that it cannot bring back") }
     }
 
     /// The scan file that the script has put into the app's folder: it is read, one Pokémon is saved from its page,

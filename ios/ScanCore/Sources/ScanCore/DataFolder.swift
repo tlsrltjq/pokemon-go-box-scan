@@ -31,6 +31,9 @@ struct DataFolder {
     static let gameData = ["reference", "raid-bosses", "events", "releases", "availability", "research", "sprites"]
     /// What the phone itself has put among that: the tiers that the user has seen in the game, and saved results.
     static let own = ["max-tiers.json", "cache"]
+    /// What a phone's backup (iCloud, a computer) need not hold: the next build brings it, the program fetches it or
+    /// works it out again. The boss lists are not among it, since the tiers that the user has set lie between them.
+    static let notBackedUp = gameData.filter { $0 != "raid-bosses" } + ["raid-bosses/cache", "downloads", "lists.json"]
     private static let stamp = "seed.json"
 
     /// What the user has done to the folder, as the file "used" in it says.
@@ -59,10 +62,10 @@ struct DataFolder {
         case .gameData: try renew(from: source, text)
         case .nothing: break
         }
-        // The next build brings the game data again, so a phone's backup (iCloud, a computer) need not hold it. The
-        // boxes and the scans are only here: they belong into it.
-        exclude(false, folder)
-        for name in Self.gameData { exclude(true, folder.appendingPathComponent(name)) }
+        // The boxes and the scans are only here: they belong into a backup. A file that the program writes anew loses
+        // the mark, and has it again at the next start.
+        for name in ["", "raid-bosses"] { exclude(false, folder.appendingPathComponent(name)) }
+        for name in Self.notBackedUp { exclude(true, folder.appendingPathComponent(name)) }
         return (change, seed ?? new)
     }
 
