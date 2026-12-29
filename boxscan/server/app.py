@@ -44,6 +44,23 @@ PROFILE_PATH = re.compile(r"^/p/([^/]+)(/.*)?$")
 PAGES = {"/", "/box", "/raid", "/max", "/events", "/raids", "/rankings", "/growth", "/research"}
 
 
+class Counted:
+    """ASGI middleware: `count` has the number of requests that are being answered, each until its last byte is sent."""
+
+    def __init__(self, app, count: list[int]):
+        self.app, self.count = app, count
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        self.count[0] += 1
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.count[0] -= 1
+
+
 class ProfilePath:
     """ASGI middleware: /p/<id>/rest -> rest, with the profile set for the request."""
 
@@ -120,19 +137,29 @@ def create_app(
         session = getattr(capture, "session", None)
         return session is not None and not session.finished.is_set()
 
-    def busy() -> bool:
+    def others() -> bool:
         return ctx.calculating[0] > 0 or capturing()
+
+    def busy() -> bool:
+        return others() or ctx.growth_runs.running
 
     def say(message: str) -> None:
         print(message, flush=True)
+
+    # 육성 목록 뽑기 (growth_runs.py): the user waits for it, so what is calculated ahead waits for it too, but it lets
+    # their other pages and calculations go first. With child processes it leaves one of them to the user.
+    runs, answering = ctx.growth_runs, [0]  # how many requests are being answered (Counted)
+    runs.busy, runs.answering, runs.began = others, lambda: answering[0] > 0, lambda: ctx.give_way()
+    runs.parallel = max(1, calc_processes - 1) if calc_processes else 0
 
     if presence is None:
         # With child processes, all but one calculate the background round, the last one is kept for the user.
         warmer = Prewarmer(lambda: bosses.warm_jobs(ctx), busy, log=say, parallel=max(1, calc_processes - 1))
         refresher = Refresher(store.root, raid_fetch, changed=warmer.nudge, log=say)
     else:
-        warmer = BesidePages(lambda: bosses.warm_jobs(ctx, presence), busy, presence.there,
-                             answering=lambda: presence.answering > 0, log=say)
+        runs.there, runs.answering = presence.there, lambda: presence.answering > 0
+        warmer = BesidePages(lambda: bosses.warm_jobs(ctx, presence), busy, presence.there, answering=runs.answering,
+                             log=say)
         refresher = Refresher(store.root, raid_fetch, changed=warmer.nudge, shown=presence.there,
                               keep=PHONE_LIST_VERSIONS, log=say)
 
@@ -154,6 +181,7 @@ def create_app(
         if auto_refresh:
             refresher.start()
         yield
+        runs.stop(wait=True)
         refresher.stop()
         warmer.stop()
         if calc_processes:
@@ -166,7 +194,8 @@ def create_app(
         routes.extend(module.router(ctx).routes)
     app = Starlette(routes=routes, lifespan=lifespan, exception_handlers={
         HTTPException: http_error, OSError: write_error, sqlite3.OperationalError: write_error})
-    app.state.warmer, app.state.refresher = warmer, refresher  # for phone.py, and for tests to run a round directly
+    # For phone.py, and for tests to run a round directly.
+    app.state.warmer, app.state.refresher, app.state.growth_runs = warmer, refresher, runs
 
     async def protect_local_data(request: Request, call_next):
         if lan_password is not None:
@@ -193,7 +222,8 @@ def create_app(
         # same file for everyone, a day). They were sent again on every page (2026-12-09: 54 on the raid page).
         response.headers.setdefault("Cache-Control", "no-store")
         if (request.method in ("POST", "PUT", "PATCH", "DELETE") and response.status_code < 400
-                and not request.url.path.endswith(("/recommend", "/cached"))):
+                and not request.url.path.endswith(("/recommend", "/cached"))
+                and not request.url.path.startswith("/api/growth")):
             warmer.nudge()  # the box, the boss list or a chosen tier may have changed
         return response
 
@@ -208,4 +238,6 @@ def create_app(
     # Text and JSON are compressed for a phone on the home Wi-Fi (the box list: 716KB -> about 100KB). Starlette
     # already leaves pictures, video, zips and live event streams as they are.
     app.add_middleware(GZipMiddleware, minimum_size=2048)
+    if presence is None:
+        app.add_middleware(Counted, count=answering)
     return app

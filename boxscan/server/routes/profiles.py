@@ -42,6 +42,7 @@ def router(ctx: Context) -> Routes:
         current = capture.status()
         if current and current.get("running") and profiles.of_job(store.get(current["scan_id"])) == target:
             raise HTTPException(409, "이 프로필로 실시간 캡처 중입니다. 먼저 중지하세요.")
+        ctx.growth_runs.forget(store.root / profiles.FOLDER / target)
         try:
             moved = profiles.remove(store.root, target)
         except profiles.ProfileError as error:

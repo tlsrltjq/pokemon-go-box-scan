@@ -40,7 +40,8 @@ ALIKE = 0.1  # items whose gain for the cost differs by less are called alike, a
 WAITING = 0.5  # what costs stardust or candy now must give this much of what saving up would give for the same
 NEAR_WEIGHT, FAR_WEIGHT = 2, 1
 # What of a box entry changes nothing here. A lucky one needs half the stardust.
-NOT_USED = {*boss_recommend.UNUSED_FIELDS, "cp", "nickname", "max_state", "max_moves"} - {"lucky"}
+NOT_USED = {*boss_recommend.UNUSED_FIELDS, "cp", "max_hp", "nickname", "form_name", "shiny", "max_state",
+            "max_moves"} - {"lucky"}
 LOOK_SECONDS = 0.1  # how often it is looked whether the user has stopped it while processes calculate
 
 
@@ -130,7 +131,8 @@ def prints(data, entries: list[dict], record: dict, bosses: dict[tuple, int], se
     resources = {"items": {name: (record["items"].get(name) or {}).get("value") for name in ASSUMED},
                  "candies": {family: row["candy"] for family, row in record["candies"].items()
                              if row["candy"] is not None}}
-    box = [{key: value for key, value in entry.items() if key not in NOT_USED} for entry in entries]
+    box = [{key: value for key, value in entry.items() if value is not None and key not in NOT_USED}
+           for entry in entries]
     parts = {"box": box, "resources": resources, "settings": settings,
              "bosses": sorted((_name(boss), weight) for boss, weight in bosses.items()),
              "program": [VERSION, raid.ENGINE_VERSION, data.version, bool(data.evolutions)]}
@@ -140,6 +142,23 @@ def prints(data, entries: list[dict], record: dict, bosses: dict[tuple, int], se
 
 def _name(boss: tuple) -> str:
     return "|".join(str(part) for part in boss)
+
+
+def reached(data, entries: list[dict], items: list[dict], since: str) -> list[str]:
+    """How far the box has got with each item of a list that was made at `since`: "done" once the Pokémon is what the
+    item wants, "missing" when it is no longer in the box, else "open"."""
+    plans = [item["plan"] for item in items]
+    goals = [{"steps": [{"pokemon_id": plan["who"], "species": plan["species"], "level": plan["level"],
+                         "fast": plan["fast"], "charged": plan["charged"]}]} for plan in plans]
+    states = [goal["state"] for goal in growth.check({"goals": goals, "updated_at": since}, entries, data)["goals"]]
+    # Another item may take the same one further, with other attacks: who has got there has done the first one too.
+    further = set()
+    for n, plan in reversed(list(enumerate(plans))):
+        if states[n] == "done":
+            further.add(plan["who"])
+        elif plan["who"] in further:
+            states[n] = "done"
+    return states
 
 
 # --- making it
@@ -249,6 +268,8 @@ class Maker:
             raise NotEnough("계산할 수 있는 포켓몬이 없습니다. IV, 레벨, 기술이 모두 있는 포켓몬이 있어야 합니다.")
         if not bosses:
             raise NotEnough("계산할 보스가 없습니다. 기준 데이터와 보스 목록을 새로 받아 주세요.")
+        if not data.upgrades:
+            raise NotEnough("기준 데이터에 강화 비용이 없어 계산할 수 없습니다. 기준 데이터를 새로 받아 주세요.")
         self.boards = {boss: self._board(boss, weight) for boss, weight in bosses.items()}
         self.pairs: dict[tuple, dict[tuple[str, str], None]] = {}  # way -> (fast, charged) that are best somewhere
         self.offers: dict[Plan, Offer] = {}

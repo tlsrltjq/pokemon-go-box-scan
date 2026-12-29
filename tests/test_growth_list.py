@@ -281,12 +281,27 @@ class SettingTests(unittest.TestCase):
             data, entries, resources, bosses, settings)
         same = prints()
         changed = lambda other: [part for part in same if other[part] != same[part]]
-        self.assertEqual(changed(prints([{**one, "nickname": "이름"} for one in entries])), [])
+        self.assertEqual(changed(prints([{**one, "nickname": "이름", "shiny": True, "fusion": None} for one in entries])),
+                         [])
         self.assertEqual(changed(prints([{**entries[0], "level": {"value": 12.0}}, *entries[1:]])), ["box"])
         self.assertEqual(changed(prints(resources=record(stardust=1))), ["resources"])
         self.assertEqual(changed(prints(resources=record(elite_fast_tm=3))), [])  # not counted with
         self.assertEqual(changed(prints(settings={**SOON, "cap": 30})), ["settings"])
         self.assertEqual(changed(prints(bosses=dict(list(bosses.items())[1:]))), ["bosses"])
+
+
+    def test_how_far_the_box_has_got_with_a_list(self):
+        plan = lambda one, **wanted: {"plan": {"who": one["id"], "species": one["species"], "form": "Normal",
+                                               "level": one["level"]["value"], "fast": "SPLASH_FAST",
+                                               "charged": ["WAVE"], **wanted}}
+        first, second, third = entry(1), entry(2), entry(3)
+        items = [plan(first, charged=["PUNCH"]), plan(second, level=30.0), plan(first, level=30.0, charged=["BLADE"]),
+                 plan(third, level=30.0)]
+        reached = lambda *box: growth_list.reached(small(), list(box), items, "2026-12-29T00:00:00+00:00")
+        self.assertEqual(reached(first, second, third), ["open"] * 4)
+        self.assertEqual(reached(first, entry(2, level=31.0)), ["open", "done", "open", "missing"])
+        # The attacks of the first item went again for the one that takes the same Pokémon further.
+        self.assertEqual(reached(entry(1, level=30.0, charged=("BLADE",)), second, third), ["done", "open", "done", "open"])
 
 
 class ListTests(unittest.TestCase):
@@ -418,6 +433,8 @@ class ListTests(unittest.TestCase):
         for entries, bosses in (([], self.bosses), ([{**self.entries[0], "iv": None}], self.bosses), (self.entries, {})):
             with self.assertRaises(growth_list.NotEnough):
                 make(self.data, entries, bosses)
+        with mock.patch.object(self.data, "upgrades", None), self.assertRaisesRegex(growth_list.NotEnough, "강화 비용"):
+            make(self.data, self.entries, self.bosses)
 
     def test_a_few_pokemon_are_enough(self):
         state = make(self.data, self.entries[:3], self.bosses, resources=self.resources)
