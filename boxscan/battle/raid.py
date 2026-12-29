@@ -437,15 +437,28 @@ def _run_rank(runs: list[dict]) -> tuple:
 
 def _estimate(members: list[tuple[int, int]], limit_ms: int, swap_ms: int, rejoin_ms: int | None,
               target: float) -> tuple[bool, float, float]:
-    """(defeated, damage, end ms) of a party, estimated from solo runs (damage, alive ms) per member in
+    """(defeated, damage, end ms) of a party, estimated from solo runs (damage, alive ms, at least 1) per member in
     order. target is my share of the boss's HP; damage stops there."""
     remaining, total, elapsed = limit_ms, 0.0, 0.0
+    if rejoin_ms is not None:
+        # The rounds in which everybody fights to the end and the boss still stands differ in nothing: all at once.
+        # Only whole numbers are added up here, so it comes to the same as one round after the other.
+        whole, length = 0, swap_ms * (len(members) - 1)
+        for dealt, alive in members:
+            whole += dealt
+            length += alive
+        if whole and length <= limit_ms:
+            rounds = min(int(target // whole), (limit_ms - length) // (length + rejoin_ms) + 1)
+            if rounds * whole >= target:
+                rounds -= 1
+            if rounds > 0:
+                total, elapsed = float(rounds * whole), float(rounds * (length + rejoin_ms))
+                remaining -= rounds * (length + rejoin_ms)
     while remaining > 0:
         for dealt, alive in members:
             if remaining <= 0:
                 return False, total, limit_ms
-            alive = max(alive, 1)
-            span = min(alive, remaining)
+            span = alive if alive < remaining else remaining
             gained = dealt * span / alive
             if dealt > 0 and total + gained >= target:
                 return True, target, elapsed + (target - total) * alive / dealt
@@ -524,6 +537,7 @@ def _best_parties(considered: list[dict], sizes: list[int], limit_ms: int, swap_
     def walk(start, left, team, used, mega, states):
         step()  # all of these can take seconds: whoever is to go first must not wait for the last one
         first = order.index(team[0]) if team else None
+        before = [[solos[n][s] for n in team] for s in scenarios] if left == 1 else []
         for at in range(start, len(order) - left + 1):
             if hopeless(at, left, at if first is None else first, states):
                 return  # and those after this one are no better
@@ -532,8 +546,8 @@ def _best_parties(considered: list[dict], sizes: list[int], limit_ms: int, swap_
                 continue
             joined = team + [i]
             if left == 1:
-                score = rank([_estimate([solos[n][s] for n in joined], limit_ms, swap_ms, rejoin_ms, target)
-                              for s in scenarios])
+                score = rank([_estimate([*others, own], limit_ms, swap_ms, rejoin_ms, target)
+                              for others, own in zip(before, solos[i])])
                 item = score, (-len(joined), *[-n for n in sorted(joined)]), joined
                 if len(best) < FULL_SIM_PARTIES:
                     heapq.heappush(best, item)
