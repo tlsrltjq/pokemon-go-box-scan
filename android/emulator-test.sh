@@ -20,9 +20,10 @@ app=app.boxscan.phone
 
 adb install -r "$apk/debug/app-debug.apk"
 adb install -r "$apk/androidTest/debug/app-debug-androidTest.apk"
-# What a person would allow on a phone: the notice with the stop button and the window over other apps.
+# What a person would allow on a phone: the notice with the stop button.
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS || true
-adb shell appops set $app SYSTEM_ALERT_WINDOW allow
+# Nobody has decided about the window over other apps. Android allows it while the screen is captured (CaptureTest).
+adb shell appops set $app SYSTEM_ALERT_WINDOW default
 # A slow emulator's own apps sometimes do not answer in time; the system's question about that would cover the screen.
 adb shell settings put global hide_error_dialogs 1
 

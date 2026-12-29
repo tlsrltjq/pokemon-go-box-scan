@@ -196,7 +196,7 @@ private fun NewScan(model: ScanModel, first: Boolean, doors: Doors) {
                 )
             }
         }
-        if (model.shape != StatusWindow.Shape.None && !model.windowAllowed) {
+        if (model.shape != StatusWindow.Shape.None && model.windowRefused) {
             Rule()
             AllowWindow(doors)
         }
@@ -210,14 +210,14 @@ private fun NewScan(model: ScanModel, first: Boolean, doors: Doors) {
     }
 }
 
-/** The window over the game needs a permission that only the phone's settings give. */
+/** The window over the game was turned off in the phone's settings, and only there it can be turned on again. */
 @Composable
 fun AllowWindow(doors: Doors) {
     Notice(
-        "게임 위에 창을 띄우려면 ‘다른 앱 위에 표시’를 허용해야 합니다. 아래 버튼을 누르면 나오는 목록에서 " +
-            "‘박스 스캔’을 찾아 켜 주세요. 허용하지 않아도 소리로 알려 줍니다.",
+        "휴대폰 설정에서 ‘다른 앱 위에 표시’가 꺼져 있어 게임 위에 창을 띄우지 못했습니다. 아래 버튼을 누르면 " +
+            "나오는 목록에서 ‘박스 스캔’을 찾아 켜 주세요. 켜지 않아도 소리로 알려 줍니다.",
     )
-    QuietButton("허용하러 가기", onClick = doors::allowWindow)
+    QuietButton("켜러 가기", onClick = doors::allowWindow)
 }
 
 @Composable

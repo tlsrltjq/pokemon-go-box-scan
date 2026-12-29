@@ -29,7 +29,8 @@ import kotlin.math.roundToInt
  * On an emulator: whole scans of what is on its own screen, from the start button through the system's window for
  * sharing the screen to the saved file. They find no Pokémon. They show that the screen is captured while another app
  * is in front, read by the text engine and saved in a file, and what becomes of the window over the other app in the
- * captured pictures. emulator-test.sh allows the notice and the window first.
+ * captured pictures. emulator-test.sh allows the notice first. Nobody allows the window: Android does that by itself
+ * while the screen is captured.
  *
  * The system's own window differs between Android versions and between makers, so its buttons are pressed here only
  * on the emulators that the build check uses. On a real phone a person does it (docs/android-app.md).
@@ -80,6 +81,29 @@ class CaptureTest {
         val boxes = blackBoxes(saved)
         Log.i("BoxScan", "one app: black through the window's middle, and the window's width: $boxes")
         assertTrue("the window is in a picture: $boxes", boxes.none { (black, wide) -> abs(black - wide) <= 10 })
+    }
+
+    /** Without the window a scan goes on. The app asks for it after that, and only as long as it is turned off. */
+    @Test
+    fun aScanWhoseWindowTheUserTurnedOff() {
+        val asked = By.text("켜러 가기")
+        try {
+            window("deny")
+            val saved = scan(null) ?: return fail("the whole screen could not be shared")
+            assertTrue("${saved.manifest.measured.window}", "안 열림" in saved.manifest.measured.window.orEmpty())
+            instrumentation.runOnMainSync { program.way = emptyList() }
+            assertTrue("nothing asks for it: ${seen()}", device.wait(Until.hasObject(asked), 5000) == true)
+            window("allow")
+            assertTrue("it still asks: ${seen()}", device.wait(Until.gone(asked), 5000) == true)
+        } finally {
+            window("default")
+        }
+    }
+
+    /** What the phone's settings say about the window: what the user has chosen there, or "default". */
+    private fun window(setting: String) {
+        device.executeShellCommand("appops set ${context.packageName} SYSTEM_ALERT_WINDOW $setting")
+        instrumentation.runOnMainSync { model.refresh() }
     }
 
     /** A scan from the start button to the saved file. Null when the system's window has no such choice. */

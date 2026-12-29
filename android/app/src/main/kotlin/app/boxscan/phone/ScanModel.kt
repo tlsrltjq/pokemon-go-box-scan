@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,8 +113,8 @@ class ScanModel(private val context: Context) {
     /** Not remembered: it is about this one scan. */
     var allShiny by mutableStateOf(false)
 
-    /** The user allowed "다른 앱 위에 표시", which the window over the game needs. */
-    var windowAllowed by mutableStateOf(false)
+    /** The user has turned off "다른 앱 위에 표시" in the phone's settings, which the window over the game needs. */
+    var windowRefused by mutableStateOf(false)
         private set
 
     private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -511,7 +510,7 @@ class ScanModel(private val context: Context) {
 
     /** Looks again at what the user may have changed outside the app: the files and the window's permission. */
     fun refresh() {
-        windowAllowed = Settings.canDrawOverlays(context)
+        windowRefused = window.refused
         val files = ScanFiles.folder(context).listFiles { file -> file.name.endsWith(ScanFile.SUFFIX) } ?: emptyArray()
         val known = saved.associateBy { it.file }  // a file does not change once it is there
         saved = files.mapNotNull { file ->

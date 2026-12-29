@@ -83,7 +83,7 @@ private fun WhileScanning(model: ScanModel, doors: Doors) {
                 model.shape = it
             }
         }
-        if (model.shape != StatusWindow.Shape.None && !model.windowAllowed) AllowWindow(doors)
+        if (model.shape != StatusWindow.Shape.None && model.windowRefused) AllowWindow(doors)
     }
 }
 
