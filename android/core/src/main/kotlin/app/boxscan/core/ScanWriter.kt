@@ -56,6 +56,8 @@ class ScanWriter private constructor(
     private val pictures: PictureWriter,
     private val processor: () -> Double,
     left: LeftOver?,
+    /** The oldest picture is read first: a recording waits for the reader, so nothing has to keep up with it. */
+    private val inOrder: Boolean = false,
 ) {
     /** `processor` gives the seconds of processor time that this app has used on all cores together. */
     constructor(
@@ -73,6 +75,9 @@ class ScanWriter private constructor(
         private set
     var state = ScanState()
         private set
+
+    /** The number of the first picture whose text is still to be read. */
+    val firstUnread: Int? get() = unread.minOrNull()
 
     /** Called on `queue` when a Pokémon's checklist changed or a picture came or was read. */
     var changed: ((ScanState) -> Unit)? = null
@@ -178,6 +183,20 @@ class ScanWriter private constructor(
         textQueue.shutdown()
     }
 
+    /** Gives the scan up: nothing of it is kept, the folder is removed. */
+    fun drop(completion: () -> Unit) {
+        toRead.clear()
+        textQueue.execute {  // after the picture that is just being read
+            queue.execute {
+                quietly { textFile.close() }
+                quietly { barFile.close() }
+                folder.deleteRecursively()
+                completion()
+            }
+        }
+        textQueue.shutdown()
+    }
+
     private fun save(screen: Screen, frame: Int) {
         val copy = screen.thumbnail
         if (Screen.same(copy, savedCopy)) return
@@ -205,7 +224,7 @@ class ScanWriter private constructor(
 
     /** On the text's thread, once for every picture. */
     private fun readNewest() {
-        val frame = toRead.pollLast() ?: return
+        val frame = (if (inOrder) toRead.pollFirst() else toRead.pollLast()) ?: return
         val behind = this.behind
         val start = System.nanoTime()
         val spent = processor()
@@ -276,6 +295,12 @@ class ScanWriter private constructor(
          * the system ends an app that takes much more.
          */
         const val TEXT_SHARE = 0.4
+
+        /** For a recording (RecordingReader); `left` is what the app had read of it when it was ended. */
+        internal fun ofRecording(
+            folder: File, manifest: Manifest, queue: Executor, reader: ScreenReader, pictures: PictureWriter,
+            left: LeftOver?,
+        ) = ScanWriter(folder, manifest, queue, reader, pictures, { 0.0 }, left, inOrder = true)
 
         /**
          * Takes up a scan that the app was ended in the middle of, from its folder: the pictures that were still

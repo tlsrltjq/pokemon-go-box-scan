@@ -405,7 +405,7 @@ internal class Plain : Sheet() {
  * Stands in for the phone's text engine: gives back the words that were drawn on the picture with this number, after
  * `wait`.
  */
-private class Drawn(private val wait: (Int) -> Unit = {}) : ScreenReader {
+internal class Drawn(private val wait: (Int) -> Unit = {}) : ScreenReader {
     override val version = "drawn"
 
     /** The pictures in the order in which they were begun. */
@@ -431,7 +431,7 @@ private class Shot(private val picture: Plain, private val closed: AtomicInteger
     }
 }
 
-private object Jpeg : PictureWriter {
+internal object Jpeg : PictureWriter {
     override fun write(pixels: Pixels, file: File) {
         val image = BufferedImage(pixels.width, pixels.height, BufferedImage.TYPE_INT_RGB)
         for (y in 0 until pixels.height) {

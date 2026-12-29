@@ -27,6 +27,8 @@ data class Measurements(
     @SerialName("text_slowest") var textSlowest: Double = 0.0,
     @SerialName("text_waiting") var textWaiting: Int = 0,  // the most screens waiting to be read at one time
 
+    var recording: Recording? = null,
+
     // Does the capture run without a break?
     var screens: Int = 0,
     var device: String? = null,  // maker and model: the screens differ from phone to phone
@@ -52,7 +54,16 @@ data class Measurements(
     @SerialName("details_unread") var detailsUnread: Int = 0,  // the CP was not read on them
     var appraised: Int = 0,
     @SerialName("appraised_unread") var appraisedUnread: Int = 0,  // the Pokémon was never named
-)
+) {
+    /** A recording that was read in place of the screen. */
+    @Serializable
+    data class Recording(
+        val size: String,  // "1080×2400"
+        val length: Double,
+        /** How long the phone read it, in seconds. Not known when the app was ended in the middle. */
+        var took: Double? = null,
+    )
+}
 
 /**
  * manifest.json, the first entry of a scan file. The computer needs the first part (boxscan/scan/phone.py); the rest is
