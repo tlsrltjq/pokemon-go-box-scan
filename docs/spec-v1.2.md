@@ -419,7 +419,7 @@ box       GET  /api/pokemon, /api/pokemon/{id}                  목록(종 필�
           POST /api/pokemon                                     직접 추가
           PATCH /api/pokemon/{id}, DELETE /api/pokemon/{id}     revision 확인 후 수정, 지우기
           POST /api/pokemon/{id}/code                           관리 번호 바꾸기
-          GET  /api/candies, PATCH /api/candies/{계열}, PATCH /api/items   사탕·에너지, 별의모래 등 자원
+          GET  /api/candies, PATCH /api/candies/{계열}, PATCH /api/items   사탕·에너지, 별의모래 등 자원(보낸 칸만 바뀜)
           GET  /api/exports/box.xlsx, /api/exports/box-ai.md    Excel, AI용 Markdown 내보내기
 battle    POST /api/raid/recommend, /api/max/recommend          다른 보스 계산(레이드, 맥스배틀)
           GET  /api/raid/options, /api/max/options              계산 화면의 보스·기술 선택지
