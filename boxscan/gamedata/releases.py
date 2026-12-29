@@ -2,8 +2,8 @@
 
 The game data holds forms that are not released yet (Mega forms) and has no list of released Dynamax
 species at all, so the rankings could only show Dynamax species seen in a box or a Max Battle list. This
-module reads the dated release tables of Bulbapedia (community wiki, CC BY-NC-SA), downloaded only when
-the user refreshes (with the raid boss list), like the event calendar:
+module reads the dated release tables of Bulbapedia (community wiki, CC BY-NC-SA), downloaded with the
+raid boss list (battle/sources.py), like the event calendar:
 
 - Dynamax (GO): "List of Pokémon capable of Dynamaxing by release date" — each row a date and the
   Pokémon that became able to Dynamax that day (whole evolution lines);
@@ -20,22 +20,19 @@ fails and the previous list stays.
 import hashlib
 import json
 import re
-import shutil
 import urllib.parse
-import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from ..files import replace_file
+from . import download, snapshots
 from .events import REGION_FORMS
 
 SOURCE_NAME = "Bulbapedia"
 CREDIT = "Bulbapedia (CC BY-NC-SA)"
 PAGES = {"dynamax": "Dynamax_(GO)", "gigantamax": "Gigantamax_(GO)", "mega": "Mega_Evolution_(GO)"}
 RAW_URL = "https://bulbapedia.bulbagarden.net/w/index.php?title={title}&action=raw"
+ADDRESSES = {kind: RAW_URL.format(title=urllib.parse.quote(title)) for kind, title in PAGES.items()}
 PAGE_URL = "https://bulbapedia.bulbagarden.net/wiki/{title}"
-USER_AGENT = "boxscan-releases/0.1"
-MAX_BYTES = 2 * 1024 * 1024
 KEEP_VERSIONS = 5
 MINIMUM = {"dynamax": 50, "gigantamax": 10, "mega": 40}  # fewer rows means the table changed shape
 FILE = "releases.json"
@@ -110,57 +107,37 @@ def root(data_dir: Path) -> Path:
     return data_dir / "releases"
 
 
-def fetch_limited(url: str, limit: int = MAX_BYTES) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError(f"예상보다 큰 파일입니다: {url}")
-    return data
-
-
-def update(data_dir: Path, fetch=None, now: datetime | None = None) -> dict:
-    """Download the three wiki pages, read their tables and save them as a new version. Any page that
-    fails or reads too few rows keeps the previous list (nothing is saved)."""
-    fetch = fetch or fetch_limited
+def update(data_dir: Path, fetch=None, now: datetime | None = None, keep: int = KEEP_VERSIONS) -> dict:
+    """Download the three wiki pages, read their tables and save them as a new version when they say something else
+    than the version in use. Any page that fails or reads too few rows keeps the previous list (nothing is saved)."""
+    fetch = fetch or download.Downloads(data_dir / download.FOLDER)
     now = now or datetime.now(timezone.utc)
     raw, lists = {}, {}
     for kind, title in PAGES.items():
-        url = RAW_URL.format(title=urllib.parse.quote(title))
-        raw[kind] = fetch(url)
+        raw[kind] = fetch(ADDRESSES[kind])
         lists[kind] = PARSERS[kind](raw[kind].decode("utf-8"))
         if len(lists[kind]) < MINIMUM[kind]:
             raise ReleaseListError(f"{title}에서 읽은 줄이 {len(lists[kind])}개뿐입니다. 위키 표 형식이 바뀐 것 같습니다.")
-    version = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{SOURCE_NAME}"
-    folder = root(data_dir) / version
-    folder.mkdir(parents=True, exist_ok=True)
-    for kind, data in raw.items():
-        (folder / f"{kind}.wiki.txt").write_bytes(data)
-    (folder / FILE).write_text(json.dumps(lists, ensure_ascii=False, indent=1), encoding="utf-8")
-    manifest = {"version": version, "source": SOURCE_NAME, "credit": CREDIT,
-                "fetched_at": now.isoformat(timespec="seconds"),
-                "files": {kind: {"url": PAGE_URL.format(title=PAGES[kind]),
-                                 "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
-                          for kind, data in raw.items()},
-                "counts": {kind: len(rows) for kind, rows in lists.items()}}
-    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-    partial = root(data_dir) / "current.partial"
-    partial.write_text(version, encoding="utf-8")
-    replace_file(partial, root(data_dir) / "current")
-    folders = sorted((p for p in root(data_dir).iterdir() if p.is_dir() and (p / "manifest.json").is_file()),
-                     key=lambda p: p.name, reverse=True)
-    for old in folders[KEEP_VERSIONS:]:
-        if old.name != version:
-            shutil.rmtree(old, ignore_errors=True)
-    return manifest
+    try:
+        before = current(data_dir)
+    except (OSError, ValueError, KeyError):
+        before = None
+    if before and all(before.get(kind) == rows for kind, rows in lists.items()):
+        return before["manifest"]
+    files = {f"{kind}.wiki.txt": data for kind, data in raw.items()} | {FILE: snapshots.text(lists)}
+    return snapshots.save(root(data_dir), SOURCE_NAME, now, files, {
+        "credit": CREDIT,
+        "files": {kind: {"url": PAGE_URL.format(title=PAGES[kind]), "sha256": hashlib.sha256(data).hexdigest(),
+                         "bytes": len(data)} for kind, data in raw.items()},
+        "counts": {kind: len(rows) for kind, rows in lists.items()}}, keep)
 
 
 def current(data_dir: Path) -> dict | None:
     """{"manifest", "dynamax", "gigantamax", "mega"} of the saved version, or None."""
-    pointer = root(data_dir) / "current"
-    if not pointer.is_file():
+    version = snapshots.pointed(root(data_dir))
+    if version is None:
         return None
-    folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
+    folder = root(data_dir) / version
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     return {"manifest": manifest, **json.loads((folder / FILE).read_text(encoding="utf-8"))}
 

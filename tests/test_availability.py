@@ -70,6 +70,9 @@ class ParseTests(unittest.TestCase):
             self.assertEqual(asked, [availability.URL])
             self.assertEqual(manifest["version"], "20261208T131617Z-PvPoke")
             self.assertEqual(manifest["counts"], {"forms": len(POKEMON), "released": 15})
+            changed = json.dumps({**json.loads(gamemaster()), "settings": {"another": 1}}).encode()
+            again = availability.update(data_dir, fetch=lambda url: changed, now=datetime(2026, 12, 9, tzinfo=timezone.utc))
+            self.assertEqual(again["version"], manifest["version"])  # the same flags in another file: no new version
             with self.assertRaises(availability.AvailabilityError):
                 availability.update(data_dir, fetch=lambda url: b"{}", now=datetime(2026, 12, 9, tzinfo=timezone.utc))
             saved = availability.current(data_dir)

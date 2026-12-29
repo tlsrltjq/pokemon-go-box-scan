@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from ..gamedata import level as level_rules
 from ..gamedata.forms import display_name
 from .common import (DODGE_MODES, TYPE_NAMES, WEATHER_NAMES, Move, RaidError, find_move, types_of, damage,
-                     dodge_settings, rank)
+                     dodge_settings, rank, step)
 from ..gamedata.reference import Reference
 
 ENGINE_VERSION = "max-sim/3"
@@ -450,6 +450,7 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
 
     excluded, candidates = [], []
     for entry in entries:
+        step()
         f, reason = fighter(reference, entry)
         if f is None:
             if entry.get("max_state") in ("dynamax", "gigantamax") or reason != "다이맥스·거다이맥스 개체가 아님":
@@ -472,6 +473,7 @@ def _recommend(reference: Reference, entries: list[dict], species: str, tier: st
     best = None
     count = 0
     for team in itertools.permutations(considered, size):
+        step()
         count += 1
         runs = runs_for([(c["fighter"], c["charged"], c["plan"]) for c in team])
         score = _rank(runs)

@@ -1,4 +1,4 @@
-"""Operating-system modules. Only OCR, screen capture and, in the iPhone app, opening a picture depend on what the
+"""Operating-system modules. Only OCR, screen capture and, in the phone apps, opening a picture depend on what the
 program runs on; reading the screens, the box and the recommendations do not (docs/windows-scan.md).
 
 Every OCR engine returns, for each image path, the same shape as the Apple Vision helper:
@@ -87,9 +87,14 @@ def default_engine_name(platform: str | None = None) -> str:
 
 def picture_opener(platform: str | None = None) -> Callable[[Path, int, int], tuple[int, int, bytes]] | None:
     """What opens a picture where there is no FFmpeg (ios.open_picture says how it is asked), or None on a computer."""
-    if (platform or sys.platform) != "ios":
+    # Android's Python called itself "linux" until 3.13; only it has this function.
+    platform = platform or ("android" if hasattr(sys, "getandroidapilevel") else sys.platform)
+    if platform == "ios":
+        from .ios import open_picture
+    elif platform == "android":
+        from .android import open_picture
+    else:
         return None
-    from .ios import open_picture
     return open_picture
 
 

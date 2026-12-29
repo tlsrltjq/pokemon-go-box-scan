@@ -2,8 +2,10 @@
 the file open, and refuses a reader the file that was just put there, so on Windows the tests with a real reader fail
 without the helper; a Mac or Linux lets both through at once. Made-up data in temporary folders."""
 import contextlib
+import errno
 import itertools
 import json
+import sqlite3
 import threading
 import time
 import unittest
@@ -54,6 +56,15 @@ class FilesTests(unittest.TestCase):
         self.target, self.partial = self.folder / "made-up.json", self.folder / "made-up.partial"
         self.target.write_text("old", encoding="utf-8")
         self.partial.write_text("new", encoding="utf-8")
+
+    def test_a_full_disk_is_told_from_other_errors(self):
+        database = sqlite3.OperationalError("database or disk is full")
+        self.assertFalse(files.storage_full(database))  # known by its number, not by its words
+        database.sqlite_errorcode = sqlite3.SQLITE_FULL
+        self.assertTrue(files.storage_full(database))
+        self.assertTrue(files.storage_full(OSError(errno.ENOSPC, "No space left on device")))
+        self.assertFalse(files.storage_full(OSError(errno.EACCES, "Permission denied")))
+        self.assertFalse(files.storage_full(ValueError()))
 
     def patient(self, seconds: float = 30):
         """A busy computer may be slow to let the other thread finish: these tests are not about how long."""

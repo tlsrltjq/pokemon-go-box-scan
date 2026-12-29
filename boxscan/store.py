@@ -20,7 +20,8 @@ class JobStore:
             try:
                 self._migrate(db)
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # on a full disk SQLite has taken it back already
+                    db.execute("ROLLBACK")
                 raise
             db.execute("COMMIT")
 
@@ -93,13 +94,21 @@ class JobStore:
                        "analysis_error = NULL WHERE status = 'running' OR analysis_status IN ('queued', 'running') "
                        "OR (status = 'ready' AND analysis_status IS NULL)")
 
+    def fail_unfinished(self, error: str) -> None:
+        """What is being read has failed, whatever came in between. For the same programs as restart()."""
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scans SET status = 'failed', error = ? WHERE status = 'running'", (error,))
+            db.execute("UPDATE scans SET analysis_status = 'failed', analysis_error = ? WHERE status = 'ready' "
+                       "AND analysis_status IN ('queued', 'running')", (error,))
+
     def finish(self, scan_id: str, error: str | None = None, notice: str | None = None) -> None:
         """A failed scan keeps its error. A ready scan may keep a notice (e.g. a truncated video)
-        in the same column; the API reports it as `notice` and never as a failure."""
+        in the same column; the API reports it as `notice` and never as a failure. A ready scan is in line for
+        its analysis from the same moment: whoever asks before that begins must not take it for one that is done."""
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute(
-                "UPDATE scans SET status = ?, error = ? WHERE id = ? AND status = 'running'",
-                ("failed" if error else "ready", error or notice, scan_id),
+                "UPDATE scans SET status = ?, error = ?, analysis_status = ? WHERE id = ? AND status = 'running'",
+                ("failed" if error else "ready", error or notice, None if error else "queued", scan_id),
             )
 
     def set_analysis(self, scan_id: str, status: str, error: str | None = None) -> None:

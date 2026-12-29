@@ -111,10 +111,13 @@ class ResearchTests(unittest.TestCase):
             for broken in (offline, lambda url: b"[]", lambda url: b"{}"):
                 with self.subTest(broken=broken), self.assertRaises((OSError, ValueError)):
                     research.update(data_dir, fetch=broken, now=datetime(2026, 12, 16, tzinfo=timezone.utc))
+            again = research.update(data_dir, fetch=lambda url: json.dumps(research_list()).encode(),
+                                    now=datetime(2026, 12, 16, tzinfo=timezone.utc))
+            self.assertEqual(again["version"], manifest["version"])  # it says the same: no new version
             self.assertEqual(research.current(data_dir)["manifest"]["version"], manifest["version"])
-            for day in range(1, 9):  # old downloads are pruned
-                research.update(data_dir, fetch=lambda url: json.dumps(research_list()).encode(),
-                                now=datetime(2026, 12, 16, day, tzinfo=timezone.utc))
+            for hour in range(1, 9):  # old downloads are pruned
+                tasks = json.dumps(research_list()).replace("Do something new", f"Do {hour} new things").encode()
+                research.update(data_dir, fetch=lambda url: tasks, now=datetime(2026, 12, 16, hour, tzinfo=timezone.utc))
             self.assertEqual(len([p for p in research.root(data_dir).iterdir() if p.is_dir()]), research.KEEP_VERSIONS)
 
 

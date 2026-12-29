@@ -932,6 +932,11 @@ document.querySelector("#backup-form").addEventListener("submit", async event =>
 });
 
 const APP_FILE_BYTES = 64 * 1024 * 1024;  // Pages.limit (ios/BoxScan/WebScreen.swift)
+// With the pictures of a few scans a backup is larger than that, and more than Android gives an app to hold: it could
+// neither be handed out there nor brought back. The scans go to another phone or a computer as files of their own.
+if (IN_APP && /Android/.test(navigator.userAgent)) {
+  document.querySelector("#backup-form [name=with_scans]").closest("label").hidden = true;
+}
 
 restoreInput.addEventListener("change", async () => {
   const file = restoreInput.files[0];

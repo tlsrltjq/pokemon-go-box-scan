@@ -73,12 +73,13 @@ const isLong = event => {
 };
 
 // One event as a row: sign or images, Korean title, kind, and when (left time for live, time for the agenda).
+// data-keep: found again when the calendar is drawn anew (lists.js keepingPlace).
 function eventRow(event, when, now) {
   const start = parseLocal(event.start);
   const end = parseLocal(event.end);
   const title = eventTitle(event);
   const share = event.status === "live" && start && end ? Math.min(1, Math.max(0, (now - start) / (end - start))) : null;
-  return linked(event, { class: `event-row ${eventCategory(event)}` }, spriteStack(event),
+  return linked(event, { class: `event-row ${eventCategory(event)}`, "data-keep": event.id }, spriteStack(event),
     element("span", { class: "event-text" },
       element("strong", {}, title),
       element("span", { class: "event-kind" }, [event.type_name, title !== event.name ? event.name : null,
@@ -136,8 +137,7 @@ function renderListCheck(box, check) {
   if (check.started_after_fetch.length) {
     lines.push(element("p", { class: "warn-text" }, `목록을 받은 ${atLocal(check.list_fetched_at)} 뒤에 시작한 레이드 일정이 있습니다: ` +
       check.started_after_fetch.map(e => `${e.bosses.join(", ") || e.name} (${atLocal(e.start)} 시작)`).join(", ") +
-      ". 5성·메가·그림자 보스와 이벤트 페이지에 실린 1성·3성 보스는 맞췄지만, 그 밖의 1성·3성 보스는 출처 목록에서만 "
-      + (IN_APP ? "오므로 게임과 다를 수 있습니다." : "오므로 갱신해 보세요.")));
+      ". 5성·메가·그림자 보스와 이벤트 페이지에 실린 1성·3성 보스는 맞췄지만, 그 밖의 1성·3성 보스는 출처 목록에서만 오므로 갱신해 보세요."));
   }
   if (check.unmapped.length) {
     lines.push(element("p", { class: "muted" }, `이름을 바꾸지 못해 비교하지 못한 달력 보스: ${check.unmapped.join(", ")}`));
@@ -173,22 +173,19 @@ function listCheckBadge(check) {
 }
 
 function showCalendar() {
-  const source = document.querySelector("#calendar-source");
   const todayBox = document.querySelector("#calendar-today");
   const nowBox = document.querySelector("#calendar-now");
   const daysBox = document.querySelector("#calendar-days");
   const later = document.querySelector("#calendar-later");
   if (!nowBox) return;  // a page without the calendar
   if (!calendar?.version) {
-    source.textContent = `저장된 이벤트 달력이 없습니다.${IN_APP ? "" : " 갱신을 누르면 보스 목록과 함께 받습니다."}`;
     [todayBox, nowBox, daysBox, later].forEach(node => node.replaceChildren());
     return;
   }
   const now = new Date();
-  const fetched = new Date(calendar.fetched_at);
-  source.textContent = `달력 ${shortDate(fetched)} ${clock(fetched)} 받음`;
   document.querySelector("#calendar-credit")?.replaceChildren("출처 ",
-    element("a", { href: calendar.source_home, target: "_blank", rel: "noopener" }, calendar.credit));
+    element("a", { href: calendar.source_home, target: "_blank", rel: "noopener" }, calendar.credit),
+    ` · ${cameText(calendar.fetched_at)}`);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
   const live = calendar.events.filter(e => e.status === "live");
@@ -232,7 +229,7 @@ function showCalendar() {
     element("div", { class: "event-list" }, ...events.map(e => eventRow(e, liveWhen(e, now), now)))) : null;
   nowBox.replaceChildren(element("div", { class: "row-head" }, element("h2", {}, "지금 진행 중")),
     ...(live.length ? [group("레이드·맥스배틀", liveRaids), group("이벤트", liveEvents),
-      liveLong.length ? element("details", { class: "event-group long" },
+      liveLong.length ? element("details", { class: "event-group long", "data-keep": "long" },
         element("summary", {}, `시즌·패스·리서치 ${liveLong.length}개`),
         element("div", { class: "event-list" }, ...liveLong.map(e => eventRow(e, liveWhen(e, now), now)))) : null].filter(Boolean)
       : [element("p", { class: "muted" }, "지금 진행 중인 이벤트가 없습니다.")]));
@@ -258,7 +255,7 @@ function showCalendar() {
 
   const after = calendar.events.filter(e => e.status === "upcoming" && parseLocal(e.start) >= lastDay)
     .sort((a, b) => (a.start < b.start ? -1 : 1));
-  later.replaceChildren(...(after.length ? [element("details", { class: "cal-later" },
+  later.replaceChildren(...(after.length ? [element("details", { class: "cal-later", "data-keep": "later" },
     element("summary", {}, `그 뒤 일정 ${after.length}개`),
     element("div", { class: "event-list" }, ...after.map(e => eventRow(e, `${shortDate(parseLocal(e.start))} ${clock(parseLocal(e.start))}`, now))))] : []));
 }
@@ -277,23 +274,7 @@ function scheduleFor(boss) {
     : end ? `${remaining(end, new Date())} · ${shortDate(end)} ${clock(end)}까지` : null;
 }
 
-function markBossSchedules(bosses) {
-  for (const boss of bosses) {
-    const card = document.querySelector(`#boss-${boss.kind}-${boss.index}`);
-    const text = card && scheduleFor(boss);
-    card?.querySelector(".boss-schedule")?.remove();
-    if (text) card.querySelector(".boss-head")?.after(element("p", { class: "boss-schedule" }, text));
-  }
-}
-
 async function loadCalendar() {
-  try {
-    calendar = await jsonResponse(await fetch("api/events"));
-  } catch (error) {
-    calendar = null;
-    const source = document.querySelector("#calendar-source");
-    if (source) source.textContent = error.message;
-    return;
-  }
-  showCalendar();
+  calendar = await jsonResponse(await fetch("api/events"));
+  keepingPlace(showCalendar);
 }

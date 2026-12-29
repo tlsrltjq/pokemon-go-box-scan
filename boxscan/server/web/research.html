@@ -6,6 +6,7 @@
   <title>리서치 · 포켓몬 GO 박스 스캔</title>
   <link rel="stylesheet" href="/assets/style.css">
   <script src="/assets/common.js" defer></script>
+  <script src="/assets/lists.js" defer></script>
   <script src="/assets/research.js" defer></script>
 </head>
 <body data-scene="events">
@@ -26,15 +27,15 @@
     <p id="status" role="status"></p>
     <!-- Kinds as tabs like the 레이드 추천 tiers (전체 first), the name search beside them; every task shown, nothing folded. -->
     <div class="quest-bar">
-      <div id="quest-tabs" class="tier-tabs" role="tablist" aria-label="과제 종류"></div>
+      <div id="quest-tabs" class="tier-tabs" data-keep="tabs" role="tablist" aria-label="과제 종류"></div>
       <input id="quest-search" type="search" placeholder="포켓몬 이름으로 찾기" autocomplete="off" aria-label="포켓몬 이름으로 찾기">
     </div>
     <div id="quest-list" class="quest-list"></div>
     <section class="quest-foot" aria-label="출처와 이미지">
       <h2>출처<span class="only-computer">와 이미지</span></h2>
       <p id="research-credit" class="muted"></p>
-      <p class="muted only-app">앱의 보스 목록·일정·리서치와 게임 데이터는 앱을 설치할 때 컴퓨터에서 옮겨 온 것입니다. 앱은 인터넷에 접속하지 않습니다. 컴퓨터에서 갱신한 뒤 앱을 다시 설치하면 새것으로 바뀝니다.</p>
-      <p class="muted only-computer">갱신은 레이드 보스 목록·이벤트 달력과 함께 공개 JSON 파일을 내려받기만 하며, 박스나 개인 정보는 보내지 않습니다. 받은 목록은 이 컴퓨터의 data/research/에 날짜·출처와 함께 저장됩니다.</p>
+      <p class="muted only-app">앱을 켜 두면 보스 목록·일정·리서치를 저절로 새로 받고, 갱신을 누르면 바로 확인합니다. 공개된 목록을 내려받기만 하며, 박스나 개인 정보는 보내지 않습니다. 기준 데이터(능력치·기술)와 포켓몬 이미지는 앱을 업데이트해야 바뀝니다.</p>
+      <p class="muted only-computer">서버가 켜져 있는 동안 새 목록을 저절로 받아 화면을 바꾸고, 갱신을 누르면 바로 확인합니다. 공개 JSON 파일을 내려받기만 하며, 박스나 개인 정보는 보내지 않습니다. 받은 목록은 이 컴퓨터의 data/research/에 날짜·출처와 함께 저장됩니다.</p>
       <div class="sprite-tools" id="sprite-tools"></div>
     </section>
   </main>

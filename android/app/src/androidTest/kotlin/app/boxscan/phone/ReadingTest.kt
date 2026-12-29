@@ -2,29 +2,22 @@ package app.boxscan.phone
 
 import android.app.job.JobScheduler
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.os.Build
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.boxscan.core.Checklist
 import app.boxscan.core.Manifest
-import app.boxscan.core.Pixels
 import app.boxscan.core.ScanFile
 import app.boxscan.core.ScanLimits
 import app.boxscan.core.ScanWriter
 import app.boxscan.core.Screen
 import app.boxscan.fixtures.Made
-import app.boxscan.fixtures.Sheet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.nio.ByteBuffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -94,40 +87,5 @@ class ReadingTest {
     private fun theEnginesOwnReportsAreNotPlanned(context: Context) {
         val jobs = context.getSystemService(JobScheduler::class.java).allPendingJobs
         assertEquals(emptyList<String>(), jobs.map { it.service.className })
-    }
-}
-
-/** A made-up screen on a bitmap, with the phone's own font. */
-private class Painted : Sheet() {
-    private val bitmap = Bitmap.createBitmap(Made.WIDTH, Made.HEIGHT, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(bitmap)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-
-    fun pixels(): Pixels {
-        val buffer = ByteBuffer.allocate(Made.WIDTH * Made.HEIGHT * 4)
-        bitmap.copyPixelsToBuffer(buffer)
-        return Pixels(Made.WIDTH, Made.HEIGHT, buffer.array())
-    }
-
-    override fun fill(colour: Int, left: Int, top: Int, right: Int, bottom: Int) {
-        paint.color = colour or OPAQUE
-        canvas.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), paint)
-    }
-
-    override fun width(words: String, size: Double): Double {
-        paint.textSize = size.toFloat()
-        return paint.measureText(words).toDouble()
-    }
-
-    override fun draw(words: String, left: Double, middle: Int, size: Double) {
-        paint.textSize = size.toFloat()
-        paint.color = INK or OPAQUE
-        canvas.drawText(words, left.toFloat(), middle + size.toFloat() * 0.36f, paint)
-    }
-
-    private companion object {
-        const val OPAQUE = 0xFF000000.toInt()
     }
 }

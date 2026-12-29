@@ -119,7 +119,7 @@ private fun WindowCard(model: ScanModel) {
             },
         )
         Text(
-            if (model.windowAllowed) {
+            if (!model.windowRefused) {
                 "이름과 CP를 가리면 끌어서 옮기세요. 옮긴 자리는 다음에도 그대로입니다. " +
                     "전체 화면을 공유했다면 저장되는 화면에 창이 있던 자리가 검게 나옵니다."
             } else {
@@ -161,7 +161,7 @@ private fun passed(started: Long): Long = (SystemClock.elapsedRealtime() - start
  * that also sets an older flag of the window, and while the older one stands the icons stay dark.
  */
 @Composable
-private fun LightStatusIcons() {
+fun LightStatusIcons() {
     val view = LocalView.current
     val window = LocalActivity.current?.window ?: return
     DisposableEffect(window, view) {

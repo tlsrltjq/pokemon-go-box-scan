@@ -82,10 +82,15 @@ class MegaIconTests(unittest.TestCase):
             megaicons.attach(FFMPEG, broken, {1: path})
             self.assertNotIn("mega_icons", broken[0])
 
-    def test_only_the_iphone_app_opens_pictures_itself(self):
-        self.assertIsNone(platforms.picture_opener("darwin"))
-        self.assertIsNone(platforms.picture_opener("win32"))
+    def test_only_the_phone_apps_open_pictures_themselves(self):
+        for computer in ("darwin", "win32", "linux"):
+            self.assertIsNone(platforms.picture_opener(computer))
         self.assertIs(platforms.picture_opener("ios"), platforms.ios.open_picture)
+        self.assertIs(platforms.picture_opener("android"), platforms.android.open_picture)
+        with mock.patch.object(sys, "platform", "linux"):
+            self.assertIsNone(platforms.picture_opener())
+            with mock.patch.object(sys, "getandroidapilevel", lambda: 36, create=True):  # as in the app's Python 3.12
+                self.assertIs(platforms.picture_opener(), platforms.android.open_picture)
 
     @unittest.skipUnless(sys.platform == "darwin" and FFMPEG, "the iPhone's functions are on a Mac too")
     def test_the_iphone_app_reads_the_same_without_ffmpeg(self):

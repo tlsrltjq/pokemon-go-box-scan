@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What another app may be handed out of this one's own folders: the file that a page has just made (Program.offer). -->
+<paths>
+    <cache-path
+        name="shared"
+        path="shared/" />
+</paths>

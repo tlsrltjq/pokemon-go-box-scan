@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Local Pokémon GO video review and battle planning"
 requires-python = ">=3.12,<3.16"
 dependencies = [
+    # The Python in an iPhone app does not find the system's certificates (boxscan/gamedata/download.py).
+    "certifi>=2026.10; sys_platform == 'ios'",
     "openpyxl>=3.1,<4",
     "starlette>=1.0,<2",
     "uvicorn>=0.34,<1",

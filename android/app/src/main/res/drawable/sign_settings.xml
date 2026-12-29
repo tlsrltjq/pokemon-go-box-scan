@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The settings: a gear. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M10.03,4.87L10.42,2.23L13.58,2.23L13.97,4.87L15.65,5.56L17.80,3.97L20.03,6.20L18.44,8.35L19.13,10.03L21.77,10.42L21.77,13.58L19.13,13.97L18.44,15.65L20.03,17.80L17.80,20.03L15.65,18.44L13.97,19.13L13.58,21.77L10.42,21.77L10.03,19.13L8.35,18.44L6.20,20.03L3.97,17.80L5.56,15.65L4.87,13.97L2.23,13.58L2.23,10.42L4.87,10.03L5.56,8.35L3.97,6.20L6.20,3.97L8.35,5.56zM12,8.7A3.3,3.3 0 1 0 12,15.3A3.3,3.3 0 1 0 12,8.7z" />
+    <path
+        android:strokeWidth="1.2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M10.03,4.87L10.42,2.23L13.58,2.23L13.97,4.87L15.65,5.56L17.80,3.97L20.03,6.20L18.44,8.35L19.13,10.03L21.77,10.42L21.77,13.58L19.13,13.97L18.44,15.65L20.03,17.80L17.80,20.03L15.65,18.44L13.97,19.13L13.58,21.77L10.42,21.77L10.03,19.13L8.35,18.44L6.20,20.03L3.97,17.80L5.56,15.65L4.87,13.97L2.23,13.58L2.23,10.42L4.87,10.03L5.56,8.35L3.97,6.20L6.20,3.97L8.35,5.56z" />
+</vector>

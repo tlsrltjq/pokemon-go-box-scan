@@ -7,6 +7,8 @@ tried again for about a second. Until 2026-12-28 they were not: a scan was marke
 read, because its page asked for the result just as the next one was being saved.
 
 Every package may use this module; it uses none of them (tests/test_layers.py)."""
+import errno
+import sqlite3
 import sys
 import time
 from collections.abc import Callable
@@ -26,6 +28,12 @@ def read_file(path: Path) -> str:
     """The text of a file that replace_file may be replacing at this moment. For readers that would report the refusal
     as an error, or take the file for a missing one and then save without what is in it."""
     return _again_on_windows(path.read_text, "utf-8")
+
+
+def storage_full(error: BaseException) -> bool:
+    """Whether there was no room left to write, in a file or in a database: the fault that the user can mend."""
+    return (getattr(error, "errno", None) == errno.ENOSPC
+            or getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL)
 
 
 def _again_on_windows(action: Callable, argument):

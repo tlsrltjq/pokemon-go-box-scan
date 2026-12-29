@@ -10,6 +10,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import app.boxscan.core.Part
 import app.boxscan.core.ScanFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,7 +29,8 @@ import kotlin.math.roundToInt
  * On an emulator: whole scans of what is on its own screen, from the start button through the system's window for
  * sharing the screen to the saved file. They find no Pokémon. They show that the screen is captured while another app
  * is in front, read by the text engine and saved in a file, and what becomes of the window over the other app in the
- * captured pictures. emulator-test.sh allows the notice and the window first.
+ * captured pictures. emulator-test.sh allows the notice first. Nobody allows the window: Android does that by itself
+ * while the screen is captured.
  *
  * The system's own window differs between Android versions and between makers, so its buttons are pressed here only
  * on the emulators that the build check uses. On a real phone a person does it (docs/android-app.md).
@@ -39,6 +41,7 @@ class CaptureTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
     private val model get() = (context.applicationContext as BoxScanApp).model
+    private val program get() = (context.applicationContext as BoxScanApp).program
 
     /** The whole screen is shared: the window over the other app is in the pictures, as a black box. */
     @Test
@@ -80,11 +83,35 @@ class CaptureTest {
         assertTrue("the window is in a picture: $boxes", boxes.none { (black, wide) -> abs(black - wide) <= 10 })
     }
 
+    /** Without the window a scan goes on. The app asks for it after that, and only as long as it is turned off. */
+    @Test
+    fun aScanWhoseWindowTheUserTurnedOff() {
+        val asked = By.text("켜러 가기")
+        try {
+            window("deny")
+            val saved = scan(null) ?: return fail("the whole screen could not be shared")
+            assertTrue("${saved.manifest.measured.window}", "안 열림" in saved.manifest.measured.window.orEmpty())
+            instrumentation.runOnMainSync { program.way = emptyList() }
+            assertTrue("nothing asks for it: ${seen()}", device.wait(Until.hasObject(asked), 5000) == true)
+            window("allow")
+            assertTrue("it still asks: ${seen()}", device.wait(Until.gone(asked), 5000) == true)
+        } finally {
+            window("default")
+        }
+    }
+
+    /** What the phone's settings say about the window: what the user has chosen there, or "default". */
+    private fun window(setting: String) {
+        device.executeShellCommand("appops set ${context.packageName} SYSTEM_ALERT_WINDOW $setting")
+        instrumentation.runOnMainSync { model.refresh() }
+    }
+
     /** A scan from the start button to the saved file. Null when the system's window has no such choice. */
     private fun scan(app: String?): SavedScan? {
         open()
         instrumentation.runOnMainSync {
-            model.opened = null
+            program.choose(Part.Scan)
+            program.way = emptyList()
             model.message = null
         }
         tapStart()
@@ -96,9 +123,13 @@ class CaptureTest {
         open()
         found("중지하고 저장").click()
         waitFor("the file", seconds = 180) { model.phase == ScanModel.Phase.Home }
-        var opened: SavedScan? = null
-        instrumentation.runOnMainSync { opened = model.opened }
-        return opened ?: throw AssertionError("no file: ${model.message}")
+        // Nothing was read, so what is open now is the record of how it went.
+        var saved: SavedScan? = null
+        instrumentation.runOnMainSync {
+            val open = program.way.lastOrNull() as? Program.Screen.Record
+            saved = model.saved.firstOrNull { it.id == open?.name }
+        }
+        return saved ?: throw AssertionError("no file: ${model.message}, ${program.way}")
     }
 
     private fun common(saved: SavedScan) {

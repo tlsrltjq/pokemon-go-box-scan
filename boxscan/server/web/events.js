@@ -1,36 +1,31 @@
-// 이벤트 page: the saved event calendar, the boss list check, and the refresh button (which fetches
-// the calendar together with the raid boss list, as the 레이드 추천 page does).
+// 이벤트 page: the saved event calendar and the boss list check. Both change by themselves when there is something new or
+// an event begins or ends (lists.js).
 const eventStatus = document.querySelector("#status");
-const eventRefresh = document.querySelector("#refresh");
+let checkedList;  // the version of the boss list in the check
 
 // The boss list is only read for the check; without game data or a list the check is left out.
-async function loadListCheck(url = "api/raids/current", init) {
-  const listing = await jsonResponse(await fetch(url, init));
-  listCheckBadge(listing.calendar_check);
-  return listing;
+async function loadListCheck() {
+  try {
+    const listing = await jsonResponse(await fetch("api/raids/current"));
+    listCheckBadge(listing.calendar_check);
+    checkedList = listing.version;
+  } catch {
+    checkedList = undefined;
+  }
 }
 
-eventRefresh.addEventListener("click", async () => {
-  eventRefresh.disabled = true;
-  eventStatus.textContent = "이벤트 달력과 보스 목록을 내려받고 있습니다.";
-  try {
-    const listing = await loadListCheck("api/raids/current/refresh", { method: "POST" });
-    await loadCalendar();
-    eventStatus.textContent = listing.events_error ?? "";
-  } catch (error) {
-    eventStatus.textContent = error.message;
-  } finally {
-    eventRefresh.disabled = false;
-  }
-});
+async function loadEvents() {
+  await loadCalendar();
+  eventStatus.textContent = "";
+  await loadListCheck();
+}
 
 spriteDownloader(document.querySelector("#sprite-tools"));
 
-(async () => {
-  await loadCalendar();
-  try {
-    await loadListCheck();
-  } catch {
-    // no game data or boss list yet: the calendar is still shown
-  }
-})();
+loadEvents().catch(error => { eventStatus.textContent = error.message; }).finally(() => watchLists({
+  line: document.querySelector("#calendar-source"),
+  status: eventStatus,
+  showing: () => ({ events: calendar?.version ?? null, ...(checkedList === undefined ? {} : { bosses: checkedList }) }),
+  until: () => calendar?.until,
+  reload: loadEvents,
+}));

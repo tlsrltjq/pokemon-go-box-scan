@@ -5,9 +5,13 @@ on:
     paths:
       - android/**
       - phone/**
-      - boxscan/scan/**
+      - boxscan/**
       - harness/phone_cases.py
+      - harness/phone_seed.py
       - tests/test_phone.py
+      - tests/test_phone_app.py
+      - tests/test_phone_server.py
+      - uv.lock
       - .github/workflows/android.yml
   workflow_dispatch:
 
@@ -30,17 +34,37 @@ jobs:
       - run: gradle :core:test
         working-directory: android
       - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv run --locked python -m unittest discover -s tests -p "test_phone.py" -v
+      - run: uv run --locked python -m unittest discover -s tests -p "test_phone*.py" -v
 
-  # The app is built and looked through for calls that the oldest supported Android does not have (lint). Then, on
-  # emulators of several Android versions: the reading rules with the phone's own pattern engine, the saved scans as
-  # the phone's file picker is told about them, the text engine on the made-up screens, and whole scans of the
-  # emulator's own screen through the system's window for sharing. The scan files that come out are opened with the
-  # computer's program, and pictures of the app's screens are kept with the run. The game itself is tried on a phone:
+  # The build for a release takes out what looks unused, which the trial build below does not: once the parts that read
+  # the text on the screen went with it. Made with made-up data and without a signature, nobody can use this one.
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          gradle-version: 9.9.4
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: |
+          uv python install 3.12
+          gradle "-Ppython=$(uv python find --no-project 3.12)" :app:assembleRelease :app:bundleRelease
+        working-directory: android
+      - run: uv run --locked python android/check_app.py android/app/build/outputs/apk/release/app-release-unsigned.apk
+      - run: uv run --locked python android/check_app.py android/app/build/outputs/bundle/release/app-release.aab
+
+  # The app is built with the computer's Python inside it (boxscan/, docs/phone-apps.md 8.9) and a made-up box, and
+  # looked through for calls that the oldest supported Android does not have (lint). Then, on emulators of several
+  # Android versions: the reading rules with the phone's own pattern engine, the saved scans as the phone's file picker
+  # is told about them, the text engine on the made-up screens, recommendations by the app's Python, a made-up
+  # recording, a walk through the app the way a user goes, and whole scans of the emulator's own screen through the
+  # system's window for sharing (android/emulator-test.sh). The scan files that come out are opened with the computer's
+  # program, and pictures of the app's screens are kept with the run. The game itself is tried on a phone:
   # docs/android-app.md.
   app:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -59,16 +83,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           gradle-version: 9.9.4
-      - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - uses: astral-sh/setup-uv@v10.3.3
+      # The app's Python and the one that puts the program into the app have to be of one version (build.gradle.kts).
+      - run: |
+          uv python install 3.12
+          gradle "-Ppython=$(uv python find --no-project 3.12)" \
+            :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
         working-directory: android
-      - name: The built app has no permission to use the internet
-        run: |
-          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          "$aapt2" dump permissions android/app/build/outputs/apk/debug/app-debug.apk | tee /tmp/permissions.txt
-          if grep -q "android.permission.INTERNET" /tmp/permissions.txt; then
-            echo "::error::the app asks for the internet"
-            exit 1
-          fi
+      - name: Nobody's box, no permission to use the internet, memory pages of 16 KB, all of the text reader
+        run: uv run --locked python android/check_app.py android/app/build/outputs/apk/debug/app-debug.apk
       - name: Let the emulator use the processor directly
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -82,7 +105,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           profile: ${{ matrix.profile }}
-          script: bash android/emulator-test.sh /tmp/android.boxscan /tmp/captured.boxscan; s=$?; bash android/emulator-pictures.sh /tmp/pictures; exit $s
+          script: bash android/emulator-test.sh /tmp/android.boxscan /tmp/captured.boxscan /tmp/pictures; s=$?; bash android/emulator-pictures.sh /tmp/pictures; exit $s
       # The app's screens on this emulator, with made-up content: for looking at them after a change to the screens.
       - uses: actions/upload-artifact@v7.0.2
         if: success() || failure()
@@ -90,7 +113,6 @@ jobs:
           name: screens-android-${{ matrix.api-level }}
           path: /tmp/pictures
           retention-days: 14
-      - uses: astral-sh/setup-uv@v10.3.3
       - run: uv run --locked python -m unittest discover -s tests -p "test_phone.py" -v
         env:
           BOXSCAN_PHONE_FILE: /tmp/android.boxscan
