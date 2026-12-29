@@ -52,6 +52,9 @@ MAX_LEVEL = 55.0
 CPM_TOLERANCE = 1e-6
 USER_AGENT = "boxscan-reference/0.3"
 TEMPLATE = re.compile(r"^V(\d{4})_POKEMON_")
+EVOLUTION_TIMES = {"onlyDaytime": "day", "onlyNighttime": "night", "onlyDuskPeriod": "dusk",
+                   "onlyFullMoon": "full_moon"}
+ADDED_KEYS = ("evolves", "evolutions")  # a reference.json without one of them was derived by an older version
 UPGRADE_OVERRIDE = re.compile(r"^POKEMON_UPGRADE_OVERRIDE_SETTINGS_V(\d{4})_POKEMON_")
 
 
@@ -113,6 +116,9 @@ class Reference:
     # ("646|White" -> "Black": 화이트큐레무 has 블랙큐레무's stats; 게노세크트's drives; costumes with
     # event moves). Only the type rankings list them; form pickers keep `type_forms`.
     move_forms: dict[str, str] | None = None
+    # What each of those forms evolves into and what the game asks for it: "356|Normal" -> [{"to": 477, "form":
+    # "Normal", "candy": 100, "item": "ITEM_GEN4_EVOLUTION_STONE"}]. See _evolutions for the other keys.
+    evolutions: dict[str, list[dict]] | None = None
 
     def can_evolve(self, korean_name: str | None, form: str | None = None) -> bool | None:
         """Whether this species (in this form, the first stat line when none) evolves further.
@@ -214,13 +220,14 @@ def parse(files: dict[str, bytes], version: str = "", fetched_at: str = "") -> R
     temp_boosts = _temp_boosts(master, enum_ids)
     families = _families(master, enum_ids)
     evolves = _evolves(master)
+    evolutions = _evolutions(master, kept)
     upgrades = _upgrades(master)
     if len(type_chart) != 18 or not move_stats or "energyDeltaPerHealthLost" not in battle:
         raise ValueError("전투 계산용 데이터(상성·기술·전투 설정)를 읽지 못했습니다.")
     return Reference(version, fetched_at, stats, cpm, names, notes, move_names, move_power, learnsets,
                      temp_stats, form_changes, mega_moves, types, move_stats, type_chart, weather, battle,
                      max_moves, max_move_by_type, species_max_moves, temp_boosts, families, upgrades,
-                     type_forms, evolves, move_forms)
+                     type_forms, evolves, move_forms, evolutions)
 
 
 def _evolves(master: list[dict]) -> dict[int, list[str]]:
@@ -237,6 +244,42 @@ def _evolves(master: list[dict]) -> dict[int, list[str]]:
                for branch in settings.get("evolutionBranch") or []):
             found.setdefault(int(match[1]), set()).add(_form_code(name, settings.get("form")))
     return {pokemon_id: sorted(forms) for pokemon_id, forms in found.items()}
+
+
+def _evolutions(master: list[dict], kept: set[str]) -> dict[str, list[dict]]:
+    """Every evolution of the forms in `kept` ("id|form"): the species and form it leads to and its candy, and what
+    else the game asks for: an "item" (and its "count" when that is not 1), a "gender", a time ("when"), a walk with
+    it as buddy ("km"), a "lure" module nearby, a task ("quest"), the phone held "upside_down"."""
+    numbers, sources = {}, {}
+    for template in master:
+        match = TEMPLATE.match(template["templateId"])
+        settings = template.get("data", {}).get("pokemonSettings")
+        if match and settings and settings.get("pokemonId"):
+            numbers.setdefault(settings["pokemonId"], int(match[1]))
+            key = f"{int(match[1])}|{_form_code(settings['pokemonId'], settings.get('form'))}"
+            if key in kept and settings.get("evolutionBranch"):
+                sources.setdefault(key, settings)  # the regular form comes twice, once without the form's name
+    found = {}
+    for key, settings in sources.items():
+        rows = []
+        for branch in settings["evolutionBranch"]:
+            into = branch.get("evolution")
+            if not into or into == settings["pokemonId"] or into not in numbers:
+                continue  # a mega evolution, which passes again
+            form = _form_code(into, branch.get("form"))
+            row = {"to": numbers[into], "form": form if f"{numbers[into]}|{form}" in kept else "Normal",
+                   "candy": int(branch.get("candyCost") or 0)}
+            asked = {"item": branch.get("evolutionItemRequirement"), "gender": branch.get("genderRequirement"),
+                     "when": next((name for flag, name in EVOLUTION_TIMES.items() if branch.get(flag)), None),
+                     "km": branch.get("kmBuddyDistanceRequirement"), "lure": branch.get("lureItemRequirement"),
+                     "quest": bool(branch.get("questDisplay")), "upside_down": branch.get("onlyUpsideDown")}
+            row |= {name: value for name, value in asked.items() if value}
+            if row.get("item") and branch.get("evolutionItemRequirementCost", 1) != 1:
+                row["count"] = int(branch["evolutionItemRequirementCost"])
+            rows.append(row)
+        if rows:
+            found[key] = rows
+    return found
 
 
 def _type_forms(stats: dict[int, list[BaseStats]], lines: dict[str, tuple[int, int, int]],
@@ -657,6 +700,7 @@ def to_json(reference: Reference) -> dict:
         "type_forms": reference.type_forms,
         "evolves": None if reference.evolves is None else {str(k): v for k, v in reference.evolves.items()},
         "move_forms": reference.move_forms,
+        "evolutions": reference.evolutions,
     }
 
 
@@ -680,11 +724,17 @@ def from_json(data: dict) -> Reference:
                      {int(k): v for k, v in (data.get("families") or {}).items()}, data.get("upgrades"),
                      data.get("type_forms"),
                      None if data.get("evolves") is None else {int(k): v for k, v in data["evolves"].items()},
-                     data.get("move_forms"))
+                     data.get("move_forms"), data.get("evolutions"))
 
 
-def rebuild(data_dir: Path) -> dict:
-    """Re-derive reference.json from the raw files of the current version, without downloading."""
+def outdated(data: dict) -> bool:
+    """Whether a reference.json was derived by an older version, which left something out."""
+    return any(key not in data for key in ADDED_KEYS)
+
+
+def rebuild(data_dir: Path, out: Path | None = None) -> dict:
+    """Re-derive reference.json from the raw files of the current version, without downloading: in their folder, or
+    into `out` (harness/phone_seed.py, which only reads the data folder)."""
     pointer = root(data_dir) / "current"
     if not pointer.is_file():
         raise ValueError("기준 데이터가 없습니다. `reference update`를 실행하세요.")
@@ -695,9 +745,10 @@ def rebuild(data_dir: Path) -> dict:
         raise ValueError(f"원본 파일이 없어 다시 만들 수 없습니다: {', '.join(missing)}. `reference update`를 실행하세요.")
     parsed = parse({name: (folder / name).read_bytes() for name in SOURCES},
                    manifest["version"], manifest["fetched_at"])
-    partial = folder / f"{DERIVED}.partial"
+    target = (out or folder) / DERIVED
+    partial = target.with_name(f"{DERIVED}.partial")
     partial.write_text(json.dumps(to_json(parsed), ensure_ascii=False), encoding="utf-8")
-    replace_file(partial, folder / DERIVED)
+    replace_file(partial, target)
     return manifest
 
 
@@ -725,8 +776,9 @@ def load(data_dir: Path) -> Reference | None:
         return None
     folder = root(data_dir) / pointer.read_text(encoding="utf-8").strip()
     data = json.loads((folder / DERIVED).read_text(encoding="utf-8"))
-    if "evolves" not in data:
-        # Derived before the evolution list (2026-12-01): add it from the raw files kept with it.
+    if outdated(data):
+        # Derived before the evolutions (2026-12-01) or what they take (2026-12-29): add them from the raw files
+        # kept with it. A phone app has none: there the growth list goes without evolutions until a new build.
         try:
             rebuild(data_dir)
             data = json.loads((folder / DERIVED).read_text(encoding="utf-8"))

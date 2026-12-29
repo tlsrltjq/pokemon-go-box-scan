@@ -1,4 +1,7 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -76,18 +79,20 @@ class EvolutionTests(unittest.TestCase):
         self.assertEqual((item["status"], item["action"], item["target"]["id"]), ("check", "update", "a"))
         self.assertIn("진화 의심: 박스의 미뇽 01번", item["reasons"][0])
 
+def template(number, name, form=None, branches=()):
+    """A species of the game master, as far as evolutions go."""
+    settings = {"pokemonId": name, "evolutionBranch": list(branches)}
+    if form:
+        settings["form"] = form
+    return {"templateId": f"V{number:04d}_POKEMON_{form or name}", "data": {"pokemonSettings": settings}}
+
+
 class EvolvesTests(unittest.TestCase):
     """Which species evolve further (spec 6.3: they get no management number)."""
 
     def test_forms_that_evolve_into_another_species(self):
         from boxscan.gamedata import reference
         from boxscan.gamedata.reference import BaseStats, Reference
-
-        def template(number, name, form=None, branches=()):
-            settings = {"pokemonId": name, "evolutionBranch": list(branches)}
-            if form:
-                settings["form"] = form
-            return {"templateId": f"V{number:04d}_POKEMON_{form or name}", "data": {"pokemonSettings": settings}}
 
         master = [
             template(147, "DRATINI", branches=[{"evolution": "DRAGONAIR"}]),
@@ -108,8 +113,64 @@ class EvolvesTests(unittest.TestCase):
         self.assertEqual(reference.from_json(reference.to_json(data)).evolves, found)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class EvolutionCostTests(unittest.TestCase):
+    """What the game asks for an evolution (육성 목록 뽑기 counts it, docs/growth-list.md)."""
+
+    MASTER = [
+        template(133, "EEVEE", branches=[
+            {"evolution": "ESPEON", "candyCost": 25, "form": "ESPEON_NORMAL", "kmBuddyDistanceRequirement": 10.0,
+             "onlyDaytime": True, "questDisplay": [{"questRequirementTemplateId": "ESPEON_EVOLUTION_QUEST"}]},
+            {"evolution": "LEAFEON", "candyCost": 25, "lureItemRequirement": "ITEM_TROY_DISK_MOSSY"},
+            {"temporaryEvolution": "TEMP_EVOLUTION_MEGA", "temporaryEvolutionEnergyCost": 200}]),
+        template(133, "EEVEE", "EEVEE_NORMAL", [{"evolution": "SOMEBODY_ELSE", "candyCost": 1}]),
+        template(133, "EEVEE", "EEVEE_PARTY_HAT", [{"evolution": "ESPEON", "candyCost": 25}]),
+        template(196, "ESPEON"), template(470, "LEAFEON"),
+        template(840, "APPLIN", branches=[
+            {"evolution": "FLAPPLE", "candyCost": 200, "evolutionItemRequirement": "ITEM_APPLE",
+             "evolutionItemRequirementCost": 20, "genderRequirement": "MALE", "form": "FLAPPLE_ODD"}]),
+        template(841, "FLAPPLE"),
+        template(83, "FARFETCHD"),
+        template(83, "FARFETCHD", "FARFETCHD_GALARIAN", [{"evolution": "SIRFETCHD", "candyCost": 50}]),
+        template(865, "SIRFETCHD"),
+    ]
+    KEPT = {"133|Normal", "196|Normal", "470|Normal", "840|Normal", "841|Normal", "83|Normal", "83|Galarian",
+            "865|Normal"}
+
+    def test_the_candy_and_everything_else(self):
+        from boxscan.gamedata import reference
+        found = reference._evolutions(self.MASTER, self.KEPT)
+        self.assertEqual(found, {
+            "133|Normal": [
+                {"to": 196, "form": "Normal", "candy": 25, "when": "day", "km": 10.0, "quest": True},
+                {"to": 470, "form": "Normal", "candy": 25, "lure": "ITEM_TROY_DISK_MOSSY"}],
+            # A form that the game data merges into the regular one is the regular one.
+            "840|Normal": [{"to": 841, "form": "Normal", "candy": 200, "item": "ITEM_APPLE", "gender": "MALE",
+                            "count": 20}],
+            "83|Galarian": [{"to": 865, "form": "Normal", "candy": 50}]})
+        data = reference.Reference("v", "t", {}, {}, {}, evolutions=found)
+        self.assertEqual(reference.from_json(json.loads(json.dumps(reference.to_json(data)))).evolutions, found)
+
+    def test_data_from_before_is_derived_again_from_its_originals(self):
+        from boxscan.gamedata import reference
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            kept = reference.root(folder) / "abc"
+            kept.mkdir(parents=True)
+            (reference.root(folder) / "current").write_text("abc", encoding="utf-8")
+            old = reference.to_json(reference.Reference("abc", "t", {}, {}, {}, evolves={}))
+            del old["evolutions"]
+            self.assertTrue(reference.outdated(old))
+            (kept / reference.DERIVED).write_text(json.dumps(old), encoding="utf-8")
+            # A phone app has no originals: it goes on with what it has.
+            self.assertIsNone(reference.load(folder).evolutions)
+            for name in reference.SOURCES:
+                (kept / name).write_bytes(b"{}")
+            (kept / "manifest.json").write_text(json.dumps({"version": "abc", "fetched_at": "t"}), encoding="utf-8")
+            fresh = reference.Reference("abc", "t", {}, {}, {}, evolves={}, evolutions={"133|Normal": []})
+            with mock.patch.object(reference, "parse", return_value=fresh) as parse:
+                self.assertEqual(reference.load(folder).evolutions, {"133|Normal": []})
+                self.assertEqual(reference.load(folder).evolutions, {"133|Normal": []})
+            self.assertEqual(parse.call_count, 1)  # and it was written down
 
 
 class NeighbourAppraisalTests(unittest.TestCase):
@@ -154,3 +215,7 @@ class NeighbourAppraisalTests(unittest.TestCase):
         from boxscan.box import review
         values = review.normalize({"species": "메타그로스", "charged_moves": ["러스터캐논", "러스터캐논"]}, None)
         self.assertEqual([m["name"] for m in values["moves"]["charged"]], ["러스터캐논"])
+
+
+if __name__ == "__main__":
+    unittest.main()

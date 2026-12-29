@@ -199,6 +199,9 @@ def _game_data(data_dir: Path, out: Path, version: str) -> None:
     for name in (reference.DERIVED, "manifest.json"):
         if (reference.root(data_dir) / version / name).is_file():
             shutil.copy2(reference.root(data_dir) / version / name, folder / name)
+    if reference.outdated(json.loads((folder / reference.DERIVED).read_text(encoding="utf-8"))):
+        # The computer's program has not been started since the update. The app cannot mend it: it has no originals.
+        reference.rebuild(data_dir, folder)
     (reference.root(out) / "current").write_text(version, encoding="utf-8")
     for name in LISTS:
         if (snapshot := _snapshot(data_dir / name)) is not None:
