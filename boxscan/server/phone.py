@@ -1,7 +1,7 @@
 """What a phone app calls. The app carries this Python inside itself and shows the computer's web screens in a web
-view (docs/phone-apps.md 8). It asks five things of it: start the server without a socket on the app's own data
+view (docs/phone-apps.md 8). It asks six things of it: start the server without a socket on the app's own data
 folder, answer a request of a screen, say how far that one is or stop it, take in a scan file that the app has
-written, and time a recommendation.
+written, know that the app was opened or left, and time a recommendation.
 Every call takes bytes and gives bytes, which Swift and Kotlin both have, so an app's own glue is "call this
 function with these bytes".
 
@@ -15,6 +15,8 @@ function with these bytes".
         ->  b'{"known": true}'
     take(b'{"path": "/…/박스 스캔 2026-12-28 211305.boxscan", "profile": "p-12ab34"}')
         ->  b'{"id": "0b3d915d-…", "new": true}'
+    attend(b'{"shown": false, "scanning": true}')
+        ->  b'{"at_work": false}'
 
 A request is one line of JSON, a line feed, then the body as it is; an answer has the same shape. The JSON holds
 no line feed (json.dumps writes one as \\n), so the first line feed ends it.
@@ -22,9 +24,11 @@ no line feed (json.dumps writes one as \\n), so the first line feed ends it.
 The app has bars of its own where the pages have theirs, and some of what the pages offer needs a computer. So every
 page is marked as being in an app (IN_APP), and the style sheet and the scripts go by that mark.
 
-While it runs, this Python does not go to the internet. On the computer three buttons do (new reference data, the
-boss list, the Pokemon images); in an app they answer that it is not done there. How a phone gets new data is
-decided before a release (docs/phone-apps.md 8.5, stage 5).
+While it runs, this Python goes to no other address of the internet than those that the lists come from (the bosses,
+the event calendar, the field research, what is released: battle/sources.py). It fetches them by itself when they are
+old and the app is being looked at, and when the user presses 갱신 (the user's decision of 2026-12-29; until then an
+app fetched nothing at all). Nothing is sent there. The two larger downloads of a computer, new reference data and the
+Pokemon images, answer in an app that this is not done there.
 
 Nothing on the computer uses this; tests/test_phone_server.py calls it the way an app does."""
 import json
@@ -38,16 +42,18 @@ import time
 import traceback
 import unicodedata
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
-from ..battle import common
+from ..battle import common, sources
 from ..box import profiles
 from ..files import storage_full
 from ..gamedata import download, reference
 from ..scan import phone as scan_files
 from ..store import JobStore
 from . import inprocess
+from .presence import Presence
 
 JSON = [("content-type", "application/json")]
 IDLE_WAIT_SECONDS = 600  # how long a timed run waits for requests that are still being answered
@@ -66,11 +72,15 @@ IN_APP = {
 # does not have.
 SWITCH_SECONDS = 0.0005
 FAILED = "이 스캔을 정리하다가 오류가 났습니다. 스캔 목록에서 다시 열면 처음부터 다시 읽습니다."
+SEED = "seed.json"  # what the app's data was made from (harness/phone_seed.py); the app keeps it in the folder
+CLOSED = "휴대폰 앱은 인터넷에서 이 자료를 받지 않습니다."
+MADE_UP = "시험하려고 지어낸 자료가 든 앱이라 목록을 받지 않습니다."
 _guard = threading.Lock()
 _server: inprocess.Server | None = None
 _folder: Path | None = None
 _origin = ""  # the address of the app's own pages, as its web view names it ("boxscan://localhost")
 _reader: "_Reader | None" = None
+_presence = Presence()
 _waits: dict[str, common.Wait] = {}  # who waits for an answer, by the id that the app gave its request
 
 
@@ -87,26 +97,42 @@ def _refused(status: int, detail: str) -> bytes:
     return _packed(status, JSON, _text({"detail": detail}))
 
 
-class _Offline(urllib.request.BaseHandler):
-    """Refuses every address before a connection is made. Everything that downloads here goes through
-    urllib.request.urlopen (tests/test_phone_server.py holds that so), and it asks its handlers this first."""
+class _Gate(urllib.request.BaseHandler):
+    """Refuses every address but those of the lists before a connection is made. Everything that downloads here goes
+    through urllib.request.urlopen (tests/test_phone_server.py holds that so). It asks its handlers this first, also
+    for the address that a source sends it on to."""
 
-    def default_open(self, _request):
-        raise download.Refused("휴대폰 앱은 인터넷에서 자료를 받지 않습니다.")
+    def default_open(self, request):
+        asked = request.full_url
+        if not any(asked == known or known.endswith("/") and asked.startswith(known) for known in sources.ADDRESSES):
+            raise download.Refused(CLOSED)
+        return None  # the next handler goes there
 
 
-def _go_offline() -> None:
-    closed = urllib.request.OpenerDirector()
-    closed.add_handler(_Offline())
-    urllib.request.install_opener(closed)
+def _open_only_the_lists() -> None:
+    urllib.request.install_opener(urllib.request.build_opener(
+        _Gate(), urllib.request.HTTPSHandler(context=download.certificates())))
+
+
+def _made_up(folder: Path) -> bool:
+    """Whether the app carries invented game data, for a test: none of the lists belongs to it."""
+    try:
+        return json.loads((folder / SEED).read_text(encoding="utf-8")).get("made_up") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _no_lists(_url: str) -> bytes:
+    raise download.Refused(MADE_UP)
 
 
 class _Reader:
     """Reads the scan files that the app gives, one after the other, in a thread of its own: what the worker does on a
-    computer. The text was read by the app, so nothing is recognized here and no other program is needed."""
+    computer. The text was read by the app, so nothing is recognized here and no other program is needed. After each
+    one it says so (`read`): the automatic save may have put something into the box."""
 
-    def __init__(self, store: JobStore):
-        self.store = store
+    def __init__(self, store: JobStore, read: Callable[[], None]):
+        self.store, self.read = store, read
         self._wake, self._ended = threading.Event(), False
         store.restart()  # what the app was ended in the middle of
         self._wake.set()
@@ -138,7 +164,7 @@ class _Reader:
                 while not self._ended and run_next(
                         self.store, "", phone_analyzer=lambda scan_id: analyze_scan(self.store, scan_id, ""),
                         failed=FAILED):
-                    pass
+                    self.read()
             except Exception:  # a full disk, say. Nobody must wait for that scan for ever: it has failed
                 traceback.print_exc()
                 pause = 0 if pause is None else RETRY_SECONDS
@@ -154,17 +180,22 @@ def start(packed: bytes) -> bytes:
     """Starts the server on the app's data folder; asked again, it only reports. `origin` is the address that the
     app's web view gives the app's own pages: a request that names it as where it comes from is one of the
     server's own pages asking (the server refuses changes that any other site asks for)."""
-    global _server, _folder, _origin, _reader
+    global _server, _folder, _origin, _reader, _presence
     asked = json.loads(packed)
     began = time.perf_counter()
     with _guard:
         if _server is None:
             folder = Path(asked["data"])
             folder.mkdir(parents=True, exist_ok=True)
-            _go_offline()
+            _open_only_the_lists()
             sys.setswitchinterval(SWITCH_SECONDS)
-            _server, _folder, _origin = inprocess.start(folder), folder, str(asked.get("origin") or "")
-            _reader = _Reader(JobStore(folder))
+            made_up, _presence = _made_up(folder), Presence()
+            if not made_up:
+                sources.restore(folder)
+            _server = inprocess.start(folder, presence=_presence, prewarm=True, auto_refresh=not made_up,
+                                      raid_fetch=_no_lists if made_up else None)
+            _folder, _origin = folder, str(asked.get("origin") or "")
+            _reader = _Reader(JobStore(folder), read=_server.app.state.warmer.nudge)
         folder = _folder
     return _text({"python": platform.python_version(), "system": sys.platform, "data": str(folder),
                   "home": _home(folder), "profiles": len(profiles.listing(folder)),
@@ -195,7 +226,9 @@ def request(packed: bytes) -> bytes:
             if name.lower() == "origin" and _origin and value == _origin:
                 value = f"http://{server.host}"
             headers.append((name, value))
-        answer = server.request(str(asked.get("method") or "GET"), str(asked["target"]), headers, body)
+        target = str(asked["target"])
+        with _presence.request(target):
+            answer = server.request(str(asked.get("method") or "GET"), target, headers, body)
     except Exception as error:  # an app has no other way to hear of it than the answer
         traceback.print_exc()
         return _refused(500, f"요청을 처리하지 못했습니다: {type(error).__name__}")
@@ -219,6 +252,16 @@ def give_up(packed: bytes) -> bytes:
     if wait is not None:
         wait.given_up = True
     return _text({"known": wait is not None})
+
+
+def attend(packed: bytes) -> bytes:
+    """The app says whether it is on the screen and whether it is scanning, each time that this changes. What the
+    server does unasked (new lists, recommendations ahead) it does only while the user has the app before them and does
+    not scan. An app that never says it is taken to be looked at as long as its pages ask for something
+    (server/presence.py)."""
+    told = json.loads(packed)
+    _presence.tell(bool(told.get("shown")), bool(told.get("scanning")))
+    return _text({"at_work": _presence.there()})
 
 
 def _marked(answer: inprocess.Answer) -> tuple[list[tuple[str, str]], bytes]:
@@ -295,12 +338,13 @@ def measure(packed: bytes) -> bytes:
     home = _home(folder)
     wanted = _text({"species": species, "tier": tier, **boss_recommend.DEFAULT_OPTIONS["raid"]})
     runs, answer = [], None
-    for _ in range(max(1, min(int(asked.get("runs") or 1), 10))):
-        server.wait_idle(IDLE_WAIT_SECONDS)
-        raid.clear_memo()
-        began = time.perf_counter()
-        answer = server.request("POST", f"{home}api/raid/recommend", JSON, wanted)
-        runs.append({"seconds": round(time.perf_counter() - began, 3), "status": answer.status})
+    with _presence.request(home):  # nothing is calculated ahead meanwhile
+        for _ in range(max(1, min(int(asked.get("runs") or 1), 10))):
+            server.wait_idle(IDLE_WAIT_SECONDS)
+            raid.clear_memo()
+            began = time.perf_counter()
+            answer = server.request("POST", f"{home}api/raid/recommend", JSON, wanted)
+            runs.append({"seconds": round(time.perf_counter() - began, 3), "status": answer.status})
     found = json.loads(answer.body)
     box = json.loads(server.request("GET", f"{home}api/pokemon").body)
     done = answer.status == 200
@@ -310,7 +354,7 @@ def measure(packed: bytes) -> bytes:
 
 
 def stop() -> None:
-    """Closes the server and opens the way to the internet again. For tests: an app's Python ends with the app."""
+    """Closes the server and opens the whole way to the internet again. For tests: an app's Python ends with the app."""
     global _server, _folder, _origin, _reader
     with _guard:
         server, reader = _server, _reader

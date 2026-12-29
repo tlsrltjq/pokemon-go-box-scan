@@ -11,23 +11,30 @@ import threading
 import time
 import unicodedata
 import unittest
+import urllib.error
 import urllib.request
+import urllib.response
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from email.message import Message
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
+from urllib.parse import urlsplit
 
 from starlette.testclient import TestClient
 
-from boxscan.battle import common, max_battle, raid
+from boxscan.battle import common, max_battle, raid, refresher, sources
 from boxscan.box.box import BoxStore
-from boxscan.gamedata import level, reference
+from boxscan.gamedata import download, level, reference, sprites
 from boxscan.scan import analysis, video
 from boxscan.scan import phone as scan_files
 from boxscan.server import phone
 from boxscan.server.app import create_app
 from boxscan.store import JobStore
 from test_phone import SCREENS, detail, scan_file, text_lines
+from test_raid_bosses import reference as bosses_reference
+from test_sources import WorldTest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "harness"))
 import phone_seed  # noqa: E402
@@ -215,28 +222,57 @@ class PhoneServerTests(unittest.TestCase):
                           for part, name, listed in re.findall(r'^    ([A-Z]\w+)\("([^"]+)", (Page\(.*)\)[,;]$', kotlin,
                                                                re.M)], sections)
 
-    def test_nothing_goes_to_the_internet(self):
-        refused = "휴대폰 앱은 인터넷에서 자료를 받지 않습니다."
-        change = [("Origin", ORIGIN)]
-        # A name looked up or a connection made would be the first step out; neither happens.
-        with mock.patch("socket.getaddrinfo") as looked_up, mock.patch("socket.create_connection") as connected:
-            with self.assertRaisesRegex(OSError, refused):
-                urllib.request.urlopen("https://example.com/", timeout=5)
-            # The three buttons that download on the computer: reference data, the boss list, the images.
+    def test_only_the_lists_come_from_the_internet(self):
+        change, refused = [("Origin", ORIGIN)], phone.CLOSED
+        lists = [address + "a-raid-day/" * address.endswith("/") for address in sources.ADDRESSES]
+        others = ["https://example.com/", "https://leekduck.com/", "http://leekduck.com/events/a-raid-day/",
+                  "https://leekduck.com.example/events/", "https://leekduck.com@example.com/events/", lists[0] + "?box=1",
+                  "https://leekduck.com:8443/events/", "file:///etc/hosts", "ftp://leekduck.com/events/",
+                  *reference.SOURCES.values(), sprites.BASE_URL + "pm1.icon.png"]
+        # A name looked up or a connection made would be the first step out.
+        with mock.patch("socket.getaddrinfo") as looked_up, \
+                mock.patch("socket.create_connection", side_effect=OSError("there is no network in a test")) as connected:
+            for address in others:
+                with self.subTest(address), self.assertRaisesRegex(download.Refused, refused):
+                    urllib.request.urlopen(address, timeout=5)
+            # The two larger downloads of the computer: reference data and the images.
             status, _headers, body = ask("POST", "/api/reference/update", change)
-            self.assertEqual(status, 502)
-            self.assertIn(refused, json.loads(body)["detail"])
-            status, _headers, body = ask("POST", f"{self.home}api/raids/current/refresh", change)
             self.assertEqual(status, 502)
             self.assertIn(refused, json.loads(body)["detail"])
             status, _headers, body = ask("POST", f"{self.home}api/sprites/download", change)
             self.assertEqual((status, json.loads(body)["saved"]), (200, 0))
-        self.assertEqual((looked_up.call_count, connected.call_count), (0, 0))
+            self.assertEqual((looked_up.call_count, connected.call_count), (0, 0))
+            for address in lists:
+                with self.subTest(address), self.assertRaisesRegex(urllib.error.URLError, "no network in a test"):
+                    urllib.request.urlopen(address, timeout=5)
+            self.assertEqual([told.args[0] for told in connected.call_args_list],
+                             [(urlsplit(address).hostname, 443) for address in lists])
         self.assertEqual(self.started["reference"], reference.current_version(self.data))  # what was there stays
 
-    def test_every_download_goes_through_the_way_that_is_closed(self):
-        """The app's Python is kept from the internet at urllib.request.urlopen. A download written another way
-        would get past that: close it in boxscan/server/phone.py too, then name its file here."""
+    def test_a_source_that_sends_it_elsewhere_is_not_followed(self):
+        asked = []
+
+        def sent_on(_handler, request):
+            asked.append(request.full_url)
+            said = Message()
+            said["Location"] = "/events/another/" if len(asked) == 1 else "https://example.com/"
+            answer = urllib.response.addinfourl(io.BytesIO(b""), said, request.full_url, 302)
+            answer.msg = "Found"
+            return answer
+
+        with mock.patch.object(urllib.request.HTTPSHandler, "https_open", sent_on), self.assertRaises(download.Refused):
+            urllib.request.urlopen("https://leekduck.com/events/one/", timeout=5)
+        self.assertEqual(asked, ["https://leekduck.com/events/one/", "https://leekduck.com/events/another/"])
+
+    def test_the_lists_do_not_belong_to_made_up_data(self):
+        self.assertFalse(json.loads(ask("GET", "/api/lists")[2])["auto"])
+        status, _headers, body = ask("POST", f"{self.home}api/raids/current/refresh", [("Origin", ORIGIN)])
+        self.assertEqual((status, phone.MADE_UP in json.loads(body)["detail"]), (502, True))
+
+    def test_every_download_goes_through_the_gate(self):
+        """The app's Python reaches the internet at urllib.request.urlopen, where phone.py looks at the address. A
+        download written another way would get past that: watch it in boxscan/server/phone.py too, then name its file
+        here."""
         code = Path(phone.__file__).parents[1]
         reaching = {path.relative_to(code).as_posix() for path in code.rglob("*.py")
                     if re.search(r"\burlopen\b|\bsocket\b|\bhttp\.client\b|\bftplib\b|\bsmtplib\b|\basyncio\.open_",
@@ -246,8 +282,91 @@ class PhoneServerTests(unittest.TestCase):
         for name in reaching - {"server/inprocess.py", "server/phone.py"}:  # these two only write about it
             lines = [line.strip() for line in (code / name).read_text(encoding="utf-8").splitlines()
                      if re.search(r"\burlopen\b|\bsocket\b", line)]
-            self.assertTrue(all(re.fullmatch(r"with urllib\.request\.urlopen\(request, timeout=\w+\) as response:",
-                                             line) for line in lines), (name, lines))
+            self.assertTrue(all(re.fullmatch(
+                r"with urllib\.request\.urlopen\(request, timeout=(\d+|TIMEOUT_SECONDS)\) as response:", line)
+                for line in lines), (name, lines))
+
+
+class AttendedTests(WorldTest):
+    """What the app's Python does unasked, with game data and lists that are not made up as far as it can tell: it keeps
+    the lists fresh and calculates ahead, only while the user has the app before them."""
+
+    def setUp(self):
+        super().setUp()
+        for patched in (mock.patch.object(download, "get", lambda url, marks=None: (self.world.fetch(url), {})),
+                        mock.patch.object(download, "FRESH", timedelta(0)),
+                        mock.patch.object(refresher, "START_SECONDS", 0.05)):
+            patched.start()
+            self.addCleanup(patched.stop)
+        folder = self.data / "reference" / "t"
+        folder.mkdir(parents=True)
+        (folder / "reference.json").write_text(json.dumps(reference.to_json(bosses_reference())), encoding="utf-8")
+        (self.data / "reference" / "current").write_text("t", encoding="utf-8")
+        BoxStore(self.data).approve(
+            "scan", 1, {"species": "물몬", "iv": {"attack": 15, "defense": 15, "stamina": 15}, "level": {"value": 40.0},
+                        "moves": {"fast": {"move_id": "SPLASH_FAST"}, "charged": [{"move_id": "WAVE"}]}},
+            {"scan_id": "scan", "individual": 1})
+        self.addCleanup(phone.stop)
+
+    def start(self):
+        call(phone.start, data=str(self.data), origin=ORIGIN)
+        self.warmer = phone._server.app.state.warmer
+        self.warmer.quiet = 0.05
+
+    def until(self, condition):
+        for _ in range(1000):
+            if (found := condition()):
+                return found
+            time.sleep(0.01)
+        self.fail("it did not happen")
+
+    def lists(self):
+        return {item["name"]: item for item in json.loads(ask("GET", "/api/lists")[2])["lists"]}
+
+    def saved(self):
+        options = b'{"weather": "", "trainers": "1", "mega": "off", "rejoin_delay_s": 10}'
+        return json.loads(ask("POST", "/api/raids/current/cached", [("content-type", "application/json")],
+                              options)[2])["results"]
+
+    def test_the_lists_come_by_themselves_and_then_the_recommendations(self):
+        self.start()
+        self.until(lambda: all(item["version"] for item in self.lists().values()))
+        listing = json.loads(ask("GET", "/api/raids/current")[2])
+        ok = [boss for boss in listing["raids"] + listing["max_battles"] if boss["status"] == "ok"]
+        self.assertGreater(len(ok), 3)
+        self.until(lambda: len(self.saved()) == len(ok))  # nobody has asked for one
+        self.assertEqual(self.world.asked.count(sources.bosses.SOURCES["raidboss.json"]), 1)
+        kept = [p for p in (self.data / "raid-bosses").iterdir() if p.is_dir()]
+        for day in range(1, 4):
+            self.world.another_boss(2000 + day)
+            self.world.later(days=1)
+            ask("POST", "/api/raids/current/refresh", [("Origin", ORIGIN)])
+            kept = [p for p in (self.data / "raid-bosses").iterdir() if p.is_dir() and p.name != "cache"]
+        self.assertEqual(len(kept), 2)  # a phone keeps fewer
+
+    def test_nothing_is_done_unasked_while_the_app_is_left_or_scans(self):
+        with mock.patch.object(refresher, "START_SECONDS", 0.5):
+            self.start()
+            self.assertEqual(call(phone.attend, shown=False, scanning=True), {"at_work": False})
+        time.sleep(0.7)
+        self.assertEqual((self.world.asked, self.warmer.rounds), ([], 0))
+        self.assertEqual(call(phone.attend, shown=True, scanning=True), {"at_work": False})
+        self.lists()  # a page asks although the app scans
+        time.sleep(0.2)
+        self.assertEqual(self.world.asked, [])
+        self.assertEqual(call(phone.attend, shown=True, scanning=False), {"at_work": True})
+        self.until(lambda: all(item["version"] for item in self.lists().values()))
+        self.until(lambda: self.saved())
+        # The user presses the button while the app scans: that is done.
+        call(phone.attend, shown=True, scanning=True)
+        before = len(self.world.asked)
+        self.assertEqual(ask("POST", "/api/raids/current/refresh", [("Origin", ORIGIN)])[0], 200)
+        self.assertGreater(len(self.world.asked), before)
+
+    def test_the_newer_list_of_the_phone_is_put_back_before_the_first_page(self):
+        with mock.patch.object(sources, "restore") as restored:
+            self.start()
+        restored.assert_called_once_with(self.data)
 
 
 class TakeTests(unittest.TestCase):

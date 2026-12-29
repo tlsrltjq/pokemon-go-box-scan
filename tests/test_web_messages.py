@@ -67,18 +67,34 @@ class SheetTests(unittest.TestCase):
         self.assertEqual(sheets, 4)
 
 
-class InAppTests(unittest.TestCase):
-    def test_a_phone_app_does_not_ask_for_a_download(self):
-        # Its Python does not go to the internet, and its pages have no button for it (html.in-app #refresh).
-        self.assertRegex(read("style.css"), r"\.in-app :is\([^)]*#refresh[^)]*\) \{ display: none; \}")
-        hints = 0
-        for path in sorted(WEB.glob("*.js")):
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for number, line in enumerate(lines):
-                if re.search(r"갱신(을 누르|을 눌러|하세요|해 보세요)", line):
-                    self.assertIn("IN_APP", " ".join(lines[max(0, number - 1):number + 1]), f"{path.name}:{number + 1}")
-                    hints += 1
-        self.assertGreaterEqual(hints, 7)
+class ListTests(unittest.TestCase):
+    """The lists from outside come by themselves, on a computer and in the phone apps (since 2026-12-29)."""
+
+    def test_every_page_that_shows_a_list_changes_with_it(self):
+        pages = 0
+        for script in sorted(WEB.glob("*.js")):
+            text = script.read_text(encoding="utf-8")
+            shows = re.search(r'fetch\("api/(raids/current|events|research|rankings)"\)', text)
+            if not shows or script.name == "calendar.js":  # its pages are the raid pages and the event page
+                continue
+            self.assertIn("watchLists({", text, script.name)
+            for page in sorted(WEB.glob("*.html")):
+                loaded = re.findall(r'src="/assets/([\w.]+)"', page.read_text(encoding="utf-8"))
+                if script.name in loaded:
+                    self.assertLess(loaded.index("lists.js"), loaded.index(script.name), page.name)
+                    pages += 1
+        self.assertEqual(pages, 5)
+
+    def test_the_apps_have_the_button_too(self):
+        self.assertNotRegex(read("style.css"), r"\.in-app[^{]*#refresh")
+        for page in sorted(WEB.glob("*.html")):
+            self.assertNotRegex(page.read_text(encoding="utf-8"), "인터넷에 접속하지 않", page.name)
+
+    def test_a_boss_has_the_name_that_the_server_knows_it_by(self):
+        # Its place in the list is another one in the next list, which may come while the page is open.
+        from boxscan.server.routes.bosses import IDENTITY
+        given = re.search(r"const identity = \(\{ ([^}]+) \}\) => \(\{ ([^}]+) \}\);", read("raids.js"))
+        self.assertEqual([tuple(part.split(", ")) for part in given.groups()], [IDENTITY, IDENTITY])
 
 
 class RefusalTests(unittest.TestCase):

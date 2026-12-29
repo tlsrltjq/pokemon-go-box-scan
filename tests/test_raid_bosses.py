@@ -12,10 +12,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from boxscan.gamedata import events
+from boxscan.gamedata import download, events
 from boxscan.battle import boss_calendar, boss_recommend, bosses, common, raid
 from boxscan.box.box import BoxStore
 from boxscan.gamedata.reference import BaseStats
+from boxscan.server.routes.bosses import identity
 from test_max_battle import reference as max_reference
 
 CPM_20 = 0.5974
@@ -382,6 +383,34 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("maxbattles.json", manifest["errors"])
         self.assertEqual(bosses.current(self.data_dir)["max_battles"], [])
 
+    def test_a_max_list_that_was_there_stays_until_it_is_read_again_or_gone(self):
+        first = bosses.update(self.data_dir, fetch=fake_fetch(), now=datetime(2026, 11, 24, tzinfo=timezone.utc))
+        again = bosses.update(self.data_dir, fetch=fake_fetch(fail_max=True),
+                              now=datetime(2026, 11, 25, tzinfo=timezone.utc))
+        self.assertEqual((again["version"], list(again["errors"])), (first["version"], ["maxbattles.json"]))
+        self.assertEqual(len(bosses.current(self.data_dir)["max_battles"]), 2)
+
+        def gone(url):
+            if url.endswith("maxbattles.json"):
+                raise download.Declined(404)
+            return fake_fetch()(url)
+
+        without = bosses.update(self.data_dir, fetch=gone, now=datetime(2026, 11, 26, tzinfo=timezone.utc))
+        self.assertNotEqual(without["version"], first["version"])
+        self.assertEqual(bosses.current(self.data_dir)["max_battles"], [])
+
+    def test_only_a_list_that_says_something_new_makes_a_version(self):
+        def on(day, raids=None):
+            return bosses.update(self.data_dir, fetch=fake_fetch(raids=raids), keep=2,
+                                 now=datetime(2026, 11, day, tzinfo=timezone.utc))["version"][:8]
+
+        fewer = {"currentList": {"lvl5": raid_list()["currentList"]["lvl5"]}}
+        unread = {**raid_list(), "graphics": "of no use here"}  # a part of the file that the program does not read
+        self.assertEqual([on(20), on(21), on(22, unread)], ["20261120"] * 3)
+        self.assertEqual([on(23, fewer), on(24, fewer), on(25)], ["20261123", "20261123", "20261125"])
+        folders = sorted(p.name[:8] for p in (self.data_dir / "raid-bosses").iterdir() if p.is_dir())
+        self.assertEqual(folders, ["20261123", "20261125"])  # as many as were asked for
+
     def test_old_versions_are_pruned(self):
         for day in range(bosses.KEEP_VERSIONS + 3):
             cp = catch_cp(200, 150, 200) + day  # another list each day
@@ -669,32 +698,17 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn(f"레이드 {len(page['raids'])}개", printed.getvalue())
         self.assertIn(f"맥스배틀 {len(page['max_battles'])}개", printed.getvalue())
 
-    def test_sources_refresh_keeps_going_after_a_later_source_fails(self):
-        from boxscan.battle import sources
-        def broken(data_dir, fetch=None):
-            raise OSError("연결 끊김")
-        with unittest.mock.patch.object(bosses, "update", return_value={"errors": {}}), \
-                unittest.mock.patch.object(sources, "LATER", (("events", broken),
-                                                              ("releases", lambda d, fetch=None: {"counts": {}}))):
-            found = sources.refresh(self.data_dir)
-        self.assertEqual((found["events"], found["errors"]), (None, {"events": "연결 끊김"}))
-        self.assertEqual(found["releases"], {"counts": {}})
-        with unittest.mock.patch.object(bosses, "update", side_effect=ValueError("목록 아님")):
-            with self.assertRaises(ValueError):  # the boss list first: nothing else is fetched
-                sources.refresh(self.data_dir)
-
     def test_list_refresh_and_recommend(self):
         empty = self.client.get("/api/raids/current").json()
         self.assertIsNone(empty["version"])
         self.assertIsNone(empty["calendar_check"])
         self.assertEqual(self.calls, [])  # opening the page never downloads
         listing = self.client.post("/api/raids/current/refresh").json()
-        # raid list, max battle list, event calendar, LeekDuck's raid lineups, the release list (its first
-        # page fails here), PvPoke's released forms (not a game master here: fails too), then the field research
+        # raid list, max battle list, event calendar, LeekDuck's raid lineups, the field research, the release list (its
+        # first page fails here), then PvPoke's released forms (not a game master here: fails too)
         self.assertEqual(len(self.calls), 7)
-        self.assertIn("포켓몬·폼 출시 목록을 갱신하지 못했습니다", listing["releases_error"])
-        self.assertIsNone(listing["events_error"])
-        self.assertIn("출시 목록을 갱신하지 못했습니다", listing["releases_error"])
+        told = {item["name"]: item["error"] for item in self.client.get("/api/lists").json()["lists"]}
+        self.assertEqual([name for name, error in told.items() if error], ["releases", "availability"])
         calendar = self.client.get("/api/events").json()
         self.assertEqual(calendar["credit"], "ScrapedDuck · LeekDuck")
         self.assertTrue(calendar["version"])  # (the view keeps ended events for a day only: no event names here)
@@ -712,40 +726,39 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.client.get("/api/events")
         self.assertEqual(len(self.calls), 7)  # reading, checking the list against the calendar never downloads
 
-        boss = next(b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == "5")
-        body = {"version": listing["version"], "kind": "raid", "index": boss["index"]}
+        def named(boss):  # as the page names a boss: by what it is
+            return {part: boss[part] for part in ("kind", "species", "form", "temp", "shadow", "tier")}
+
+        body = named(next(b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == "5"))
         first = self.client.post("/api/raids/current/recommend", json=body)
         self.assertEqual(first.status_code, 200, first.text)
         self.assertFalse(first.json()["cached"])
         self.assertTrue(self.client.post("/api/raids/current/recommend", json=body).json()["cached"])
-        failed = next(b for b in listing["raids"] if b["status"] == "failed")
-        self.assertEqual(self.client.post("/api/raids/current/recommend",
-                                          json={**body, "index": failed["index"]}).status_code, 422)
-        self.assertEqual(self.client.post("/api/raids/current/recommend",
-                                          json={**body, "index": 999}).status_code, 404)
-        self.assertEqual(self.client.post("/api/raids/current/recommend",
-                                          json={**body, "version": "old"}).status_code, 409)
+        gone = next(b for b in listing["raids"] if b["status"] == "ok" and b["tier"] == "1")
+        self.fetch = fake_fetch(raids={"currentList": {"lvl5": raid_list()["currentList"]["lvl5"]}})
+        self.client.post("/api/raids/current/refresh")  # another list, as it may come while the page is open
+        self.assertTrue(self.client.post("/api/raids/current/recommend", json=body).json()["cached"])
+        lost = self.client.post("/api/raids/current/recommend", json=named(gone))
+        self.assertEqual((lost.status_code, lost.json()["detail"]), (404, "지금 보스 목록에 없는 보스입니다."))
+        self.assertEqual(self.client.post("/api/raids/current/recommend", json={}).status_code, 404)
         self.assertEqual(self.client.post("/api/raids/current/recommend", json=body,
                                           headers={"Origin": "http://evil.example"}).status_code, 403)
 
     def test_saved_results_at_once_and_the_background_round(self):
         listing = self.client.post("/api/raids/current/refresh").json()
-        body = {"version": listing["version"], "weather": "", "trainers": "1", "mega": "off", "rejoin_delay_s": 10}
+        body = {"weather": "", "trainers": "1", "mega": "off", "rejoin_delay_s": 10}
         self.assertEqual(self.client.post("/api/raids/current/cached", json=body).json()["results"], [])
         warmer = self.client.app.state.warmer
         self.assertTrue(warmer.run_once())  # what the server does in the background after a change
         saved = self.client.post("/api/raids/current/cached", json=body).json()["results"]
         ok = [b for b in listing["raids"] + listing["max_battles"] if b["status"] == "ok"]
-        self.assertEqual(sorted((r["kind"], r["index"]) for r in saved), sorted((b["kind"], b["index"]) for b in ok))
+        self.assertEqual(sorted(str(identity(r)) for r in saved), sorted(str(identity(b)) for b in ok))
         self.assertTrue(all(r["cached"] for r in saved))
         only_max = self.client.post("/api/raids/current/cached", json={**body, "kind": "max"}).json()["results"]
         self.assertEqual({r["kind"] for r in only_max}, {"max"})
         self.assertEqual(self.client.post("/api/raids/current/cached", json={**body, "weather": "RAINY"}).json()["results"], [])
-        self.assertEqual(self.client.post("/api/raids/current/cached", json={**body, "version": "old"}).status_code, 409)
         # settings the user asked for join the next round
-        boss = ok[0]
-        rainy = self.client.post("/api/raids/current/recommend", json={**body, "weather": "RAINY", "kind": boss["kind"],
-                                                                      "index": boss["index"]}).json()
+        rainy = self.client.post("/api/raids/current/recommend", json={**ok[0], **body, "weather": "RAINY"}).json()
         self.assertFalse(rainy["cached"])
         self.assertTrue(warmer.run_once())
         rainy_saved = self.client.post("/api/raids/current/cached", json={**body, "weather": "RAINY", "kind": "raid"})
@@ -765,7 +778,7 @@ class CurrentRaidApiTests(unittest.TestCase):
     def test_page_and_navigation(self):
         raid_page = self.client.get("/raid")  # the current bosses by tier; the manual form in a panel
         self.assertEqual(raid_page.status_code, 200)
-        for text in ("/assets/raids.js", "/assets/calendar.js", "/assets/raid.js", 'id="refresh"', 'id="tier-tabs"',
+        for text in ("/assets/raids.js", "/assets/calendar.js", "/assets/raid.js", "/assets/lists.js", 'id="refresh"', 'id="tier-tabs"',
                      'id="boss-list"', 'id="manual-dialog"', 'id="raid-form"'):
             self.assertIn(text, raid_page.text)
         self.assertLess(raid_page.text.index('id="boss-list"'), raid_page.text.index('id="raid-form"'))
@@ -787,7 +800,7 @@ class CurrentRaidApiTests(unittest.TestCase):
         for text in ("/assets/events.js", "/assets/calendar.js", 'id="calendar-now"', 'id="refresh"'):
             self.assertIn(text, events_page.text)
         self.assertNotIn('id="quick-now"', events_page.text)
-        for asset in ("/assets/raids.js", "/assets/calendar.js", "/assets/events.js"):
+        for asset in ("/assets/raids.js", "/assets/calendar.js", "/assets/events.js", "/assets/lists.js"):
             self.assertEqual(self.client.get(asset).status_code, 200)
         old = self.client.get("/raids", follow_redirects=False)  # the former 레이드·이벤트 page
         self.assertEqual((old.status_code, old.headers["location"]), (307, "raid"))  # relative, so /p/<id>/raids stays in the profile

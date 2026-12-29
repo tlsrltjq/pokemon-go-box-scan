@@ -12,7 +12,7 @@ from ..gamedata import events
 from ..gamedata.forms import display_name
 from ..gamedata.reference import Reference
 from ..gamedata.species import TEMP_NAMES
-from . import max_battle, raid
+from . import max_battle, raid, sources
 from .bosses import current, known_form, mapped, order_key, root
 
 CALENDAR_INDEX = 1000  # calendar bosses come after the source list's own indexes
@@ -37,10 +37,12 @@ def listing_now(data_dir: Path, reference: Reference | None) -> dict:
     if listing is None:
         return {"version": None, "raids": [], "max_battles": [], "failed": 0, "errors": {}}
     result = mapped(reference, listing)
+    result["checked_at"] = sources.checked_at(data_dir, "bosses", result["version"])
     try:
         saved = events.current(data_dir)
     except (OSError, ValueError, KeyError):
         saved = None
+    result["until"] = events.next_change(saved)
     with_calendar(result, saved, reference)
     try:
         calendar = events.view(saved, reference) if saved is not None else None
@@ -174,9 +176,9 @@ def _minutes(value: datetime | None) -> str | None:
 def calendar_check(listing: dict, calendar: dict | None, reference: Reference | None,
                    now: datetime | None = None, tz: tzinfo | None = None) -> dict | None:
     """Compare the saved boss list (mapped()) with the saved event calendar (events.current()), in
-    this computer's local time. Nothing is downloaded: both are the copies the user last fetched.
+    this computer's local time. Nothing is downloaded: both are the saved copies.
 
-    - started_after_fetch: raid rotations on now that started after the list was fetched.
+    - started_after_fetch: raid rotations on now that started after the list was last looked at.
     - missing: bosses of raid rotations on now that the list does not have.
     - not_in_calendar: 5-star, mega and shadow 5-star bosses of the list that no rotation on now
       names, while the calendar has a rotation of that kind on now, or that an ended rotation named
@@ -191,7 +193,7 @@ def calendar_check(listing: dict, calendar: dict | None, reference: Reference | 
     if not listing.get("version") or calendar is None:
         return None
     now = now or datetime.now(tz).replace(tzinfo=None)
-    fetched = _local(listing["fetched_at"], tz)
+    fetched = _local(listing.get("checked_at") or listing["fetched_at"], tz)
     english = events.english_names(reference)
     rotations = [e for e in calendar["events"] if e["type"] == "raid-battles"]
 

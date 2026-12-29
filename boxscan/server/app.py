@@ -1,7 +1,7 @@
 """The local web server: the app, its safety checks (this computer only, a password on the home network, no
 requests from other sites), the profile in the path, and the background jobs (a daily backup, recommendations
-calculated ahead). The routes are in server/routes/, a file per screen area sharing a routes.context.Context;
-before 2026-12-09 they were all here, in boxscan/api.py (1,200 lines)."""
+calculated ahead, a look for new lists). The routes are in server/routes/, a file per screen area sharing a
+routes.context.Context; before 2026-12-09 they were all here, in boxscan/api.py (1,200 lines)."""
 import base64
 import binascii
 import re
@@ -24,14 +24,17 @@ from starlette.staticfiles import StaticFiles
 from ..box import autosave, backup, export, profiles
 from ..scan import live
 from ..battle import boss_recommend
-from ..battle.prewarm import Prewarmer
-from .routes import backups, battle, bosses, box, growth, pages, scans, setup, sprites
+from ..battle.prewarm import BesidePages, Prewarmer
+from ..battle.refresher import Refresher
+from .presence import Presence
+from .routes import backups, battle, bosses, box, growth, lists, pages, scans, setup, sprites
 from .routes import profiles as profile_routes
 from .routes.context import CURRENT_PROFILE, Context
 from .routing import http_error, write_error
 from ..store import JobStore
 
 AUTO_BACKUP_CHECK_SECONDS = 3600
+PHONE_LIST_VERSIONS = 2  # of each list from outside, in a phone app; a computer keeps more to look back at
 WEB = Path(__file__).with_name("web")
 # The profile of the request: /p/<id>/... picks it (the prefix is taken off before routing). Other
 # requests use the data folder's own box (DEFAULT, as the command line does); pages without a profile
@@ -84,7 +87,11 @@ def create_app(
     prewarm: bool = False,
     calc_processes: int = 0,
     reference_fetch=None,
+    auto_refresh: bool = False,
+    presence: Presence | None = None,
 ) -> Starlette:
+    """`presence` is given by a phone app (server/phone.py): what is done unasked is then done only while the user is
+    there, and beside the pages in one Python."""
     # On the home network a password is asked unless the user opened it without one on purpose
     # (serve --lan-ip … --no-password, 2026-12-09: sharing with people on the same Wi-Fi).
     if host != "127.0.0.1" and not lan_password and not open_lan:
@@ -113,9 +120,28 @@ def create_app(
         session = getattr(capture, "session", None)
         return session is not None and not session.finished.is_set()
 
-    # With child processes, all but one calculate the background round, the last one is kept for the user.
-    warmer = Prewarmer(lambda: bosses.warm_jobs(ctx), busy=lambda: ctx.calculating[0] > 0 or capturing(),
-                       log=lambda message: print(message, flush=True), parallel=max(1, calc_processes - 1))
+    def busy() -> bool:
+        return ctx.calculating[0] > 0 or capturing()
+
+    def say(message: str) -> None:
+        print(message, flush=True)
+
+    if presence is None:
+        # With child processes, all but one calculate the background round, the last one is kept for the user.
+        warmer = Prewarmer(lambda: bosses.warm_jobs(ctx), busy, log=say, parallel=max(1, calc_processes - 1))
+        refresher = Refresher(store.root, raid_fetch, changed=warmer.nudge, log=say)
+    else:
+        warmer = BesidePages(lambda: bosses.warm_jobs(ctx, presence), busy, presence.there,
+                             answering=lambda: presence.answering > 0, log=say)
+        refresher = Refresher(store.root, raid_fetch, changed=warmer.nudge, shown=presence.there,
+                              keep=PHONE_LIST_VERSIONS, log=say)
+
+        def came() -> None:
+            refresher.look(back=True)
+            warmer.nudge()
+
+        presence.came, presence.left = came, warmer.give_way
+    ctx.give_way, ctx.refresher = warmer.give_way, refresher
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -125,7 +151,10 @@ def create_app(
             boss_recommend.use_processes(calc_processes)
         if prewarm:
             warmer.start()
+        if auto_refresh:
+            refresher.start()
         yield
+        refresher.stop()
         warmer.stop()
         if calc_processes:
             boss_recommend.use_processes(0)
@@ -133,11 +162,11 @@ def create_app(
         capture.shutdown()  # finish the live scan with what it has read
 
     routes = [Mount("/assets", app=StaticFiles(directory=WEB), name="assets")]
-    for module in (pages, setup, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
+    for module in (pages, setup, lists, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
         routes.extend(module.router(ctx).routes)
     app = Starlette(routes=routes, lifespan=lifespan, exception_handlers={
         HTTPException: http_error, OSError: write_error, sqlite3.OperationalError: write_error})
-    app.state.warmer = warmer  # tests run a round directly
+    app.state.warmer, app.state.refresher = warmer, refresher  # for phone.py, and for tests to run a round directly
 
     async def protect_local_data(request: Request, call_next):
         if lan_password is not None:

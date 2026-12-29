@@ -1,9 +1,15 @@
 // Helpers shared by the scan page and the box page.
 
 // Whether a phone app shows this page: its Python marks every page (server/phone.py). The app has bars of its own for the
-// menu, the search and the profiles, reads the screen itself and does not go to the internet. The style sheet hides what
-// it has no use for (html.in-app, .only-computer); in the scripts this is about words and about what is not even asked.
+// menu, the search and the profiles, reads the screen itself and gets nothing but the lists from the internet. The style
+// sheet hides what it has no use for (html.in-app, .only-computer); in the scripts this is about words and about what is
+// not even asked.
 const IN_APP = document.documentElement.classList.contains("in-app");
+// Its Python works ahead only while somebody looks, and an app that does not say so itself (the iPhone's) is known by its
+// pages asking (server/presence.py). Those with a list ask anyway (lists.js).
+if (IN_APP) setInterval(() => {
+  if (!document.hidden && typeof watchLists === "undefined") fetch("api/lists").catch(() => {});
+}, 60_000);
 const IV_KEYS = [["attack", "공격"], ["defense", "방어"], ["stamina", "HP"]];
 // Marks after the species name: 이로치 *, 반짝반짝 포켓몬 ♣, 배경 ◆ (in this order).
 const NAME_MARKS = [["shiny", "*", "이로치"], ["lucky", "♣", "반짝반짝 포켓몬"], ["background", "◆", "배경"]];
