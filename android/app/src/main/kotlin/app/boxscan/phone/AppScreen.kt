@@ -44,6 +44,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -382,7 +383,13 @@ private fun WorkingBar(what: String, progress: Engine.Progress, onStop: () -> Un
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Waiting(18.dp)
+        // It moves with the steps only. A ring that turns all the time takes as much of the processor as the
+        // calculation, for a minute or more.
+        CircularProgressIndicator(
+            progress = { if (progress.of > 0) progress.done.toFloat() / progress.of else 0f },
+            modifier = Modifier.size(18.dp), color = colours.accent, strokeWidth = 2.5.dp, trackColor = colours.rule,
+            gapSize = 0.dp,
+        )
         val far = if (progress.of > 0) " · ${progress.done}/${progress.of}" else ""
         Text(what + far, Modifier.weight(1f), style = Type.subheadline)
         Box(
