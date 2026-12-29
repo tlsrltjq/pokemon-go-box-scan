@@ -278,6 +278,38 @@ class ScanTest {
         assertFalse(File(folder, "again.boxscan").exists())
     }
 
+    /**
+     * The phone's storage is full from the fourth picture on. The app hears of it, and what was read before is a whole
+     * file, though a line of it was cut off in the middle.
+     */
+    @Test
+    fun aFullPhoneIsSaidAndSpoilsNothing() {
+        val queue = Executors.newSingleThreadExecutor()
+        val working = File(folder, "scan")
+        val file = File(folder, "scan.boxscan")
+        val writer = ScanWriter(working, manifest(), queue, Drawn(), { pixels, picture ->
+            if (picture.name > ScanFile.picture(7)) {
+                picture.writeBytes(ByteArray(900))
+                File(working, ScanFile.TEXT).appendText("""{"frame":10,"width":720,"hei""")
+                throw IOException("write failed: ENOSPC (No space left on device)")
+            }
+            Jpeg.write(pixels, picture)
+        })
+        val told = mutableListOf<Int>()
+        writer.broken = { told.add(writer.saved) }
+        for (frame in made.keys) show(frame, writer, queue)
+        val saved = finished { completion -> queue.execute { writer.finish(file, completion) } }
+        queue.shutdown()
+        assertEquals(listOf(3), told)
+        assertEquals("그림 저장: 저장 공간이 모자랍니다", saved.measured.textError)
+        assertEquals(listOf(Made.all[0].cp), saved.pokemon.map { it.cp })
+        ZipFile(file).use { zip ->
+            assertEquals(listOf(1, 4, 7).map(ScanFile::picture), zip.entries().toList().map { it.name }.drop(3))
+            val lines = zip.getInputStream(zip.getEntry(ScanFile.TEXT)).reader().readLines()
+            assertEquals(listOf(1, 4, 7), lines.map { json.decodeFromString(TextFrame.serializer(), it).frame })
+        }
+    }
+
     /** The game needs the processor too, and on an iPhone the system ends an app that keeps it busy behind the game. */
     @Test
     fun textThatTakesMuchOfTheProcessorIsSpreadOut() {

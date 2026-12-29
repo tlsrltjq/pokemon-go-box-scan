@@ -131,19 +131,24 @@ object ScanFile {
         val names = folder.list() ?: emptyArray()
         val pictures = names.filter { it.startsWith("frame-") && it.endsWith(".jpg") }.sorted()
         val partial = File(target.path + ".partial")
-        ZipOutputStream(partial.outputStream().buffered()).use { zip ->
-            for (name in listOf(MANIFEST, TEXT, BARS) + pictures) {
-                val data = File(folder, name).readBytes()
-                val entry = ZipEntry(name)
-                entry.method = ZipEntry.STORED
-                entry.size = data.size.toLong()
-                entry.compressedSize = data.size.toLong()
-                entry.crc = CRC32().also { it.update(data) }.value
-                entry.time = NOON_2000
-                zip.putNextEntry(entry)
-                zip.write(data)
-                zip.closeEntry()
+        try {
+            ZipOutputStream(partial.outputStream().buffered()).use { zip ->
+                for (name in listOf(MANIFEST, TEXT, BARS) + pictures) {
+                    val data = File(folder, name).readBytes()
+                    val entry = ZipEntry(name)
+                    entry.method = ZipEntry.STORED
+                    entry.size = data.size.toLong()
+                    entry.compressedSize = data.size.toLong()
+                    entry.crc = CRC32().also { it.update(data) }.value
+                    entry.time = NOON_2000
+                    zip.putNextEntry(entry)
+                    zip.write(data)
+                    zip.closeEntry()
+                }
             }
+        } catch (error: IOException) {
+            partial.delete()  // most likely there is no room for it, and it takes what is left
+            throw error
         }
         move(partial, target)
     }

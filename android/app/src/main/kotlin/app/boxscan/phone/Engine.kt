@@ -6,6 +6,7 @@ import android.util.Log
 import app.boxscan.core.DataFolder
 import app.boxscan.core.Place
 import app.boxscan.core.described
+import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -129,9 +130,15 @@ class Engine(private val context: Context) {
         return Started(info, planted.seed, planting, loading, passed(), first)
     }
 
-    /** One of the functions of boxscan/server/phone.py: bytes in, bytes out. From any thread; it waits. */
-    private fun call(function: String, asked: ByteArray): ByteArray =
+    /**
+     * One of the functions of boxscan/server/phone.py: bytes in, bytes out. From any thread; it waits. An error of
+     * Python's comes as one that everybody who asks something here is ready for.
+     */
+    private fun call(function: String, asked: ByteArray): ByteArray = try {
         program.callAttr("call", function, asked).toJava(ByteArray::class.java)
+    } catch (error: PyException) {
+        throw IOException("앱의 Python에서 난 오류: ${error.message}", error)
+    }
 
     private fun call(function: String, asked: JsonObject): ByteArray = call(function, asked.toString().toByteArray())
 

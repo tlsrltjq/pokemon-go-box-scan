@@ -52,8 +52,12 @@ class RecordingReader private constructor(
         val all: Double = 0.0,
     )
 
-    /** Why a recording is not read, for the user. Nothing of it is kept: it is still where the user chose it. */
+    /** Why a recording is not read, or not to its end, for the user. `dropped`: it was the user's own wish. */
     class Refusal(message: String, val dropped: Boolean = false) : IOException(message)
+
+    /** What went wrong before the end of the recording. What had been read until then became the scan. */
+    @Volatile var broken: Refusal? = null
+        private set
 
     /** Called on the scan's own thread when more has been read. */
     @Volatile var changed: ((ScanState, Progress) -> Unit)? = null
@@ -75,6 +79,7 @@ class RecordingReader private constructor(
     private val news = lock.newCondition()
     private var wish = Wish.Go
     private var waiting = 0
+    private var full = false
     private var began = System.nanoTime()  // later by the time in which the app was not in front
     private var rested: Long? = null
 
@@ -87,6 +92,7 @@ class RecordingReader private constructor(
     init {
         ScanFile.replace(File(folder, ADDRESS), address.toByteArray())
         writer.changed = { tell() }
+        writer.broken = { change { full = true } }
     }
 
     /** An app that is not in front leaves the decoder to the others. Reading goes on at the same place afterwards. */
@@ -109,21 +115,63 @@ class RecordingReader private constructor(
         quietly { queue.execute { writer.measure(change) } }  // refused when the scan is over
     }
 
-    /** Reads the recording and packs what was read into `to`. The result comes on the scan's own thread, once. */
+    /**
+     * Reads the recording and packs what was read into `to`. The result comes on the scan's own thread, once. When
+     * something goes wrong on the way, what was read before that is kept (`broken`): the user may have deleted the
+     * recording by now.
+     */
     fun read(to: File, completion: (Result<Manifest>) -> Unit) {
         fun done(result: Result<Manifest>) {
             completion(result)
             queue.shutdown()
         }
+        queue.execute(::tell)  // what the app had read of it when it was ended
         Thread({
-            try {
-                runCatching { open(address) }.getOrElse { throw Refusal(UNREADABLE) }.use(::go)
-                queue.execute { writer.finish(to, ::done) }
+            val why = try {
+                val film = opened()
+                if (film == null) end(ENOUGH, 0) else film.use(::go)
+                null
             } catch (error: Exception) {
-                val why = error as? Refusal ?: Refusal("영상을 읽지 못했습니다: ${error.described}")
-                queue.execute { writer.drop { done(Result.failure(why)) } }
+                error as? Refusal ?: Refusal("영상을 읽지 못했습니다: ${error.described}")
+            }
+            queue.execute {
+                when {
+                    why == null -> writer.finish(to, ::done)
+                    why.dropped -> writer.drop { done(Result.failure(why)) }
+                    else -> keep(to, why, ::done)
+                }
             }
         }, "boxscan.recording").start()
+    }
+
+    /** On `queue`. A scan in which there is nothing is none: then the reason is all that the user gets. */
+    private fun keep(to: File, why: Refusal, done: (Result<Manifest>) -> Unit) {
+        writer.measure { it.stopped = why.message }
+        writer.finish(to) { result ->
+            val nothing = result.getOrNull()?.pokemon?.isEmpty() == true
+            if (nothing) to.delete()
+            broken = why
+            done(if (nothing) Result.failure(why) else result)
+        }
+    }
+
+    /**
+     * The recording, once it is here: one that is only in a cloud can take minutes. Null when the user has enough
+     * before that. Nobody waits for it then, and it is let go when it comes.
+     */
+    private fun opened(): Film? {
+        var found: Result<Film>? = null
+        var late = false
+        Thread({
+            val film = runCatching { open(address) }
+            change { if (late) film.getOrNull()?.close() else found = film }
+        }, "boxscan.film").start()
+        val film = lock.withLock {
+            while (found == null && (wish == Wish.Go || wish == Wish.Rest)) news.await()
+            found.also { late = it == null }
+        }
+        if (film == null) wanted()  // throws when nothing is to be kept
+        return film?.getOrElse { throw Refusal(UNREADABLE) }
     }
 
     /** Hands the writer what was on the screen at each tick: the last picture that began at that time or before it. */
@@ -160,7 +208,7 @@ class RecordingReader private constructor(
         }
 
         while (tick < ticks) {
-            if (!wanted()) return end("사용자가 중지", pictures)
+            if (!wanted()) return end(ENOUGH, pictures)
             val from = tick
             var shown: Film.Shown? = null
             try {
@@ -228,6 +276,7 @@ class RecordingReader private constructor(
     private fun wanted(most: Int = ahead, resting: Boolean = true): Boolean = lock.withLock {
         while (wish == Wish.Rest && resting || wish == Wish.Go && waiting > most) news.await()
         if (wish == Wish.Drop) throw Refusal("영상 읽기를 그만두었습니다.", dropped = true)
+        if (full) throw Refusal(FULL)
         wish == Wish.Go
     }
 
@@ -248,6 +297,8 @@ class RecordingReader private constructor(
         /** So often the same place is tried again when the decoder gives up. */
         private const val TRIES = 3
         private const val SECOND = ScanLimits.TICKS_PER_SECOND.toDouble()
+        private const val ENOUGH = "사용자가 중지"
+        private const val FULL = "읽은 화면을 저장하지 못했습니다. 휴대폰의 저장 공간을 확인해 주세요."
         private const val UNREADABLE = "영상을 열 수 없습니다. 휴대폰의 화면 녹화로 찍은 영상인지 확인해 주세요."
         private const val WIDE = "가로로 찍힌 영상은 읽을 수 없습니다. 휴대폰을 세로로 두고 찍은 영상을 골라 주세요."
 

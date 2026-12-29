@@ -22,7 +22,8 @@ import kotlin.math.max
 
 /**
  * The made-up screens of ScanTest as a recording. A stand-in plays them; the app's tests make a real film of them and
- * read it with the phone's own decoder. The iPhone app's tests say the same (RecordingTests.swift).
+ * read it with the phone's own decoder. The iPhone app's tests say the same (RecordingTests.swift), but for what
+ * happens to the part that was read when the rest cannot be: there it is still given up.
  */
 class RecordingTest {
     private lateinit var folder: File
@@ -178,6 +179,68 @@ class RecordingTest {
         assertEquals(13.0, saved.seconds, 0.0)
     }
 
+    /** The user has deleted the recording since the app was ended, say. What was read of it is all there is now. */
+    @Test
+    fun whatWasReadOfARecordingThatIsGoneIsKept() {
+        val left = cutOff()
+        val reader = Read()
+        val recording = RecordingReader.takeUp(left, { throw IOException("no film") }, reader, Jpeg)!!
+        val saved = read(recording).getOrThrow()
+        assertTrue(recording.broken!!.message!!.startsWith("영상을 열 수 없습니다"))
+        assertEquals(recording.broken!!.message, saved.measured.stopped)
+        assertEquals(listOf(10, 13), reader.order)  // the pictures that still waited for their text
+        assertEquals(listOf(Made.all[0].cp), saved.pokemon.map { it.cp })
+        assertEquals(saved, ScanFile.manifest(file))
+        assertFalse(left.exists())
+    }
+
+    /** One that is only in a cloud can take minutes to come. Nobody who does not want to waits for that. */
+    @Test
+    fun theUserNeedNotWaitForARecording() {
+        for (keeping in listOf(true, false)) {
+            val here = CountDownLatch(1)
+            val late = CompletableFuture<Unit>()
+            val slow = object : Film by Played(shown) {
+                override fun close() {
+                    late.complete(Unit)
+                }
+            }
+            val recording = RecordingReader.takeUp(cutOff(), { here.await(); slow }, Read(), Jpeg)!!
+            val known = CompletableFuture<Int>()
+            recording.changed = { state, progress -> if (progress.all == 0.0) known.complete(state.pokemon.size) }
+            val done = CompletableFuture<Result<Manifest>>()
+            recording.read(file) { done.complete(it) }
+            assertTrue(known.get(60, TimeUnit.SECONDS) > 0)  // so that the app can ask whether to keep them
+            recording.stop(keeping)
+            val result = done.get(60, TimeUnit.SECONDS)
+            if (keeping) {
+                assertEquals("사용자가 중지", result.getOrThrow().measured.stopped)
+                assertEquals(listOf(Made.all[0].cp), result.getOrThrow().pokemon.map { it.cp })
+            } else {
+                assertTrue(refusal(result).dropped)
+            }
+            assertEquals(keeping, file.delete())
+            here.countDown()
+            late.get(60, TimeUnit.SECONDS)  // it is let go when it comes
+            working.deleteRecursively()
+        }
+    }
+
+    /** The phone's storage is full from the fourth picture on. */
+    @Test
+    fun aFullPhoneEndsTheReading() {
+        var written = 0
+        val recording = recording(Read(), pictures = { pixels, file ->
+            written += 1
+            if (written > 3) throw IOException("write failed: ENOSPC (No space left on device)")
+            Jpeg.write(pixels, file)
+        })
+        val saved = read(recording).getOrThrow()
+        assertTrue(recording.broken!!.message!!.startsWith("읽은 화면을 저장하지 못했습니다"))
+        assertEquals(6, written)
+        assertEquals(listOf(Made.all[0].cp), saved.pokemon.map { it.cp })
+    }
+
     @Test
     fun otherFoldersHoldNoRecording() {
         val open = { _: String -> Played(shown) }
@@ -200,6 +263,7 @@ class RecordingTest {
         assertTrue(nothing.message!!.startsWith("영상을 열 수 없습니다"))
         assertFalse(nothing.dropped)
         assertFalse(working.exists())
+        assertFalse(file.exists())
     }
 
     /** The decoder gives up now and then, and goes on when asked again. After three times at one place it ends. */
@@ -208,8 +272,15 @@ class RecordingTest {
         val reader = Read()
         everythingWasRead(read(recording(reader, Played(shown, breaks = listOf(7.0, 13.0)))).getOrThrow())
         assertEquals(6, reader.order.toSet().intersect(numbers.toSet()).size)
-        val broken = refusal(read(recording(Read(), Played(shown, breaks = listOf(7.0, 7.0, 7.0, 7.0, 7.0)))))
-        assertTrue(broken.message!!.startsWith("영상을 읽지 못했습니다: 해독기"))
+        val broken = recording(Read(), Played(shown, breaks = listOf(7.0, 7.0, 7.0, 7.0, 7.0)))
+        val saved = read(broken).getOrThrow()  // what was read until then
+        assertTrue(broken.broken!!.message!!.startsWith("영상을 읽지 못했습니다: 해독기"))
+        assertEquals(listOf(Made.all[0].cp), saved.pokemon.map { it.cp })
+        assertTrue("read until ${saved.seconds}", saved.seconds > 6 && saved.seconds < 8)
+        file.delete()
+        val nothing = refusal(read(recording(Read(), Played(shown, breaks = List(5) { 0.0 }))))
+        assertTrue(nothing.message!!.startsWith("영상을 읽지 못했습니다: 해독기"))
+        assertFalse(file.exists())
     }
 
     @Test

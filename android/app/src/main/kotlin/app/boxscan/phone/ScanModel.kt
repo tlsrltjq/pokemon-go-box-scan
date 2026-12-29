@@ -236,6 +236,9 @@ class ScanModel(private val context: Context) {
             runner.limit = {
                 main.post { finish("10분이 다 되어 스캔을 끝냈습니다.", "이어서 하려면 다시 시작해 주세요.") }
             }
+            runner.broken = {
+                main.post { finish("화면을 저장하지 못해 스캔을 끝냈습니다.", "휴대폰의 저장 공간을 확인해 주세요.") }
+            }
             this.runner = runner
             file = new.file
             window.prepare(shape)
@@ -458,21 +461,14 @@ class ScanModel(private val context: Context) {
             main.post {
                 device.stop()
                 reader.close()
-                if (this.recording === recording) recordingEnded(result, file)
+                recordingEnded(recording.broken, result, file)
             }
         }
     }
 
     /** Ends the reading of a recording: what was read so far becomes the scan, or nothing is kept. */
     fun stopRecording(keeping: Boolean) {
-        val recording = recording ?: return
-        val here = progress.all > 0
-        recording.stop(keeping && here)
-        if (here) return
-        // It is not here yet: one that is only in a cloud can take minutes, and nobody waits for it any more.
-        this.recording = null
-        phase = Phase.Home
-        leftOver = false
+        recording?.stop(keeping)
     }
 
     /** No recording is in the middle, so the app needs none of the user's any more. */
@@ -483,7 +479,8 @@ class ScanModel(private val context: Context) {
         }
     }
 
-    private fun recordingEnded(result: Result<Manifest>, file: File) {
+    /** `broken`: why it is not all that the recording holds. */
+    private fun recordingEnded(broken: RecordingReader.Refusal?, result: Result<Manifest>, file: File) {
         recording = null
         device = null
         phase = Phase.Home
@@ -492,7 +489,9 @@ class ScanModel(private val context: Context) {
         refresh()
         ScanFiles.changed(context)
         result.onSuccess { manifest ->
-            if ((manifest.measured.recording?.length ?: 0.0) > ScanLimits.MAX_SECONDS + 1) {
+            if (broken != null) {
+                message = "${broken.message} 그때까지 읽은 것은 저장했습니다."
+            } else if ((manifest.measured.recording?.length ?: 0.0) > ScanLimits.MAX_SECONDS + 1) {
                 val most = ScanLimits.MAX_SECONDS / 60
                 message = "영상이 ${most}분보다 길어 앞의 ${most}분만 읽었습니다. 뒷부분은 갤러리에서 잘라 따로 골라 주세요."
             }

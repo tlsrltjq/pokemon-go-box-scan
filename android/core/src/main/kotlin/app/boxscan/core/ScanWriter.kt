@@ -2,6 +2,7 @@ package app.boxscan.core
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentLinkedDeque
 import java.util.concurrent.Executor
@@ -82,6 +83,9 @@ class ScanWriter private constructor(
     /** Called on `queue` when a Pokémon's checklist changed or a picture came or was read. */
     var changed: ((ScanState) -> Unit)? = null
 
+    /** Called on `queue` when three pictures in a row could not be written: the phone's storage is full, say. */
+    var broken: (() -> Unit)? = null
+
     /** Whether the game is in front. */
     @Volatile var behind = false
 
@@ -97,6 +101,8 @@ class ScanWriter private constructor(
     private var latestBars: List<Bars.Bar>? = null
     private var savedCopy = ByteArray(0)
     private var savedSecond = -1
+    private var unsaved = 0  // pictures in a row that could not be written
+    private var cut = false  // something was not written, or not to its end
     private var appraisals = 0  // how many the checklists were made with
 
     init {
@@ -168,6 +174,8 @@ class ScanWriter private constructor(
                 saveManifest()
                 quietly { textFile.close() }
                 quietly { barFile.close() }
+                // One line that ends in the middle, and the computer would refuse the whole file.
+                if (cut) quietly { LeftOver.of(folder)?.rewrite(folder) }
                 completion(
                     runCatching {
                         ScanFile.pack(folder, to)
@@ -206,8 +214,12 @@ class ScanWriter private constructor(
         } catch (error: Exception) {
             file.delete()
             measure { it.textError = "그림 저장: ${error.described}" }
+            cut = true
+            unsaved += 1
+            if (unsaved == 3) broken?.invoke()
             return
         }
+        unsaved = 0
         savedCopy = copy
         saved += 1
         read(frame)
@@ -286,7 +298,11 @@ class ScanWriter private constructor(
     }
 
     private fun write(line: String, file: OutputStream) {
-        quietly { file.write((line + "\n").toByteArray()) }
+        try {
+            file.write((line + "\n").toByteArray())
+        } catch (_: IOException) {
+            cut = true
+        }
     }
 
     companion object {
