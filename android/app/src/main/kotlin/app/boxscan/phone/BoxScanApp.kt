@@ -10,6 +10,7 @@ import android.os.Bundle
 class BoxScanApp : Application() {
     val model by lazy { ScanModel(this) }
     val engine by lazy { Engine(this) }
+    val program by lazy { Program(this, engine, model) }
 
     private var seen = 0  // the app's screens that can be seen
 

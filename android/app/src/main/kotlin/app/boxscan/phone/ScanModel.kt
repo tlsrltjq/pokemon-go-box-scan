@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjection
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,13 +17,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.boxscan.core.Checklist
 import app.boxscan.core.Manifest
+import app.boxscan.core.RecordingReader
 import app.boxscan.core.ScanFile
+import app.boxscan.core.ScanLimits
 import app.boxscan.core.ScanProgress
 import app.boxscan.core.ScanRunner
 import app.boxscan.core.ScanState
 import app.boxscan.core.ScanWriter
 import app.boxscan.core.Signals
 import app.boxscan.core.described
+import app.boxscan.core.quietly
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -35,11 +43,7 @@ import java.util.concurrent.Executors
 /** A scan file in the app's own folder, which the phone's file picker shows as "박스 스캔". */
 data class SavedScan(val file: File, val manifest: Manifest) {
     val id: String get() = file.name
-
-    /** "12월 23일 (화) 오후 2:05" */
-    val title: String
-        get() = runCatching { Instant.parse(manifest.created).atZone(ZoneId.systemDefault()).format(DAY) }
-            .getOrDefault(file.nameWithoutExtension)
+    val created: Instant = runCatching { Instant.parse(manifest.created) }.getOrDefault(Instant.EPOCH)
 
     val summary: String
         get() {
@@ -52,10 +56,6 @@ data class SavedScan(val file: File, val manifest: Manifest) {
             }
             return "$count · ${manifest.seconds.spelled}"
         }
-
-    private companion object {
-        val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M월 d일 (E) a h:mm", Locale.KOREAN)
-    }
 }
 
 /**
@@ -63,7 +63,17 @@ data class SavedScan(val file: File, val manifest: Manifest) {
  * the screens show are Compose state.
  */
 class ScanModel(private val context: Context) {
-    enum class Phase { Home, Starting, Scanning, Saving }
+    /** `Recording`: a recording is read in place of the screen. */
+    enum class Phase { Home, Starting, Scanning, Saving, Recording }
+
+    /** What the app remembers of a scan beside its file, by the file's name. */
+    @Serializable
+    data class Note(
+        /** Whose box it is for: the profile that was shown when the scan began. */
+        val profile: String? = null,
+        /** The user has looked at it and is done with it. */
+        val done: Boolean = false,
+    )
 
     var phase by mutableStateOf(Phase.Home)
         private set
@@ -76,8 +86,12 @@ class ScanModel(private val context: Context) {
     var unread by mutableIntStateOf(0)
         private set
 
-    /** While saving: it is a scan from before, which the app was ended in the middle of. */
+    /** While saving or reading a recording: it is one from before, which the app was ended in the middle of. */
     var leftOver by mutableStateOf(false)
+        private set
+
+    /** How far a recording was read. */
+    var progress by mutableStateOf(RecordingReader.Progress())
         private set
 
     /** The game is in front, so the screen is being read. */
@@ -92,7 +106,10 @@ class ScanModel(private val context: Context) {
 
     /** Why the last scan did not start or ended by itself. */
     var message by mutableStateOf<String?>(null)
-    var opened by mutableStateOf<SavedScan?>(null)
+
+    /** Called when a scan has become a file, and whenever the files were read again. */
+    var ended: (SavedScan) -> Unit = { }
+    var loaded: () -> Unit = { }
 
     /** Not remembered: it is about this one scan. */
     var allShiny by mutableStateOf(false)
@@ -102,6 +119,8 @@ class ScanModel(private val context: Context) {
         private set
 
     private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    var notes by mutableStateOf(keptNotes())
+        private set
     private var soundOn by mutableStateOf(settings.getBoolean("sound", true))
     private var chosenShape by mutableStateOf(
         StatusWindow.Shape.entries.firstOrNull { it.name == settings.getString("window", null) }
@@ -135,6 +154,7 @@ class ScanModel(private val context: Context) {
     private var shown: StatusWindow.State? = null
     private var capture: ScreenCapture? = null
     private var runner: ScanRunner? = null
+    private var recording: RecordingReader? = null
     private var reader: TextReader? = null
     private var device: DeviceWatch? = null
     private var file: File? = null
@@ -143,8 +163,18 @@ class ScanModel(private val context: Context) {
     /** One of the app's own screens can be seen. */
     private var front = false
 
+    /** How often the app has gone behind another one since it was started. */
+    var timesBehind = 0
+        private set
+
     /** What was shared can be seen. With one app shared, it cannot while the user is somewhere else. */
     private var contentVisible = true
+
+    /** The profile whose box the scan is for that was asked for last. */
+    private var whose: String? = null
+
+    /** What goes on once the scans from before are saved. */
+    private var next: (() -> Unit)? = null
 
     init {
         window.noted = { state, size ->
@@ -161,8 +191,9 @@ class ScanModel(private val context: Context) {
     // A scan
 
     /** The start button. True when the system's window for choosing what to share may open now. */
-    fun start(): Boolean {
+    fun start(profile: String?): Boolean {
         if (phase != Phase.Home) return false
+        whose = profile
         message = null
         pokemon = emptyList()
         missed = null
@@ -198,27 +229,18 @@ class ScanModel(private val context: Context) {
         this.service = service
         try {
             sounds.begin()
-            val created = Instant.now().truncatedTo(ChronoUnit.SECONDS)
-            val name = "박스 스캔 " + STAMP.format(created.atZone(ZoneId.systemDefault()))
+            val new = newScan(whose)
             val reader = TextReader()
             this.reader = reader
-            val runner = ScanRunner(
-                File(ScanFiles.working(context), name),
-                Manifest(
-                    app = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    system = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                    recognizer = "", created = DateTimeFormatter.ISO_INSTANT.format(created), allShiny = allShiny,
-                ),
-                reader, Pictures,
-            ) { Process.getElapsedCpuTime() / 1000.0 }
+            val runner = ScanRunner(new.folder, new.manifest, reader, Pictures) { Process.getElapsedCpuTime() / 1000.0 }
             runner.changed = { state -> main.post { update(state) } }
             runner.limit = {
                 main.post { finish("10분이 다 되어 스캔을 끝냈습니다.", "이어서 하려면 다시 시작해 주세요.") }
             }
             this.runner = runner
-            file = File(ScanFiles.folder(context).apply { mkdirs() }, name + ScanFile.SUFFIX)
+            file = new.file
             window.prepare(shape)
-            runner.measure { it.device = "${Build.MANUFACTURER} ${Build.MODEL}" }
+            runner.measure { it.device = DEVICE }
 
             val capture = ScreenCapture(context, projection)
             capture.screen = runner::offer
@@ -235,7 +257,7 @@ class ScanModel(private val context: Context) {
 
             phase = Phase.Scanning
             started = SystemClock.elapsedRealtime()
-            device = DeviceWatch(context, runner)
+            device = DeviceWatch(context, runner::measure)
             show(StatusWindow.State())
             lookAgain()
         } catch (error: Exception) {
@@ -244,6 +266,24 @@ class ScanModel(private val context: Context) {
     }
 
     fun stop() = finish(null)
+
+    /** Where a new scan is made and where its file goes. */
+    private class New(val folder: File, val file: File, val manifest: Manifest)
+
+    /** Remembers whose box it is for. */
+    private fun newScan(profile: String?): New {
+        val created = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+        val name = "박스 스캔 " + STAMP.format(created.atZone(ZoneId.systemDefault()))
+        note(name + ScanFile.SUFFIX) { it.copy(profile = profile) }
+        return New(
+            File(ScanFiles.working(context), name),
+            File(ScanFiles.folder(context).apply { mkdirs() }, name + ScanFile.SUFFIX),
+            Manifest(
+                app = VERSION, system = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                recognizer = "", created = DateTimeFormatter.ISO_INSTANT.format(created), allShiny = allShiny,
+            ),
+        )
+    }
 
     /** The scan did not get going. What was made for it is taken away again. */
     fun fail(reason: String?) {
@@ -278,7 +318,8 @@ class ScanModel(private val context: Context) {
     /** From the app: one of its screens came in front or the last one left. */
     fun appIsInFront(front: Boolean) {
         this.front = front
-        if (front) refresh()
+        if (front) refresh() else timesBehind += 1
+        recording?.rest(!front)
         lookAgain()
     }
 
@@ -286,7 +327,7 @@ class ScanModel(private val context: Context) {
         when (phase) {
             Phase.Starting -> fail(if (end.byUser) null else end.message)
             Phase.Scanning -> finish(end.message)
-            Phase.Home, Phase.Saving -> Unit
+            Phase.Home, Phase.Saving, Phase.Recording -> Unit
         }
     }
 
@@ -362,12 +403,96 @@ class ScanModel(private val context: Context) {
                 val error = result.exceptionOrNull()
                 if (error == null) {
                     message = reason?.let { listOfNotNull(it, "읽은 데까지 저장했습니다.", advice).joinToString(" ") }
-                    opened = saved.firstOrNull { it.file.name == file.name }
+                    saved.firstOrNull { it.id == file.name }?.let(ended)
                 } else {
                     message = "저장하지 못했습니다: ${error.described}. $KEPT"
                 }
                 service?.release()
                 service = null
+            }
+        }
+    }
+
+    // A recording
+
+    /** Reads a recording that the user chose, in place of the screen. It stays where it is: nothing is copied. */
+    fun read(chosen: Uri, profile: String?) {
+        if (phase != Phase.Home) return
+        message = null
+        // So that the next start may go on with it, when the app is ended in the middle.
+        quietly { context.contentResolver.takePersistableUriPermission(chosen, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val new = newScan(profile)
+        val reader = TextReader()
+        try {
+            val address = chosen.toString()
+            run(RecordingReader(new.folder.apply { mkdirs() }, address, ::film, new.manifest, reader, Pictures), new.file, reader)
+        } catch (error: Exception) {
+            reader.close()
+            new.folder.deleteRecursively()
+            message = "영상을 읽을 준비를 하지 못했습니다: ${error.described}"
+        }
+    }
+
+    private fun film(address: String) = Movie(context, Uri.parse(address))
+
+    private fun run(recording: RecordingReader, file: File, reader: TextReader) {
+        pokemon = emptyList()
+        unread = 0
+        progress = RecordingReader.Progress()
+        phase = Phase.Recording
+        this.recording = recording
+        val device = DeviceWatch(context, recording::measure)
+        this.device = device
+        recording.measure { it.device = DEVICE }
+        recording.changed = { state, progress ->
+            main.post {
+                if (this.recording === recording) {
+                    pokemon = state.pokemon
+                    unread = state.unread
+                    this.progress = progress
+                }
+            }
+        }
+        recording.rest(!front)
+        recording.read(file) { result ->
+            main.post {
+                device.stop()
+                reader.close()
+                if (this.recording === recording) recordingEnded(result, file)
+            }
+        }
+    }
+
+    /** Ends the reading of a recording: what was read so far becomes the scan, or nothing is kept. */
+    fun stopRecording(keeping: Boolean) {
+        val recording = recording ?: return
+        val here = progress.all > 0
+        recording.stop(keeping && here)
+        if (here) return
+        // It is not here yet: one that is only in a cloud can take minutes, and nobody waits for it any more.
+        this.recording = null
+        phase = Phase.Home
+        leftOver = false
+    }
+
+    private fun recordingEnded(result: Result<Manifest>, file: File) {
+        recording = null
+        device = null
+        phase = Phase.Home
+        leftOver = false
+        refresh()
+        ScanFiles.changed(context)
+        result.onSuccess { manifest ->
+            if ((manifest.measured.recording?.length ?: 0.0) > ScanLimits.MAX_SECONDS + 1) {
+                val most = ScanLimits.MAX_SECONDS / 60
+                message = "영상이 ${most}분보다 길어 앞의 ${most}분만 읽었습니다. 뒷부분은 갤러리에서 잘라 따로 골라 주세요."
+            }
+            saved.firstOrNull { it.id == file.name }?.let(ended)
+        }.onFailure { error ->
+            if (error !is RecordingReader.Refusal) {
+                message = "저장하지 못했습니다: ${error.described}. $KEPT"
+            } else if (!error.dropped) {
+                message = error.message
             }
         }
     }
@@ -378,16 +503,33 @@ class ScanModel(private val context: Context) {
     fun refresh() {
         windowAllowed = Settings.canDrawOverlays(context)
         val files = ScanFiles.folder(context).listFiles { file -> file.name.endsWith(ScanFile.SUFFIX) } ?: emptyArray()
-        saved = files.mapNotNull { file -> runCatching { SavedScan(file, ScanFile.manifest(file)) }.getOrNull() }
-            .sortedByDescending { it.manifest.created }
+        val known = saved.associateBy { it.file }  // a file does not change once it is there
+        saved = files.mapNotNull { file ->
+            known[file] ?: runCatching { SavedScan(file, ScanFile.manifest(file)) }.getOrNull()
+        }.sortedByDescending { it.created }
+        loaded()
     }
 
     fun delete(scan: SavedScan) {
         scan.file.delete()
-        opened = null
+        notes = notes - scan.id
+        keepNotes()
         refresh()
         ScanFiles.changed(context)
     }
+
+    fun note(name: String, change: (Note) -> Note) {
+        val before = notes[name]
+        val now = change(before ?: Note())
+        if (now == before) return
+        notes = notes + (name to now)
+        keepNotes()
+    }
+
+    private fun keptNotes(): Map<String, Note> =
+        runCatching { Json.decodeFromString(NOTES, settings.getString("scans", null).orEmpty()) }.getOrDefault(emptyMap())
+
+    private fun keepNotes() = settings.edit().putString("scans", Json.encodeToString(NOTES, notes)).apply()
 
     /**
      * Scans that the app was ended in the middle of. Their pictures that were still waiting are read now, and then
@@ -398,8 +540,19 @@ class ScanModel(private val context: Context) {
         if (folders.isEmpty()) return
         phase = Phase.Saving
         leftOver = true
-        takeUp(folders, Executors.newSingleThreadExecutor { Thread(it, "boxscan.left") }, TextReader(), 0, null)
+        // A recording goes on after the others. One that cannot is a scan that was cut off, like them.
+        val left = folders.firstOrNull(RecordingReader::isIn)
+        val reader = TextReader()
+        val recording = left?.let { runCatching { RecordingReader.takeUp(it, ::film, reader, Pictures) }.getOrNull() }
+        if (recording == null) reader.close() else next = { run(recording, fileOf(left), reader) }
+        takeUp(
+            if (recording == null) folders else folders - left,
+            Executors.newSingleThreadExecutor { Thread(it, "boxscan.left") }, TextReader(), 0, null,
+        )
     }
+
+    private fun fileOf(folder: File) =
+        File(ScanFiles.folder(context).apply { mkdirs() }, folder.name + ScanFile.SUFFIX)
 
     /** One folder after the other. `count` of them became files; `problem` is why another one did not. */
     private fun takeUp(
@@ -412,8 +565,7 @@ class ScanModel(private val context: Context) {
             tookUp(count, problem)
             return
         }
-        val file = File(ScanFiles.folder(context).apply { mkdirs() }, folder.name + ScanFile.SUFFIX)
-        ScanWriter.takeUp(folder, file, queue, reader, { state -> main.post { update(state) } }) { result ->
+        ScanWriter.takeUp(folder, fileOf(folder), queue, reader, { state -> main.post { update(state) } }) { result ->
             main.post {
                 val more = if (result.getOrNull() != null) 1 else 0
                 takeUp(folders.drop(1), queue, reader, count + more, result.exceptionOrNull() ?: problem)
@@ -426,10 +578,17 @@ class ScanModel(private val context: Context) {
         leftOver = false
         pokemon = emptyList()
         unread = 0
-        if (count > 0) message = "지난 스캔이 끝나기 전에 앱이 꺼졌습니다. 그때까지 찍은 화면을 읽어 아래에 저장해 두었습니다."
+        if (count > 0) {
+            message = "지난 스캔이 끝나기 전에 앱이 꺼졌습니다. 그때까지 찍은 화면을 읽어 아래 ‘확인할 스캔’에 두었습니다."
+        }
         if (problem != null) message = "지난 스캔을 저장하지 못했습니다: ${problem.described}. $KEPT"
         refresh()
         ScanFiles.changed(context)
+        next?.let { go ->
+            leftOver = true
+            go()
+        }
+        next = null
     }
 
     /** Made-up scans, for looking at the screens without a game (debug builds only, see Pretend). */
@@ -442,11 +601,25 @@ class ScanModel(private val context: Context) {
         pokemon.lastOrNull()?.let { show(it.state(missed)) }
     }
 
-    private companion object {
-        val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss", Locale.ROOT)
-        const val KEPT = "찍은 화면은 지우지 않았으니, 저장 공간을 확인하고 앱을 껐다가 다시 열어 주세요."
+    fun pretend(scan: SavedScan) {
+        saved = listOf(scan)
+    }
+
+    companion object {
+        const val VERSION = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+
+        /** The phone's maker and model. */
+        val DEVICE = "${Build.MANUFACTURER} ${Build.MODEL}"
+        private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss", Locale.ROOT)
+        private const val KEPT = "찍은 화면은 지우지 않았으니, 저장 공간을 확인하고 앱을 껐다가 다시 열어 주세요."
+        private val NOTES = MapSerializer(String.serializer(), Note.serializer())
     }
 }
+
+/** "12월 23일 (화) 오후 2:05" */
+val Instant.asTitle: String get() = atZone(ZoneId.systemDefault()).format(DAY)
+
+private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("M월 d일 (E) a h:mm", Locale.KOREAN)
 
 val Checklist.Screen.title: String
     get() = when (this) {

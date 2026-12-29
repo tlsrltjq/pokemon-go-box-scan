@@ -150,6 +150,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.google.mlkit:text-recognition-korean:$textEngine")
 
     androidTestImplementation(project(":fixtures"))

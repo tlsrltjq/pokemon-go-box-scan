@@ -27,9 +27,21 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.BoxScan">
 
+        <!-- The pages of the program are shown by the phone's web view (WebTab.kt). It counts how it is used, and looks
+             addresses up at Google before it opens them: not here. -->
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="false" />
+
+        <!-- The window stays when the phone is turned or its colours change: a page keeps what was typed into it. -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -50,6 +62,17 @@
                 android:name="backend:com.google.android.datatransport.cct.CctBackendFactory"
                 tools:node="remove" />
         </service>
+
+        <!-- A file that a page has made, on its way to the app that the user chooses. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="app.boxscan.phone.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared" />
+        </provider>
 
         <!-- The saved scans for the phone's file picker. Only the system may list them; see ScanFiles.kt. -->
         <provider

@@ -161,7 +161,7 @@ private fun passed(started: Long): Long = (SystemClock.elapsedRealtime() - start
  * that also sets an older flag of the window, and while the older one stands the icons stay dark.
  */
 @Composable
-private fun LightStatusIcons() {
+fun LightStatusIcons() {
     val view = LocalView.current
     val window = LocalActivity.current?.window ?: return
     DisposableEffect(window, view) {
