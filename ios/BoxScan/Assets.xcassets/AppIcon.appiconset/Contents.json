@@ -5,6 +5,20 @@
       "idiom": "universal",
       "platform": "ios",
       "size": "1024x1024"
+    },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "dark" }],
+      "filename": "icon-night.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    },
+    {
+      "appearances": [{ "appearance": "luminosity", "value": "tinted" }],
+      "filename": "icon-grey.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
     }
   ],
   "info": {

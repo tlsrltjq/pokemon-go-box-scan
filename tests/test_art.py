@@ -53,7 +53,7 @@ class ArtTests(unittest.TestCase):
             apps = {Path(folder) / "phone": PHONE, Path(folder) / "android": ANDROID}
             for app, kept in apps.items():
                 pictures = sorted(app.rglob("*.png"))
-                self.assertEqual(len(pictures), 3, app.name)
+                self.assertEqual(len(pictures), {PHONE: 5, ANDROID: 3}[kept], app.name)
                 for path in pictures:
                     self.assertEqual(pixels(path), pixels(kept / path.relative_to(app)), path.name)
             drawn = {path.name: path for path in Path(folder).iterdir() if path not in apps}

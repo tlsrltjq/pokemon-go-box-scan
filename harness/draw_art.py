@@ -408,6 +408,15 @@ def icon(size: int = ICON) -> list[list[str]]:
     return rows
 
 
+DAY_ICON = {**DAY, **dict(zip("oahbxy", EGGS["top"]))}
+# The iPhone shows two more, as the user has set its home screen: one by night, where the viewfinder has to be light,
+# and one in greys, which iOS colours by itself.
+NIGHT_ICON = {**DAY_ICON, "sky": NIGHT["sky"], "front": NIGHT["front2"], "front2": "346a5a", "tree2": "3f7d68",
+              "dark": "86c6d6", "o": "0a161c"}
+GREY_ICON = {**DAY_ICON, "sky": "141414", "front": "3c3c3c", "front2": "565656", "tree2": "6a6a6a", "dark": "f2f2f2",
+             "o": "000000", "a": "9a9a9a", "h": "d6d6d6", "b": "747474", "x": "ffffff", "y": "e0e0e0"}
+
+
 def enlarged(rows: list[list[str]], scale: int) -> list[list[str]]:
     return [[dot for dot in row for _ in range(scale)] for row in rows for _ in range(scale)]
 
@@ -426,9 +435,9 @@ def main() -> None:
     for name, place in (("scan.png", drawable), ("scan-night.png", drawable_night)):
         (phone / "Landscape.imageset" / name).write_bytes((folder / name).read_bytes())
         (place / "landscape.png").write_bytes((folder / name).read_bytes())
-    icon_colours = {**DAY, **dict(zip("oahbxy", EGGS["top"]))}
-    png(phone / "AppIcon.appiconset" / "icon.png", enlarged(icon(), 16), icon_colours, clear=False)  # 1024 wide
-    png(drawable / "icon.png", enlarged(icon(ANDROID_ICON), 4), icon_colours, clear=False)  # 432 wide
+    for name, colours in (("icon", DAY_ICON), ("icon-night", NIGHT_ICON), ("icon-grey", GREY_ICON)):
+        png(phone / "AppIcon.appiconset" / f"{name}.png", enlarged(icon(), 16), colours, clear=False)  # 1024 wide
+    png(drawable / "icon.png", enlarged(icon(ANDROID_ICON), 4), DAY_ICON, clear=False)  # 432 wide
     for name, colours in EGGS.items():
         key = dict(zip("oahbxy", colours))
         rows = [[c if c in key else None for c in line] for line in EGG.strip("\n").split("\n")]
