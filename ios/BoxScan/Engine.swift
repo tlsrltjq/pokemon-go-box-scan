@@ -144,17 +144,14 @@ final class Engine: @unchecked Sendable {
         return false
     }
 
-    /// One request of a screen, answered by Python: a line of JSON, a line feed and the body, both ways. It waits
-    /// while Python works; from any thread. By its `id` it can be asked after and given up meanwhile.
+    /// One request of a screen, answered by Python: a line of JSON and the body. The answer has a line feed between
+    /// the two. It waits while Python works; from any thread. By its `id` it can be asked after and given up meanwhile.
     func request(method: String, target: String, headers: [(String, String)] = [], body: Data = Data(),
                  id: String = "") -> Answer {
         do {
             let head: [String: Any] = ["method": method, "target": target, "headers": headers.map { [$0.0, $0.1] },
                                        "id": id]
-            var packed = try JSONSerialization.data(withJSONObject: head)
-            packed.append(0x0A)
-            packed.append(body)
-            let answered = try PythonHost.call("request", with: packed)
+            let answered = try PythonHost.call("request", with: JSONSerialization.data(withJSONObject: head), body: body)
             guard let cut = answered.firstIndex(of: 0x0A),
                   let said = try JSONSerialization.jsonObject(with: Data(answered[..<cut])) as? [String: Any],
                   let status = said["status"] as? Int
@@ -224,6 +221,10 @@ final class Engine: @unchecked Sendable {
         let asked = try JSONSerialization.data(withJSONObject: wanted)
         return try JSONDecoder().decode(Timed.self, from: PythonHost.call("measure", with: asked))
     }
+}
+
+private extension PythonHost {
+    static func call(_ name: String, with input: Data) throws -> Data { try call(name, with: input, body: nil) }
 }
 
 /// Runs work that waits (Python) off the main thread, and off the few threads that Swift's own tasks share.

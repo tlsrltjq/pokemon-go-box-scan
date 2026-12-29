@@ -557,7 +557,7 @@ final class DeviceWatch {
     }
 
     /// What the system counts against this app, in MB.
-    static func memory() -> Int {
+    nonisolated static func memory() -> Int {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {

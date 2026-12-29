@@ -19,7 +19,8 @@ function with these bytes".
         ->  b'{"at_work": false}'
 
 A request is one line of JSON, a line feed, then the body as it is; an answer has the same shape. The JSON holds
-no line feed (json.dumps writes one as \\n), so the first line feed ends it.
+no line feed (json.dumps writes one as \\n), so the first line feed ends it. An app may also give the body as a
+second argument: a large file (a backup) is then not copied once to be put behind the line and once to be cut off it.
 
 The app has bars of its own where the pages have theirs, and some of what the pages offer needs a computer. So every
 page is marked as being in an app (IN_APP), and the style sheet and the scripts go by that mark.
@@ -203,7 +204,7 @@ def start(packed: bytes) -> bytes:
                   "seconds": round(time.perf_counter() - began, 3)})
 
 
-def request(packed: bytes) -> bytes:
+def request(packed: bytes, sent: bytes | None = None) -> bytes:
     """One request of a screen, answered by the same routes and checks as on the computer. Three things differ in a
     web view. It cannot unpack a compressed body that an app hands to it, so the page's offer to take one is left
     out. Its pages have the app's own address, which is put as the server's (see start). And a page is marked as
@@ -212,6 +213,8 @@ def request(packed: bytes) -> bytes:
     if server is None:
         return _refused(503, "앱의 Python이 아직 켜지지 않았습니다.")
     head, _, body = bytes(packed).partition(b"\n")
+    if sent is not None:
+        body = sent
     own, wait = "", common.Wait()
     held = common.waiting.set(wait)  # the thread that calculates gets it too
     try:

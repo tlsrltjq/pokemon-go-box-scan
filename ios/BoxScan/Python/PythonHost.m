@@ -108,7 +108,10 @@ static NSString *Raised(void) {
     return YES;
 }
 
-+ (nullable NSData *)call:(NSString *)name with:(NSData *)input error:(NSError **)error {
++ (nullable NSData *)call:(NSString *)name
+                     with:(NSData *)input
+                     body:(nullable NSData *)body
+                    error:(NSError **)error {
     if (phone == NULL) {
         Fail(error, @"Python이 켜지지 않았습니다.");
         return nil;
@@ -117,7 +120,13 @@ static NSString *Raised(void) {
     NSData *output = nil;
     NSString *failed = nil;
     PyObject *given = PyBytes_FromStringAndSize(input.bytes, (Py_ssize_t)input.length);
-    PyObject *answer = given ? PyObject_CallMethod(phone, name.UTF8String, "O", given) : NULL;
+    PyObject *sent = body ? PyBytes_FromStringAndSize(body.bytes, (Py_ssize_t)body.length) : NULL;
+    PyObject *answer = NULL;
+    if (given != NULL && sent != NULL) {
+        answer = PyObject_CallMethod(phone, name.UTF8String, "OO", given, sent);
+    } else if (given != NULL && body == nil) {
+        answer = PyObject_CallMethod(phone, name.UTF8String, "O", given);
+    }
     if (answer == NULL) {
         failed = Raised();
     } else if (PyBytes_Check(answer)) {
@@ -126,6 +135,7 @@ static NSString *Raised(void) {
         failed = [NSString stringWithFormat:@"boxscan.server.phone.%@이 바이트를 돌려주지 않았습니다.", name];
     }
     Py_XDECREF(answer);
+    Py_XDECREF(sent);
     Py_XDECREF(given);
     PyGILState_Release(held);
     if (failed != nil) {

@@ -17,11 +17,13 @@ NS_ASSUME_NONNULL_BEGIN
               console:(BOOL)console
                 error:(NSError **)error NS_SWIFT_NAME(start(home:code:cache:console:));
 
-/// Calls boxscan.server.phone.<name>(input) and gives the bytes it returns. From any thread, also several at once.
-/// A Python error comes back as the error, with its traceback as the description.
+/// Calls boxscan.server.phone.<name>(input), or <name>(input, body) when there is a body, and gives the bytes it
+/// returns. From any thread, also several at once. A Python error comes back as the error, with its traceback as the
+/// description.
 + (nullable NSData *)call:(NSString *)name
                      with:(NSData *)input
-                    error:(NSError **)error NS_SWIFT_NAME(call(_:with:));
+                     body:(nullable NSData *)body
+                    error:(NSError **)error NS_SWIFT_NAME(call(_:with:body:));
 
 @end
 

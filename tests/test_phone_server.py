@@ -43,10 +43,12 @@ ORIGIN = "boxscan://localhost"  # the address an app's web view gives the app's 
 WEB = Path(__file__).parents[1] / "boxscan" / "server" / "web"
 
 
-def ask(method: str, target: str, headers=(), body: bytes = b"", **more) -> tuple[int, dict, bytes]:
-    """One request as an app packs it: a line of JSON, a line feed, the body. The answer comes back the same way."""
-    head = json.dumps({"method": method, "target": target, "headers": [list(pair) for pair in headers], **more})
-    answered, _, content = phone.request(head.encode() + b"\n" + body).partition(b"\n")
+def ask(method: str, target: str, headers=(), body: bytes = b"", apart=False, **more) -> tuple[int, dict, bytes]:
+    """One request as an app packs it: a line of JSON, a line feed, the body. The answer comes back the same way. The
+    iPhone gives the body `apart` from the line."""
+    head = json.dumps({"method": method, "target": target, "headers": [list(pair) for pair in headers], **more}).encode()
+    packed = phone.request(head, body) if apart else phone.request(head + b"\n" + body)
+    answered, _, content = packed.partition(b"\n")
     answer = json.loads(answered)
     return answer["status"], {name.lower(): value for name, value in answer["headers"]}, content
 
@@ -464,11 +466,13 @@ class TakeTests(unittest.TestCase):
         target = f"{self.home}api/pokemon/{gone['id']}?revision={gone['revision']}"
         self.assertEqual(ask("DELETE", target, [("Origin", ORIGIN)])[0], 204)
         self.assertEqual(self.box(), 4)
-        status, _headers, body = ask("POST", f"{self.home}api/backups/preview",
-                                     [("Content-Type", "application/octet-stream"), ("Origin", ORIGIN)], backup)
-        self.assertEqual(status, 200, body.decode("utf-8"))
-        found = json.loads(body)
-        self.assertEqual(found["summary"]["box"]["pokemon"], 5)
+        self.assertIn(b"\n", backup)
+        for apart in (False, True):
+            status, _headers, body = ask("POST", f"{self.home}api/backups/preview",
+                                         [("Content-Type", "application/octet-stream"), ("Origin", ORIGIN)], backup, apart)
+            self.assertEqual(status, 200, body.decode("utf-8"))
+            found = json.loads(body)
+            self.assertEqual(found["summary"]["box"]["pokemon"], 5)
         self.assertEqual(self.box(), 4)  # only looked at so far
         status, _headers, body = ask("POST", f"{self.home}api/backups/restore", sent,
                                      json.dumps({"token": found["token"]}).encode("utf-8"))

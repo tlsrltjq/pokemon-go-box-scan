@@ -109,7 +109,7 @@ struct SelfTest {
                 String([...document.querySelectorAll('.boss-card .boss-outcome')].filter(end => end.textContent.includes('\(words)')).length)
                 """, in: tab)) ?? -1
         }
-        tab.go("raid")
+        // The page is open since the moved address: opened again now, it would take the place of the one asked below.
         guard await wait(60, { await cards("계산 중") > 1 && program.work?.words == first })
         else { fail("the list does not say that it is being calculated: \(program.work?.words ?? "nothing")") }
         // On a fast Mac one takes too short for a picture, so the page asks for others at the same time.
@@ -168,6 +168,15 @@ struct SelfTest {
                                  + "'application/json' }, body: 'x'.repeat(\(Pages.limit) + 1) }")
         say("large \(large)")
         guard large.hasPrefix("413 ") else { fail("a body that is too large was not refused") }
+
+        // One that is just taken: it is copied on its way from the page to Python. It is no backup, and Python says so.
+        let before = DeviceWatch.memory(), peak = Peak()
+        let file = await answer(to: "'api/backups/preview', { method: 'POST', headers: { 'Content-Type': "
+                                + "'application/octet-stream' }, body: new Uint8Array(60 * 1024 * 1024) }")
+        let most = peak.end()
+        say("file of 60 MB: \(file) memory \(before) -> \(most) MB")
+        guard file.hasPrefix("4"), !file.hasPrefix("413 ") else { fail("a large file did not reach Python") }
+        guard most > before, most - before <= 200 else { fail("a large file is copied too often") }
     }
 
     /// A file that a page offers goes to the iPhone's own sheet.
@@ -397,6 +406,33 @@ struct SelfTest {
             var pokemon: [One]
         }
         return (try? await program.ask(Box.self, program.home + "api/pokemon").pokemon.count) ?? -1
+    }
+}
+
+/// The most memory that the app takes meanwhile. A thread of its own looks at it: the main one is busy with the file.
+private final class Peak: @unchecked Sendable {
+    private let lock = NSLock()
+    private var most = 0, over = false
+
+    init() {
+        Thread.detachNewThread { [self] in
+            while look() { usleep(1000) }
+        }
+    }
+
+    private func look() -> Bool {
+        let now = DeviceWatch.memory()
+        return lock.withLock {
+            most = max(most, now)
+            return !over
+        }
+    }
+
+    func end() -> Int {
+        lock.withLock {
+            over = true
+            return most
+        }
     }
 }
 
