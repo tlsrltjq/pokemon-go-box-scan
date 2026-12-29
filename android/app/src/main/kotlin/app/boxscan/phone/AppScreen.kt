@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,18 +39,19 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -58,6 +60,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -73,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.boxscan.core.Part
 import app.boxscan.core.quietly
+import kotlinx.coroutines.delay
 
 /**
  * The whole app: the screen of the open tab, the tab bar, and what lies over both. The tabs with pages of the program
@@ -383,13 +389,7 @@ private fun WorkingBar(what: String, progress: Engine.Progress, onStop: () -> Un
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // It moves with the steps only. A ring that turns all the time takes as much of the processor as the
-        // calculation, for a minute or more.
-        CircularProgressIndicator(
-            progress = { if (progress.of > 0) progress.done.toFloat() / progress.of else 0f },
-            modifier = Modifier.size(18.dp), color = colours.accent, strokeWidth = 2.5.dp, trackColor = colours.rule,
-            gapSize = 0.dp,
-        )
+        Ticking()
         val far = if (progress.of > 0) " · ${progress.done}/${progress.of}" else ""
         Text(what + far, Modifier.weight(1f), style = Type.subheadline)
         Box(
@@ -399,6 +399,26 @@ private fun WorkingBar(what: String, progress: Engine.Progress, onStop: () -> Un
         ) {
             Text("취소", color = colours.accent, style = Type.subheadline, fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+/**
+ * A ring that moves on once a second, like the hand of a clock. A gliding one (Waiting) is drawn anew all the time, and
+ * in the minute that a calculation can last that took as much of the virtual phone's processor as the calculation.
+ */
+@Composable
+private fun Ticking() {
+    val colour = colours.accent
+    var turn by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            turn = (turn + 45f) % 360f
+        }
+    }
+    Canvas(Modifier.size(18.dp).progressSemantics()) {
+        val line = 2.5.dp.toPx()
+        inset(line / 2) { drawArc(colour, turn, 270f, useCenter = false, style = Stroke(line, cap = StrokeCap.Round)) }
     }
 }
 
