@@ -2,7 +2,7 @@
 # resources are copied and before its frameworks are embedded and signed. It is sourced, not run: Xcode's build
 # settings are its variables.
 #
-# Into the app go Python's standard library, the packages and the trial's data that ios/python.sh prepared, and
+# Into the app go Python's standard library, the packages and the data to start with that ios/python.sh prepared, and
 # this repository's own Python (boxscan/) as it is in the working folder now. The steps for the standard library
 # and for binary modules are python.org's own (Python.xcframework/build/utils.sh; "Adding Python to an iOS
 # project" in the Python documentation).
@@ -15,7 +15,7 @@ fi
 # Prepared from an older commit (another Python, or other packages in uv.lock)?
 if [ "$(cat "$PROJECT_DIR/python-build/ready")" != "$(sh "$PROJECT_DIR/python.sh" --key)" ]; then
     echo "error: 준비해 둔 Python이나 패키지가 지금 코드와 다릅니다. 터미널에서 전과 같은 명령('sh ios/python.sh', 내 박스를" \
-        "넣었다면 '--data 폴더'도 함께)을 다시 실행한 뒤 빌드하세요."
+        "넣었다면 '--data 폴더', 게임 데이터만 넣었다면 '--game 폴더'도 함께)을 다시 실행한 뒤 빌드하세요."
     exit 1
 fi
 

@@ -11,9 +11,10 @@
 # long calculation and the one of today's bosses and goes on with that, has a download and a body that is too large
 # refused, hands a file to the iPhone's share sheet, saves a Pokémon of the scan to the box, deletes the scan, reads a
 # recording of the same two Pokémon with the iPhone's own functions, gives a second profile a box of its own and takes
-# it away, and opens every page. Last, the app is built again with another made-up box, which must not take the place of
-# the one that something was saved into. OUT gets what the app said, the builds' logs and a picture of each screen that
-# the app asked a picture of. GitHub keeps those, so this runs with the made-up data only. An app that is on that
+# it away, and opens every page. Then the app is built again with another made-up box, which must not take the place of
+# the one that something was saved into, and last without a box, as one for others is: it begins with an empty one, and
+# gets the backup that the first app made. OUT gets what the app said, the builds' logs and a picture of each screen
+# that the app asked a picture of. GitHub keeps those, so this runs with the made-up data only. An app that is on that
 # simulator already goes first, with its data.
 set -euo pipefail
 
@@ -158,4 +159,15 @@ if ! grep -a -q "$KEPT" "$OUT/start-other.txt"; then
     echo "The box of the first build ($KEPT) is not there any more." >&2
     exit 1
 fi
+
+echo "== the app built again without a box, on a simulator that has not had it"
+BACKUP="$(find "$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)/Library/Application Support/data" \
+    -name 'boxscan-backup-*.zip' | head -1)"
+cp "$BACKUP" "$OUT/backup.zip"
+made_up --box 0 --bosses 12
+build "$OUT/build-empty.txt"
+xcrun simctl uninstall "$SIM_UDID" "$BUNDLE"
+xcrun simctl install "$SIM_UDID" "$APP"
+cp "$OUT/backup.zip" "$(xcrun simctl get_app_container "$SIM_UDID" "$BUNDLE" data)/tmp/backup.zip"
+launch empty "$OUT/empty.txt"
 ls -l "$OUT"/*.png || true

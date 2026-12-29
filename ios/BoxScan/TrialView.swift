@@ -96,7 +96,9 @@ final class Trial: ObservableObject {
 }
 
 extension DataFolder.Seed {
-    var words: String { madeUp ? "지어낸 박스 · 지어낸 기준 자료" : "내 박스 · 기준 자료 \(reference)" }
+    var words: String {
+        madeUp ? "지어낸 박스 · 지어낸 기준 자료" : (box > 0 ? "내 박스" : "빈 박스로 시작") + " · 기준 자료 \(reference)"
+    }
 }
 
 private extension Double {

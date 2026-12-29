@@ -29,14 +29,16 @@ final class DataFolderTests: XCTestCase {
         try XCTUnwrap(URL(string: "boxscan://localhost/p/p-12ab34/api/" + path))
     }
 
-    /// A seed as harness/phone_seed.py makes one: a box, and game data with the version that is in use.
-    private func seed(_ name: String, made: Int, madeUp: Bool = false, box: String) throws -> URL {
+    /// A seed as harness/phone_seed.py makes one: a box, or none, and game data with the version that is in use.
+    private func seed(_ name: String, made: Int, madeUp: Bool = false, box: String?) throws -> URL {
         try write("""
-            {"made": "2026-12-\(made)T12:00:00+00:00", "made_up": \(madeUp), "boss": "그란돈", "tier": "5", "box": 3,
-            "reference": "v\(made)"}
+            {"made": "2026-12-\(made)T12:00:00+00:00", "made_up": \(madeUp), "boss": "그란돈", "tier": "5",
+            "box": \(box == nil ? 0 : 3), "reference": "v\(made)"}
             """, "\(name)/seed.json")
-        try write(box, "\(name)/profiles/p-12ab34/box.sqlite3")
-        try write("[]", "\(name)/profiles.json")
+        if let box {
+            try write(box, "\(name)/profiles/p-12ab34/box.sqlite3")
+            try write("[]", "\(name)/profiles.json")
+        }
         for list in ["reference", "raid-bosses"] {
             try write("v\(made)\n", "\(name)/\(list)/current")
             try write("\(list) of \(made)", "\(name)/\(list)/v\(made)/data.json")
@@ -100,6 +102,29 @@ final class DataFolderTests: XCTestCase {
         XCTAssertEqual(try data.plant(seed("mine", made: 8, box: "the computer's box")).change, .whole)
         XCTAssertEqual(read("data/profiles/p-12ab34/box.sqlite3"), "the computer's box")
         XCTAssertEqual(try data.plant(seed("fourth", made: 14, madeUp: true, box: "fourth")).change, .nothing)
+    }
+
+    /// An app for others comes with game data and nobody's box (phone_seed.py game).
+    func testAnAppWithoutABoxBeginsEmptyAndTakesNoneAway() throws {
+        XCTAssertEqual(try data.plant(seed("release", made: 10, box: nil)).change, .whole)
+        XCTAssertNil(read("data/profiles.json"))
+        XCTAssertEqual(read("data/raid-bosses/v10/data.json"), "raid-bosses of 10")
+        // The app makes a profile, and Pokémon are saved into it. The next version leaves both.
+        try write("the phone's profiles", "data/profiles.json")
+        try write("the phone's box", "data/profiles/p-56cd78/box.sqlite3")
+        data.changed(by: try request("pokemon"))
+        XCTAssertEqual(try data.plant(seed("update", made: 12, box: nil)).change, .gameData)
+        XCTAssertEqual(read("data/profiles.json"), "the phone's profiles")
+        XCTAssertEqual(read("data/profiles/p-56cd78/box.sqlite3"), "the phone's box")
+        XCTAssertEqual(read("data/reference/current"), "v12\n")
+        XCTAssertEqual(try data.plant(seed("mine", made: 14, box: "the computer's box")).change, .gameData)
+        XCTAssertNil(read("data/profiles/p-12ab34/box.sqlite3"))
+
+        // Over a made-up box it is a whole new beginning.
+        try FileManager.default.removeItem(at: data.folder)
+        try data.plant(seed("made-up", made: 10, madeUp: true, box: "made up"))
+        XCTAssertEqual(try data.plant(seed("release", made: 10, box: nil)).change, .whole)
+        XCTAssertNil(read("data/profiles/p-12ab34/box.sqlite3"))
     }
 
     func testABackupMakesAMadeUpBoxTheUsersOwn() throws {

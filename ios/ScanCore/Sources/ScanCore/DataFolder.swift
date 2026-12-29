@@ -1,7 +1,8 @@
 import Foundation
 
 /// The program's data folder on the phone, and what each build of the app brings along for it: its seed
-/// (harness/phone_seed.py), a copy of a computer's boxes and game data, or a made-up box for trying the app.
+/// (harness/phone_seed.py), a copy of a computer's boxes and game data, its game data alone, or a made-up box for
+/// trying the app.
 ///
 /// The first start copies the whole seed. From then on the boxes in the folder are the phone's own: what is saved from
 /// scans is only there. So a later build brings newer game data and boss lists, and never another box. Only a made-up

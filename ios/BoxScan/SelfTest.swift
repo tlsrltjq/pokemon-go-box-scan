@@ -6,7 +6,8 @@ import WebKit
 /// for: the app that Xcode builds has none of it. With BOXSCAN_SELFTEST set it goes through the app the way a user
 /// does, says each result in a line that begins with SELFTEST, and ends the app. "SELFTEST SHOT name" asks for a
 /// picture of the screen; the app goes on when the file "shot-name" appears in its temporary folder, or after a
-/// minute. Set to "start", it ends as soon as Python is ready.
+/// minute. Set to "start", it ends as soon as Python is ready; set to "empty", it goes through an app that came without
+/// a box.
 @MainActor
 struct SelfTest {
     let model: ScanModel, program: Program, trial: Trial
@@ -14,7 +15,9 @@ struct SelfTest {
     func runIfAsked() async {
         guard let kind = ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] else { return }
         let started = await start()
-        if kind != "start" {
+        if kind == "empty" {
+            await empty(started)
+        } else if kind != "start" {
             await picture("home")
             await times(started)
             await battle(started)
@@ -23,6 +26,7 @@ struct SelfTest {
             await limits()
             await share()
             await scan()
+            await backup()
             await recording()
             await profiles()
             await pages()
@@ -313,6 +317,75 @@ struct SelfTest {
         say("deleted, box \(await box())")
     }
 
+    /// The box's page makes a backup, which the script gives to an app without a box later (empty).
+    private func backup() async {
+        let tab = program.tab(.box), full = await box(), status = "document.querySelector('#backup-status')"
+        await openBackups()
+        await press("#backup-form button", in: tab)
+        guard await wait(60, { await text("\(status).querySelector('a')?.download ?? ''", in: tab) != "" }),
+              await text("\(status).textContent", in: tab).contains("박스 \(full)개체")
+        else { fail("no backup: \(await text("\(status).textContent", in: tab))") }
+        say("backup of \(full): \(await text("\(status).querySelector('a').download", in: tab))")
+        await picture("backup")
+        await press("#tools-close", in: tab)
+    }
+
+    private func openBackups() async {
+        program.open("box#backup")
+        guard await wait(30, { await text("""
+            String(location.hash === '' && !!document.querySelector('#backup-form')?.checkVisibility())
+            """, in: program.tab(.box)) == "true" })
+        else { fail("the box's page does not open its backups") }
+    }
+
+    /// An app for others comes without a box (ios/python.sh --game). It begins with an empty one of its own, and
+    /// everything works from there: a Pokémon that is typed in, a backup, a party.
+    private func empty(_ started: Engine.Started) async {
+        guard program.profiles.map(\.name) == ["내 박스"], await box() == 0
+        else { fail("no empty box of its own: \(program.profiles.map(\.name)), \(await box())") }
+        await picture("empty-home")
+        await pages("empty-")
+
+        let tab = program.tab(.box), boss = started.seed.boss
+        program.choose(.box)
+        await press("#add-button", in: tab)
+        _ = await text("(() => { document.querySelector('.edit-form [name=species]').value = '\(boss)'; return ''; })()", in: tab)
+        await press(".edit-form > .actions button", in: tab)
+        guard await wait(20, { await box() == 1 }),
+              await wait(20, { await text("document.querySelector('.entry-list')?.innerText ?? ''", in: tab).contains(boss) })
+        else { fail("the first Pokémon was not added: \(await text("document.body.innerText", in: tab).prefix(400))") }
+        say("the first Pokémon was typed into the empty box")
+        await picture("empty-first")
+
+        // The backup as the iPhone hands over a file that the user picked.
+        guard let file = try? Data(contentsOf: .temporaryDirectory.appendingPathComponent("backup.zip"))
+        else { fail("there is no backup to bring back") }
+        await openBackups()
+        _ = await text("""
+            (() => {
+                const bytes = Uint8Array.from(atob('\(file.base64EncodedString())'), letter => letter.charCodeAt(0));
+                const picked = new DataTransfer(), input = document.querySelector('#restore-file');
+                picked.items.add(new File([bytes], 'backup.zip', { type: 'application/zip' }));
+                input.files = picked.files;
+                input.dispatchEvent(new Event('change'));
+                return '';
+            })()
+            """, in: tab)
+        let said = "document.querySelector('#restore-preview').textContent"
+        guard await wait(60, { await text(said, in: tab).contains("검사 통과") })
+        else { fail("the backup is refused: \(await text(said, in: tab))") }
+        await picture("empty-restore")
+        await press("#restore-preview button", in: tab)
+        guard await wait(60, { await text(said, in: tab).contains("복원했습니다") })
+        else { fail("the backup was not brought back: \(await text(said, in: tab))") }
+        await press("#tools-close", in: tab)
+        let full = await box()
+        say("a backup brought back: box \(full) in \(program.profiles.map(\.name))")
+        guard full > 1 else { fail("the box did not get the backup") }
+        await times(started)
+        await battle(started)
+    }
+
     /// The recording of the same two Pokémon, which the script has put into the temporary folder. The iPhone's own
     /// functions decode it and read its text here, so this is the way of a real one, but for choosing it in Photos.
     private func recording() async {
@@ -391,7 +464,7 @@ struct SelfTest {
     }
 
     /// Every page of every tab opens without a problem in its script, and says something.
-    private func pages() async {
+    private func pages(_ which: String = "") async {
         for part in Part.allCases where part != .scan {
             program.choose(part)
             let tab = program.tab(part)
@@ -415,7 +488,7 @@ struct SelfTest {
                     + " beyond the screen \(beyond) problems [\(problems)]")
                 guard ready, problems.isEmpty, beyond == 0, seen["app"] as? String == "in-app"
                 else { fail("the page \(page.path) did not open as it should") }
-                await picture(page.path)
+                await picture(which + page.path)
             }
         }
     }
@@ -451,6 +524,11 @@ struct SelfTest {
         await pause(0.8)  // what moves on the screen has come to rest
         say("SHOT \(name)")
         _ = await wait(60) { FileManager.default.fileExists(atPath: taken.path) }
+    }
+
+    private func press(_ button: String, in tab: WebTab) async {
+        guard await text("(() => { document.querySelector('\(button)').click(); return 'pressed'; })()", in: tab) == "pressed"
+        else { fail("there is no \(button)") }
     }
 
     private func text(_ script: String, in tab: WebTab) async -> String {

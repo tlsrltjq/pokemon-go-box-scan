@@ -166,7 +166,11 @@ final class Program: ObservableObject {
 
     func loadProfiles() async {
         struct List: Decodable, Sendable { var profiles: [Profile] }
-        guard let list = try? await ask(List.self, "/api/profiles").profiles else { return }
+        guard var list = try? await ask(List.self, "/api/profiles").profiles else { return }
+        if list.isEmpty {  // an app that came without a box: it begins with an empty one
+            let first = try? await ask(Profile.self, "/api/profiles", method: "POST", sending: ["name": "내 박스"])
+            list = first.map { [$0] } ?? []
+        }
         profiles = list
         let kept = UserDefaults.standard.string(forKey: "profile")
         if !list.contains(where: { $0.id == profile }) {

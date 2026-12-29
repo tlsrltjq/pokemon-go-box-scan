@@ -5,10 +5,10 @@
 #   bash ios/simulator-run.sh --examples   the same, with a made-up scan to check and save, and a made-up screen
 #                                          recording in the simulator's Photos to read
 #
-# The app has the box that ios/python.sh prepared last: a made-up one, or with `--data data` a copy of the user's. What
-# was saved in the app stays there from one start to the next. The screen of a game cannot be read in a simulator;
-# everything after that is the same as on an iPhone, but for the speed. The build goes to Xcode's own folder for such
-# things (DerivedData), nothing into the repository.
+# The app has the box that ios/python.sh prepared last: a made-up one, with `--data data` a copy of the user's, or with
+# `--game data` an empty one. What was saved in the app stays there from one start to the next. The screen of a game
+# cannot be read in a simulator; everything after that is the same as on an iPhone, but for the speed. The build goes
+# to Xcode's own folder for such things (DerivedData), nothing into the repository.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -30,8 +30,10 @@ if [ ! -f "$HERE/python-build/seed/seed.json" ]; then
 fi
 if grep -q '"made_up": true' "$HERE/python-build/seed/seed.json"; then
     echo "지어낸 박스로 엽니다. 내 박스로 보려면 'sh ios/python.sh --data data'를 실행한 뒤 다시 여세요."
-else
+elif [ -f "$HERE/python-build/seed/profiles.json" ]; then
     echo "이 Mac에 있는 박스의 사본으로 엽니다."
+else
+    echo "게임 데이터만 넣어 엽니다. 처음에는 박스가 비어 있습니다."
 fi
 
 mkdir -p "$WORK"

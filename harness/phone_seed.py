@@ -3,7 +3,8 @@ show a screen and to calculate a recommendation, and nothing else. The app carri
 data folder.
 
     python harness/phone_seed.py made-up OUT        a made-up box and made-up game data (tests, GitHub); with
-                                                    --bosses 12 also so many made-up raids for today
+                                                    --bosses 12 also so many made-up raids for today, with --box 0
+                                                    nobody's box, as `game` does
     python harness/phone_seed.py copy DATA OUT      this computer's boxes and game data, for the owner's own phone
     python harness/phone_seed.py game DATA OUT      this computer's game data and nobody's box, for a release
 
@@ -119,7 +120,8 @@ def _stamp(out: Path, made_up: bool, boss: str, box: int, version: str) -> dict:
 
 
 def made_up(out: Path, species: int = 150, box: int = 300, seed: int = 20261223, raids: int = 0) -> dict:
-    """A data folder with one profile (시험), its made-up box and made-up game data, and so many raids for today."""
+    """A data folder with one profile (시험), its made-up box and made-up game data, and so many raids for today. A box
+    of 0: no profile either."""
     _fresh(out)
     data, entries, boss = _made_up_data(species, box, seed)
     folder = reference.root(out) / data.version
@@ -127,9 +129,10 @@ def made_up(out: Path, species: int = 150, box: int = 300, seed: int = 20261223,
     (folder / reference.DERIVED).write_text(json.dumps(reference.to_json(data), ensure_ascii=False),
                                             encoding="utf-8")
     (reference.root(out) / "current").write_text(data.version, encoding="utf-8")
-    store = BoxStore(profiles.folder(out, profiles.create(out, "시험")["id"]))
-    for values in entries:
-        store.add(values, note="made up")
+    if entries:
+        store = BoxStore(profiles.folder(out, profiles.create(out, "시험")["id"]))
+        for values in entries:
+            store.add(values, note="made up")
     if raids:
         _made_up_raids(out, species, raids)
     return _stamp(out, True, boss, len(entries), data.version)
