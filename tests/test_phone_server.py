@@ -564,7 +564,7 @@ class SeedTests(unittest.TestCase):
     # What anybody's app has the same of; the pictures are not among it.
     GAME = ["seed.json", "reference/current", f"reference/{phone_seed.MADE_UP}/reference.json",
             "events/current", "events/20261223T001937Z-made-up/events.json",
-            "raid-bosses/current", "raid-bosses/20261223T001937Z-made-up/raidboss.json", "raid-bosses/max-tiers.json"]
+            "raid-bosses/current", "raid-bosses/20261223T001937Z-made-up/raidboss.json"]
 
     def test_a_copy_takes_what_a_phone_needs_and_leaves_the_rest(self):
         data = self.computer()
@@ -574,7 +574,8 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(info["boss"], "가상몬1")  # the made-up game data has no 그란돈: the first species by name
         profile = next((data / "profiles").iterdir()).name
         self.assertEqual(self.seeded(), sorted([
-            *self.GAME, "profiles.json", f"profiles/{profile}/box.sqlite3", "sprites/1.png"]))
+            *self.GAME, "profiles.json", f"profiles/{profile}/box.sqlite3", "raid-bosses/max-tiers.json",
+            "sprites/1.png"]))
         self.assertEqual(self.rows(self.root / "seed"), 10)
         self.assertEqual(reference.to_json(reference.load(self.root / "seed")), reference.to_json(reference.load(data)))
 

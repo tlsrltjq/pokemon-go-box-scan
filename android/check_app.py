@@ -25,6 +25,8 @@ PAGE = 16 * 1024
 # Named in the manifest for the others: only Android itself, which has these, reaches those parts of the app.
 GUARDS = ("BIND_JOB_SERVICE", "DUMP", "MANAGE_DOCUMENTS")
 OPEN = "[문의처]"  # stands in the privacy policy until its owner says whom to ask
+# What an app may bring to its owner's phone only: boxes, whose they are, and the pictures, which are the game's.
+OWNED = re.compile(r"assets/(.*\.sqlite3|seed/(profiles\.json|sprites/.+))$")
 SIGNED = b"APK Sig Block 42"  # stands in front of an app's list of files once it is signed
 
 
@@ -50,8 +52,9 @@ def seed(app: App) -> tuple[str, str]:
     info = json.loads(text)
     if info["made_up"]:
         return "made-up", f"지어낸 박스 {info['box']}마리와 지어낸 게임 데이터"
-    if app.file("assets/seed/profiles.json") is not None:
-        return "copy", f"누군가의 박스 {info['box']}마리"
+    owned = [name for name in app.content if OWNED.search(name)]
+    if owned:
+        return "copy", f"누군가의 박스 {info['box']}마리나 게임의 그림 ({owned[0]} 등 {len(owned)}개)"
     return "game", f"게임 데이터만 (기준 자료 {info['reference']}, {info['made'][:10]}에 만듦)"
 
 
@@ -164,7 +167,7 @@ def look(path: Path, store: bool) -> list[str]:
     kind, words = seed(app)
     print(f"  처음 데이터: {words}")
     if kind == "copy":
-        wrong.append("박스가 들어 있습니다. 그 박스 주인의 휴대폰에만 넣으세요.")
+        wrong.append("박스나 게임의 그림이 들어 있습니다. 그 박스 주인의 휴대폰에만 넣으세요.")
     elif kind != "game" and store:
         wrong.append("스토어에 올릴 빌드는 게임 데이터만 담아야 합니다(-PgameData).")
 

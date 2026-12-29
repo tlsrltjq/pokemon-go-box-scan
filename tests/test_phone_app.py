@@ -115,9 +115,10 @@ class CheckAppTests(unittest.TestCase):
         self.root = Path(temporary.name)
 
     def app(self, name="app.apk", made_up=False, box=0, step=16384, asks=("CAMERA",), at=16384, signed=True,
-            policy="문의: somebody@example.com", reader="") -> Path:
-        """An app as far as the look at it goes: words of the manifest, what it begins with, its privacy policy, one
-        library, one of Python's archives, and its code with the reader of texts, whose constructor takes `reader`."""
+            policy="문의: somebody@example.com", reader="", more=()) -> Path:
+        """An app as far as the look at it goes: words of the manifest, what it begins with (`more` are the names of
+        further files), its privacy policy, one library, one of Python's archives, and its code with the reader of
+        texts, whose constructor takes `reader`."""
         path, base = self.root / name, "base/" if name.endswith(".aab") else ""
         words = " ".join([*(f"android.permission.{one}" for one in asks),
                           "com.google.firebase.components:com.google.Reader"])
@@ -135,15 +136,17 @@ class CheckAppTests(unittest.TestCase):
             packed.writestr(f"{base}assets/privacy.md", policy)
             if box and not made_up:
                 packed.writestr(f"{base}assets/seed/profiles.json", "{}")
+            for one in more:
+                packed.writestr(f"{base}assets/{one}", b"")
             archive = io.BytesIO()
             with zipfile.ZipFile(archive, "w") as inner:
                 inner.writestr("_ssl.cpython-312.so", compiled(step))
                 inner.writestr("readme.txt", b"no compiled file")
             packed.writestr(f"{base}assets/chaquopy/stdlib-arm64-v8a.imy", archive.getvalue())
-            for processor, place, more in (("x86_64", 16384, 5_000_000), ("arm64-v8a", at, 0)):
+            for processor, place, longer in (("x86_64", 16384, 5_000_000), ("arm64-v8a", at, 0)):
                 library = zipfile.ZipInfo(f"{base}lib/{processor}/libpython.so")
                 library.extra = bytes((place - packed.fp.tell() - 30 - len(library.filename)) % 16384)
-                packed.writestr(library, compiled(16384) + bytes(more))
+                packed.writestr(library, compiled(16384) + bytes(longer))
             if signed and not base:  # where a signature stands: before the list of files
                 packed.fp.seek(packed.start_dir)
                 packed.fp.write(check_app.SIGNED)
@@ -173,6 +176,9 @@ class CheckAppTests(unittest.TestCase):
                 wrong, said = self.look(self.app(name, box=936, asks=("INTERNET", "CAMERA")))
                 self.assertIn("누군가의 박스 936마리", said)
                 self.assertEqual(len(wrong), 2, wrong)
+                for one in ("seed/profiles/p-12ab34/box.sqlite3", "old/box.sqlite3", "seed/sprites/249.png"):
+                    wrong, _said = self.look(self.app(name, more=[one]))
+                    self.assertEqual(len(wrong), 1, one)  # nobody says that there is a box, and there is one
 
     def test_a_trial_may_be_made_up_and_unsigned_but_not_for_the_store(self):
         for name in ("app.apk", "app.aab"):

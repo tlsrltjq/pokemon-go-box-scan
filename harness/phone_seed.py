@@ -149,8 +149,9 @@ def _version(data_dir: Path) -> str:
 
 
 def copy(data_dir: Path, out: Path) -> dict:
-    """The owner's data as a phone needs it: every profile's box, the game data (_game_data) and the Pokémon
-    pictures. Scans, frames, backups and saved recommendations stay on the computer."""
+    """The owner's data as a phone needs it: every profile's box, the game data (_game_data), the Max Battle tiers
+    that the owner has set, and the Pokémon pictures. Scans, frames, backups and saved recommendations stay on the
+    computer."""
     data_dir = data_dir.resolve()
     version = _version(data_dir)
     listed = [p for p in profiles.listing(data_dir)
@@ -172,6 +173,9 @@ def copy(data_dir: Path, out: Path) -> dict:
             # As the box lists them: an entry that was removed stays in the file for the history, not in the box.
             counts.append(new.execute("SELECT count(*) FROM pokemon WHERE deleted_at IS NULL").fetchone()[0])
     _game_data(data_dir, out, version)
+    tiers = Path("raid-bosses", "max-tiers.json")  # what the owner saw in the game and set by hand
+    if (data_dir / tiers).is_file() and (out / tiers).parent.is_dir():
+        shutil.copy2(data_dir / tiers, out / tiers)
     if (data_dir / "sprites").is_dir():
         shutil.copytree(data_dir / "sprites", out / "sprites")
     return _stamp(out, False, _boss(out), counts[0], version)
@@ -200,8 +204,6 @@ def _game_data(data_dir: Path, out: Path, version: str) -> None:
         if (snapshot := _snapshot(data_dir / name)) is not None:
             shutil.copytree(data_dir / name / snapshot, out / name / snapshot)
             (out / name / "current").write_text(snapshot, encoding="utf-8")
-    if (data_dir / "raid-bosses" / "max-tiers.json").is_file() and (out / "raid-bosses").is_dir():
-        shutil.copy2(data_dir / "raid-bosses" / "max-tiers.json", out / "raid-bosses" / "max-tiers.json")
 
 
 def _boss(out: Path) -> str:

@@ -152,10 +152,13 @@ abstract class MakeSeed @Inject constructor(private val processes: ExecOperation
 
     @TaskAction
     fun make() {
+        val seed = out.get().dir("seed").asFile
+        // phone_seed.py leaves a folder alone that is not a whole seed, as one is that was stopped half way.
+        seed.deleteRecursively()
         processes.exec {
             workingDir = repository.get().asFile
             environment("PYTHONDONTWRITEBYTECODE", "1")
-            commandLine(listOf(python.get(), "harness/phone_seed.py") + kind.get() + out.get().dir("seed").asFile.path)
+            commandLine(listOf(python.get(), "harness/phone_seed.py") + kind.get() + seed.path)
         }
     }
 }
