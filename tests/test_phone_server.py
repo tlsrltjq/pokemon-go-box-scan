@@ -1,6 +1,7 @@
 """The calls that a phone app makes of its own Python (boxscan/server/phone.py), made here the way an app makes
 them, on the made-up data folder that the app's trial starts with (harness/phone_seed.py)."""
 import contextlib
+import errno
 import io
 import json
 import re
@@ -407,6 +408,52 @@ class TakeTests(unittest.TestCase):
         self.assertNotIn("워커", phone.FAILED)
         again = call(phone.take, path=str(self.written()))
         self.assertEqual((again["new"], self.read(again["id"])["analysis"]["status"]), (True, "done"))
+
+    def test_a_full_phone_leaves_no_scan_that_is_read_for_ever(self):
+        """2026-12-29: when not even the failure could be written down, the scan's page said "being read" until the app
+        was started again, and the scan could not be deleted."""
+        full, told, fail = sqlite3.OperationalError("database or disk is full"), [], JobStore.fail_unfinished
+
+        def later(store, error):
+            told.append(error)
+            if len(told) < 3:
+                raise full
+            fail(store, error)
+
+        path, home = self.written(), self.home
+        with mock.patch.object(JobStore, "finish", side_effect=full), mock.patch.object(phone, "RETRY_SECONDS", 0.05), \
+                mock.patch.object(JobStore, "fail_unfinished", later), contextlib.redirect_stderr(io.StringIO()):
+            first = self.read(call(phone.take, path=str(path))["id"])
+        self.assertEqual((first["status"], first["error"], told), ("failed", phone.FAILED, [phone.FAILED] * 3))
+        with mock.patch.object(JobStore, "set_analysis", side_effect=full), contextlib.redirect_stderr(io.StringIO()):
+            second = self.read(call(phone.take, path=str(path))["id"])
+        self.assertEqual((second["status"], second["analysis"]["status"], second["analysis"]["error"]),
+                         ("ready", "failed", phone.FAILED))
+        again = call(phone.take, path=str(path))
+        self.assertEqual((again["new"], self.read(again["id"])["analysis"]["status"]), (True, "done"))
+        self.assertEqual(len(json.loads(ask("GET", f"{home}api/scans")[2])["scans"]), 1)
+
+    def test_a_full_phone_does_not_call_a_good_file_broken(self):
+        path, write = self.written(), Path.write_bytes
+
+        def full(place, data):
+            if place.name == "frame-007.jpg":
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return write(place, data)
+
+        with mock.patch.object(Path, "write_bytes", full):
+            scan = self.read(call(phone.take, path=str(path))["id"])
+        self.assertEqual((scan["status"], scan["error"]), ("failed", scan_files.UNWRITTEN))
+        self.assertEqual([place.name for place in (self.data / scan["id"]).iterdir()], ["source"])
+        with mock.patch.object(Path, "mkdir", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.assertEqual(call(phone.take, path=str(path)), {"detail": scan_files.UNWRITTEN})
+        database = sqlite3.OperationalError("database or disk is full")
+        database.sqlite_errorcode = sqlite3.SQLITE_FULL
+        with mock.patch.object(JobStore, "create", side_effect=database):
+            self.assertEqual(call(phone.take, path=str(path)), {"detail": scan_files.UNWRITTEN})
+        with mock.patch.object(JobStore, "create", side_effect=sqlite3.OperationalError("database is locked")):
+            self.assertEqual(call(phone.take, path=str(path)), {"detail": "스캔 파일을 열지 못했습니다: database is locked"})
+        self.assertEqual(self.read(call(phone.take, path=str(path))["id"])["analysis"]["status"], "done")
 
     def test_what_the_app_was_ended_in_the_middle_of_is_read_on(self):
         """An app is ended without a word: during the unpacking, between two steps or during the analysis."""

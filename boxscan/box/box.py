@@ -272,7 +272,8 @@ class BoxStore:
             try:
                 yield db
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # on a full disk SQLite has taken it back already
+                    db.execute("ROLLBACK")
                 raise
             db.execute("COMMIT")
 

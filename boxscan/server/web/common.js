@@ -36,7 +36,8 @@ function formatFlag(value) {
 
 async function jsonResponse(response) {
   if (response.status === 204) return null;
-  const payload = await response.json();
+  // An error of the program itself is answered in a plain text that nobody has to read.
+  const payload = response.ok ? await response.json() : await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(typeof payload.detail === "string" ? payload.detail : "요청을 처리하지 못했습니다.");
     error.status = response.status;

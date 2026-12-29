@@ -99,6 +99,13 @@ class RefusalTests(unittest.TestCase):
             self.has(handler[:handler.index("\n});")], r"tell\(editStatus, error\.message\)")
         self.assertLess(read("growth.html").index('id="growth-clear"'), read("growth.html").index('id="growth-edit-status"'))
 
+    def test_an_answer_without_a_reason_is_not_shown_as_a_complaint_about_json(self):
+        # 2026-12-29, on a full phone: "Unexpected token 'I', "Internal S"... is not valid JSON".
+        self.has(function("common.js", "async function jsonResponse("),
+                 r"response\.ok \? await response\.json\(\) : await response\.json\(\)\.catch\(\(\) => \(\{\}\)\)")
+        for path in sorted(WEB.glob("*.js")):  # and every page asks through it
+            self.assertEqual(path.read_text(encoding="utf-8").count(".json()"), 2 if path.name == "common.js" else 0, path.name)
+
     def test_the_page_shows_the_answer_of_a_calculation(self):
         for name in ("raid.js", "max.js"):
             with self.subTest(page=name):

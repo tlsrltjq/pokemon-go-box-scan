@@ -6,6 +6,7 @@ import base64
 import binascii
 import re
 import secrets
+import sqlite3
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -27,7 +28,7 @@ from ..battle.prewarm import Prewarmer
 from .routes import backups, battle, bosses, box, growth, pages, scans, setup, sprites
 from .routes import profiles as profile_routes
 from .routes.context import CURRENT_PROFILE, Context
-from .routing import http_error
+from .routing import http_error, write_error
 from ..store import JobStore
 
 AUTO_BACKUP_CHECK_SECONDS = 3600
@@ -134,7 +135,8 @@ def create_app(
     routes = [Mount("/assets", app=StaticFiles(directory=WEB), name="assets")]
     for module in (pages, setup, battle, bosses, sprites, profile_routes, scans, box, growth, backups):
         routes.extend(module.router(ctx).routes)
-    app = Starlette(routes=routes, lifespan=lifespan, exception_handlers={HTTPException: http_error})
+    app = Starlette(routes=routes, lifespan=lifespan, exception_handlers={
+        HTTPException: http_error, OSError: write_error, sqlite3.OperationalError: write_error})
     app.state.warmer = warmer  # tests run a round directly
 
     async def protect_local_data(request: Request, call_next):

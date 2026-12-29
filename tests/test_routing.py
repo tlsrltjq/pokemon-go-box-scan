@@ -2,6 +2,9 @@
 is sent, and how a value that cannot be read is refused. The texts read and refused are those FastAPI 0.162.4
 read and refused (compared on 2026-12-24, when it was still installed)."""
 import asyncio
+import contextlib
+import errno
+import sqlite3
 import unittest
 from dataclasses import dataclass
 from datetime import date
@@ -15,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.testclient import TestClient
 
-from boxscan.server.routing import READERS, Routes, http_error
+from boxscan.server.routing import FULL, READERS, Routes, http_error, write_error
 
 ID = "22222222-2222-4222-8222-222222222222"
 
@@ -91,11 +94,23 @@ def app() -> Starlette:
     def taken():
         raise HTTPException(409, "이미 있습니다.", headers={"X-Why": "taken"})
 
+    @routes.get("/full/{what}")
+    def full(what: str):
+        if what == "disk":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        if what == "database":
+            with contextlib.closing(sqlite3.connect(":memory:")) as db:
+                db.execute("CREATE TABLE t (text)")
+                db.execute("PRAGMA max_page_count = 1")
+                db.execute("INSERT INTO t VALUES (?)", ("x" * 100_000,))
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+
     @routes.get("/listed")
     def listed():
         raise HTTPException(409, {"detail": "nested", "items": [1]})
 
-    return Starlette(routes=routes.routes, exception_handlers={HTTPException: http_error})
+    return Starlette(routes=routes.routes, exception_handlers={
+        HTTPException: http_error, OSError: write_error, sqlite3.OperationalError: write_error})
 
 
 class Handlers(unittest.TestCase):
@@ -183,6 +198,12 @@ class Handlers(unittest.TestCase):
         self.assertEqual(other.headers["allow"], "POST")
         self.assertEqual(self.client.head("/things").status_code, 405)  # FastAPI did not answer HEAD either
         self.assertEqual(self.client.get("/things/").status_code, 200)  # a slash too many is sent on to the route
+
+    def test_a_full_disk_is_said_and_other_errors_are_the_programs_own(self):
+        for what in ("disk", "database"):
+            answer = self.client.get(f"/full/{what}")
+            self.assertEqual((answer.status_code, answer.json()), (507, {"detail": FULL}), what)
+        self.assertEqual(self.client.get("/full/nothing").status_code, 500)
 
     def test_a_handler_that_does_not_fit_its_path_is_found_when_the_app_is_made(self):
         routes = Routes()

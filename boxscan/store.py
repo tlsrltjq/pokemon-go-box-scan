@@ -20,7 +20,8 @@ class JobStore:
             try:
                 self._migrate(db)
             except BaseException:
-                db.execute("ROLLBACK")
+                if db.in_transaction:  # on a full disk SQLite has taken it back already
+                    db.execute("ROLLBACK")
                 raise
             db.execute("COMMIT")
 
@@ -92,6 +93,13 @@ class JobStore:
             db.execute("UPDATE scans SET status = 'queued', error = NULL, analysis_status = NULL, "
                        "analysis_error = NULL WHERE status = 'running' OR analysis_status IN ('queued', 'running') "
                        "OR (status = 'ready' AND analysis_status IS NULL)")
+
+    def fail_unfinished(self, error: str) -> None:
+        """What is being read has failed, whatever came in between. For the same programs as restart()."""
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("UPDATE scans SET status = 'failed', error = ? WHERE status = 'running'", (error,))
+            db.execute("UPDATE scans SET analysis_status = 'failed', analysis_error = ? WHERE status = 'ready' "
+                       "AND analysis_status IN ('queued', 'running')", (error,))
 
     def finish(self, scan_id: str, error: str | None = None, notice: str | None = None) -> None:
         """A failed scan keeps its error. A ready scan may keep a notice (e.g. a truncated video)

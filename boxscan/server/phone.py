@@ -31,6 +31,7 @@ import json
 import os
 import platform
 import shutil
+import sqlite3
 import sys
 import threading
 import time
@@ -42,12 +43,15 @@ from uuid import uuid4
 
 from ..battle import common
 from ..box import profiles
+from ..files import storage_full
 from ..gamedata import reference
+from ..scan import phone as scan_files
 from ..store import JobStore
 from . import inprocess
 
 JSON = [("content-type", "application/json")]
 IDLE_WAIT_SECONDS = 600  # how long a timed run waits for requests that are still being answered
+RETRY_SECONDS = 60  # until it is tried again to write down that a scan has failed
 # What every page of server/web has once (tests/test_phone_server.py holds that so), and what an app gets for it: the
 # mark, and that the page goes on under the app's own bar at the bottom (env(safe-area-inset-bottom) is its height).
 IN_APP = {
@@ -121,16 +125,23 @@ class _Reader:
         # Loaded here, so that the app's first page does not wait for it.
         from ..scan.analysis import analyze_scan
         from ..scan.video import run_next
-        while not self._ended:
-            self._wake.wait()
+        pause = None  # there is none as long as nothing goes wrong
+        while True:
+            self._wake.wait(pause)
+            if self._ended:
+                return
             self._wake.clear()
             try:
+                if pause is not None:
+                    self.store.fail_unfinished(FAILED)
+                    pause = None
                 while not self._ended and run_next(
                         self.store, "", phone_analyzer=lambda scan_id: analyze_scan(self.store, scan_id, ""),
                         failed=FAILED):
                     pass
-            except Exception:  # a full disk, say: the scan stays in line for the next look
+            except Exception:  # a full disk, say. Nobody must wait for that scan for ever: it has failed
                 traceback.print_exc()
+                pause = 0 if pause is None else RETRY_SECONDS
 
 
 def _home(folder: Path) -> str:
@@ -249,8 +260,8 @@ def take(packed: bytes) -> bytes:
             shutil.rmtree(folder / job["id"], ignore_errors=True)
         scan_id = str(uuid4())
         made = folder / scan_id
-        made.mkdir()
         try:
+            made.mkdir()
             try:
                 os.link(path, made / "source")  # the same file under a second name, which unpacking takes away again
             except OSError:
@@ -258,9 +269,11 @@ def take(packed: bytes) -> bytes:
             store.create(scan_id, name, profile=profile)
         except BaseException as error:
             shutil.rmtree(made, ignore_errors=True)
-            if not isinstance(error, OSError):
+            if not isinstance(error, (OSError, sqlite3.Error)):
                 raise
-            return _text({"detail": f"스캔 파일을 열지 못했습니다: {error.strerror or type(error).__name__}"})
+            if storage_full(error):
+                return _text({"detail": scan_files.UNWRITTEN})
+            return _text({"detail": f"스캔 파일을 열지 못했습니다: {getattr(error, 'strerror', None) or error}"})
     reader.look()
     return _text({"id": scan_id, "new": True})
 
