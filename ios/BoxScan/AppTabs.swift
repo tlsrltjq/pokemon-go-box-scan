@@ -200,7 +200,7 @@ struct Failed: View {
 
     var body: some View {
         Card(title: "박스를 열지 못했습니다") {
-            Text("앱을 완전히 껐다가 다시 열어 보세요. 그래도 안 되면 아래 내용을 복사해 두세요. 저장한 박스는 지워지지 않았습니다.")
+            Text("아이폰의 저장 공간이 모자라지 않은지 확인하고, 앱을 완전히 껐다가 다시 열어 보세요. 그래도 안 되면 아래 내용을 복사해 두세요. 저장한 박스는 지워지지 않았습니다.")
                 .font(.subheadline)
             Text(why).font(.caption.monospaced()).foregroundStyle(Color.quiet).textSelection(.enabled).lineLimit(14)
             Button(copied ? "복사했습니다" : "내용 복사") {

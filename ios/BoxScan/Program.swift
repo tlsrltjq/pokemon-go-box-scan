@@ -119,7 +119,7 @@ final class Program: ObservableObject {
                 look()
                 // The first web view takes a second or more to begin. The box is what is opened most: it is ready then.
                 if model.phase == .home { tab(.box).begin() }
-            case .failure(let error): state = .failed(error.localizedDescription)
+            case .failure(let error): state = .failed(error.plain)
             }
         }
     }
@@ -297,7 +297,7 @@ final class Program: ObservableObject {
                 let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
                 UIApplication.shared.front?.present(sheet, animated: true)
             } catch {
-                problem = "파일을 만들지 못했습니다: \(error.localizedDescription)"
+                problem = "파일을 만들지 못했습니다: \(error.plain)"
             }
         }
     }

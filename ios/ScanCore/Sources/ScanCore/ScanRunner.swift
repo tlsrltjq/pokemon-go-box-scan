@@ -12,6 +12,11 @@ final class ScanRunner {
         get { writer.changed }
         set { writer.changed = newValue }
     }
+    /// Called on the scan's own queue when the screens can no longer be written: the phone's storage is full, say.
+    var broken: (() -> Void)? {
+        get { writer.broken }
+        set { writer.broken = newValue }
+    }
 
     private static let step: UInt64 = 1_000_000_000 / UInt64(ScanLimits.ticksPerSecond)
     /// A tick that comes late is made up for up to this many; after that the time in between is a gap.

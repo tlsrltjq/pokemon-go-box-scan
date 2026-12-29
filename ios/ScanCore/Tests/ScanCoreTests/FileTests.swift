@@ -16,6 +16,30 @@ final class FileTests: XCTestCase {
         return made
     }
 
+    func testAFullPhoneIsKnownByItsErrors() {
+        let inner = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        let outer = NSError(domain: "somebody", code: 7, userInfo: [NSUnderlyingErrorKey: NSError(
+            domain: NSCocoaErrorDomain, code: 512, userInfo: [NSUnderlyingErrorKey: inner])])
+        for error in [CocoaError(.fileWriteOutOfSpace) as Error, POSIXError(.ENOSPC), inner, outer] {
+            XCTAssertTrue(error.isFullStorage, "\(error)")
+            XCTAssertEqual(error.described, "저장 공간이 모자랍니다")
+        }
+        let other = CocoaError(.fileReadCorruptFile)
+        XCTAssertFalse(other.isFullStorage)
+        XCTAssertTrue(other.described.hasSuffix("(NSCocoaErrorDomain 259)"), other.described)
+    }
+
+    /// What was begun is taken away: it would take the room that is left.
+    func testNothingIsLeftOfAFileThatCouldNotBeMade() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try manifest().encoded().write(to: folder.appendingPathComponent(ScanFile.manifest))  // the text is missing
+        let file = folder.appendingPathComponent("made up.boxscan")
+        XCTAssertThrowsError(try ScanFile.pack(folder, to: file))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [ScanFile.manifest])
+    }
+
     func testTheManifestComesBackTheSame() throws {
         XCTAssertEqual(try Manifest(manifest().encoded()), manifest())
     }

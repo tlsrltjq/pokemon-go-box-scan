@@ -40,11 +40,13 @@ struct Screen {
             throw CocoaError(.fileWriteUnknown)
         }
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let jpeg = NSMutableData()  // first in memory: only writing it as a whole tells why it cannot be written
         guard let copy = context.makeImage(),
-              let file = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+              let made = CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil)
         else { throw CocoaError(.fileWriteUnknown) }
-        CGImageDestinationAddImage(file, copy, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
-        guard CGImageDestinationFinalize(file) else { throw CocoaError(.fileWriteUnknown) }
+        CGImageDestinationAddImage(made, copy, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
+        guard CGImageDestinationFinalize(made) else { throw CocoaError(.fileWriteUnknown) }
+        try (jpeg as Data).write(to: url)
     }
 
     /// A small copy in grey, to tell whether the screen changed (platforms/mac/window_capture.swift).

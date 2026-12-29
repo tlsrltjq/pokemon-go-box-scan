@@ -20,9 +20,10 @@ final class RecordingTests: XCTestCase {
     /// The second screen comes just before a second is full and the third one just after it.
     private static let starts = [0, 2.95, 6.05, 9, 12, 15], numbers = [1, 4, 8, 10, 13, 16]
 
-    /// The recording is left at BOXSCAN_RECORDING_FILE for the app's own test (ios/simulator-test.sh).
+    /// The recording is left at BOXSCAN_RECORDING_FILE for the app's own test (ios/simulator-test.sh), which also cuts
+    /// its end off.
     func testARecordingGivesTheSameScanAsTheScreen() throws {
-        let movie = try film(), reader = Drawn()
+        let movie = try film(inPlay: true), reader = Drawn()
         if let place = ProcessInfo.processInfo.environment["BOXSCAN_RECORDING_FILE"] {
             try? FileManager.default.removeItem(atPath: place)
             try FileManager.default.copyItem(atPath: movie.path, toPath: place)
@@ -141,6 +142,51 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(saved?.seconds, 13)
     }
 
+    /// The rest of the recording cannot be read any more. What was read of it before is all there is now.
+    func testWhatWasReadOfARecordingThatIsSpoiltIsKept() throws {
+        let left = try cutOff(), reader = Drawn()
+        try Data("no film".utf8).write(to: try XCTUnwrap(RecordingReader.movie(in: left)))
+        let recording = try XCTUnwrap(try RecordingReader.takeUp(left, reader: reader))
+        let saved = try read(recording).get()
+        XCTAssertEqual(recording.broken, .unreadable)
+        XCTAssertEqual(saved.measured.stopped, RecordingReader.Refusal.unreadable.localizedDescription)
+        XCTAssertEqual(reader.order, [10, 13])  // the pictures that still waited for their text
+        XCTAssertEqual(saved.pokemon.map(\.cp), [Made.all[0].cp])
+        XCTAssertEqual(try ScanFile.manifest(of: file), saved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
+    }
+
+    /// The end of the film is missing, as when it was not copied to its end.
+    func testWhatComesBeforeTheBrokenPartIsKept() throws {
+        let movie = try film(inPlay: true), whole = try Data(contentsOf: movie)
+        try whole.prefix(whole.count * 7 / 10).write(to: movie)
+        let recording = try RecordingReader(movie, folder: working, manifest: Self.manifest, reader: Drawn())
+        let saved = try read(recording).get()
+        print("broken after", saved.seconds, "seconds:", recording.broken?.localizedDescription ?? "nothing")
+        XCTAssertEqual(try XCTUnwrap(recording.broken?.localizedDescription).prefix(13), "영상을 읽지 못했습니다:")
+        XCTAssertEqual(saved.measured.stopped, recording.broken?.localizedDescription)
+        XCTAssertEqual(saved.pokemon.first?.cp, Made.all[0].cp)
+        XCTAssertEqual(saved.pokemon.first?.missing, [])
+        XCTAssertTrue((9..<17).contains(saved.seconds), "\(saved.seconds)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: working.path))
+    }
+
+    /// The phone's storage is full from the fourth picture on.
+    func testAFullPhoneEndsTheReading() throws {
+        let recording = try RecordingReader(film(), folder: working, manifest: Self.manifest, reader: Drawn())
+        var written = 0
+        recording.picture = { screen, picture in
+            written += 1
+            guard written <= 3 else { throw CocoaError(.fileWriteOutOfSpace) }
+            try screen.save(to: picture)
+        }
+        let saved = try read(recording).get()
+        XCTAssertEqual(recording.broken, .full)
+        XCTAssertEqual(written, 6)
+        XCTAssertEqual(saved.pokemon.map(\.cp), [Made.all[0].cp])
+        XCTAssertEqual(saved.measured.stopped, RecordingReader.Refusal.full.localizedDescription)
+    }
+
     func testOtherFoldersHoldNoRecording() throws {
         XCTAssertNil(try RecordingReader.takeUp(working))
         XCTAssertNil(try RecordingReader.takeUp(folder.appendingPathComponent("nothing")))
@@ -168,6 +214,7 @@ final class RecordingTests: XCTestCase {
         try Data("no film".utf8).write(to: other)
         XCTAssertEqual(refusal(read(try RecordingReader(other, folder: working, manifest: Self.manifest))), .unreadable)
         XCTAssertFalse(FileManager.default.fileExists(atPath: working.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))  // an empty scan would be no use
     }
 
     func testOnlySoMuchOfALongOneIsRead() throws {
@@ -244,11 +291,13 @@ final class RecordingTests: XCTestCase {
     }
 
     /// Makes a film: each picture from its time on, sent again now and then as a phone does while something moves.
+    /// `inPlay`: with its list of pictures at the beginning, so that it can be opened when its end is missing.
     private func film(_ shown: [(Double, Picture)] = RecordingTests.shown, until end: Double = 18, every step: Double = 0.37,
-                      turned: Bool = false, wide: Bool = false) throws -> URL {
+                      turned: Bool = false, wide: Bool = false, inPlay: Bool = false) throws -> URL {
         let movie = working.appendingPathComponent(RecordingReader.name + ".mov")
         try? FileManager.default.removeItem(at: movie)
         let writer = try AVAssetWriter(outputURL: movie, fileType: .mov), lying = turned || wide
+        writer.shouldOptimizeForNetworkUse = inPlay
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: lying ? 1560 : 720,
             AVVideoHeightKey: lying ? 720 : 1560,

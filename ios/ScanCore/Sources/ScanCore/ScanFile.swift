@@ -95,13 +95,23 @@ enum ScanFile {
         let pictures = try FileManager.default.contentsOfDirectory(atPath: folder.path)
             .filter { $0.hasPrefix("frame-") && $0.hasSuffix(".jpg") }.sorted()
         let partial = target.appendingPathExtension("partial")
-        guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
-            throw CocoaError(.fileWriteUnknown)
+        do {
+            try write([manifest, text, bars] + pictures, of: folder, to: partial)
+        } catch {
+            try? FileManager.default.removeItem(at: partial)  // most likely there is no room, and it takes what is left
+            throw error
         }
-        let file = try FileHandle(forWritingTo: partial)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: partial, to: target)
+    }
+
+    private static func write(_ names: [String], of folder: URL, to place: URL) throws {
+        try Data().write(to: place)
+        let file = try FileHandle(forWritingTo: place)
+        defer { try? file.close() }
         var directory = Data()
         var offset = 0, count = 0
-        for name in [manifest, text, bars] + pictures {
+        for name in names {
             let data = try Data(contentsOf: folder.appendingPathComponent(name))
             let shared = header(data, name: name), letters = Data(name.utf8)
             let local = joined(Data([0x50, 0x4B, 3, 4]), shared, letters)
@@ -114,9 +124,6 @@ enum ScanFile {
         try file.write(contentsOf: directory)
         try file.write(contentsOf: joined(Data([0x50, 0x4B, 5, 6]), bytes(0, 4), bytes(count, 2), bytes(count, 2),
                                           bytes(directory.count, 4), bytes(offset, 4), bytes(0, 2)))
-        try file.close()
-        try? FileManager.default.removeItem(at: target)
-        try FileManager.default.moveItem(at: partial, to: target)
     }
 
     /// The manifest of a file this app packed, without reading the rest.

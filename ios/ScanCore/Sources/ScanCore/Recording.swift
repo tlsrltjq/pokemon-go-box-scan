@@ -24,12 +24,15 @@ final class RecordingReader: @unchecked Sendable {
 
         static let unreadable = Refusal("영상을 열 수 없습니다. 아이폰의 화면 기록으로 찍은 영상인지 확인해 주세요.")
         static let wide = Refusal("가로로 찍힌 영상은 읽을 수 없습니다. 아이폰을 세로로 두고 찍은 영상을 골라 주세요.")
+        static let full = Refusal("읽은 화면을 저장하지 못했습니다. 아이폰의 저장 공간을 확인해 주세요.")
         /// The user did not want it any more.
         static let dropped = Refusal("영상 읽기를 그만두었습니다.")
     }
 
     /// Called on the scan's own queue when more has been read.
     var changed: ((ScanState, Progress) -> Void)?
+    /// What went wrong before the end of the recording. What had been read until then became the scan.
+    private(set) var broken: Refusal?
 
     /// So many pictures may wait for their text while the recording is decoded further.
     var ahead = 8
@@ -52,6 +55,7 @@ final class RecordingReader: @unchecked Sendable {
     private let state = NSCondition()
     private var wish = Wish.go
     private var waiting = 0
+    private var full = false
     private var began = Date()  // later by the time in which the app was not in front
     private var rested: Date?
 
@@ -64,6 +68,13 @@ final class RecordingReader: @unchecked Sendable {
         writer = try ScanWriter(folder: folder, manifest: manifest, queue: queue, reader: reader, left: left,
                                 inOrder: true)
         writer.changed = { [weak self] _ in self?.tell() }
+        writer.broken = { [weak self] in self?.change { self?.full = true } }
+    }
+
+    /// Writes a picture (ScanWriter.picture).
+    var picture: (Screen, URL) throws -> Void {
+        get { writer.picture }
+        set { writer.picture = newValue }
     }
 
     /// Goes on with a recording that the app was ended in the middle of. Nil when `folder` holds none, or when the
@@ -117,12 +128,15 @@ final class RecordingReader: @unchecked Sendable {
         queue.async { [self] in writer.measure(change) }
     }
 
-    /// Reads the recording and packs what was read into `file`. The result comes on the scan's own queue. After a
-    /// `Refusal` nothing is kept: the recording is still where the user chose it.
+    /// Reads the recording and packs what was read into `file`. The result comes on the scan's own queue. When
+    /// something goes wrong on the way, what was read before that is kept (`broken`). After a `Refusal` nothing is:
+    /// there was nothing yet, or the user did not want it. The recording is still where the user chose it.
     func read(to file: URL, completion: @escaping (Result<Manifest, Error>) -> Void) {
         func leave(_ error: Error) {
-            let why = error as? Refusal ?? Refusal("영상을 읽지 못했습니다: \(error.described)")
-            queue.async { [self] in writer.drop { completion(.failure(why)) } }
+            let why = error as? Refusal ?? Refusal("영상을 읽지 못했습니다: \(error.described).")
+            queue.async { [self] in
+                if why == .dropped { writer.drop { completion(.failure(why)) } } else { keep(file, why, completion) }
+            }
         }
         Task {
             do {
@@ -138,6 +152,23 @@ final class RecordingReader: @unchecked Sendable {
             } catch {
                 leave(error is Refusal ? error : Refusal.unreadable)
             }
+        }
+    }
+
+    /// On `queue`. A scan in which there is nothing is none: then the reason is all that the user gets.
+    private func keep(_ file: URL, _ why: Refusal, _ completion: @escaping (Result<Manifest, Error>) -> Void) {
+        broken = why
+        writer.measure { $0.stopped = why.localizedDescription }
+        if why == .full, let copy = Self.movie(in: writer.folder) {
+            // The app's own copy of the recording may take the room that the scan needs now. It may still be open, and
+            // then only cutting it gives the room back at once.
+            try? FileHandle(forWritingTo: copy).truncate(atOffset: 0)
+            try? FileManager.default.removeItem(at: copy)
+        }
+        writer.finish(to: file) { result in
+            guard (try? result.get())?.pokemon.isEmpty == true else { return completion(result) }
+            try? FileManager.default.removeItem(at: file)
+            completion(.failure(why))
         }
     }
 
@@ -280,6 +311,7 @@ final class RecordingReader: @unchecked Sendable {
         return try state.withLock {
             while (wish == .rest && resting) || (wish == .go && waiting > limit) { state.wait() }
             if wish == .drop { throw Refusal.dropped }
+            if full { throw Refusal.full }
             return wish == .go
         }
     }

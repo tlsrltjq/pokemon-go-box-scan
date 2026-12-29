@@ -110,9 +110,14 @@ final class ScanModel: ObservableObject {
                     self?.finish("10분이 다 되어 스캔을 끝냈습니다.", advice: "이어서 하려면 다시 시작해 주세요.")
                 }
             }
+            runner.broken = { [weak self] in
+                DispatchQueue.main.async {
+                    self?.finish("화면을 저장하지 못해 스캔을 끝냈습니다.", advice: "아이폰의 저장 공간을 확인해 주세요.")
+                }
+            }
             self.runner = runner
         } catch {
-            fail("스캔을 준비하지 못했습니다: \(error.localizedDescription)")
+            fail("스캔을 준비하지 못했습니다: \(error.plain)")
             return
         }
         window.prepare(shape)
@@ -226,8 +231,7 @@ final class ScanModel: ObservableObject {
                         message = [reason, "읽은 데까지 저장했습니다.", advice].compactMap { $0 }.joined(separator: " ")
                     }
                     if let scan = saved.first(where: { $0.id == file.lastPathComponent }) { ended(scan) }
-                case .failure(let error):
-                    message = "저장하지 못했습니다: \(error.localizedDescription) \(Self.kept)"
+                case .failure(let error): message = "저장하지 못했습니다: \(error.plain) \(Self.kept)"
                 }
                 mayRest()
             }
@@ -273,7 +277,11 @@ final class ScanModel: ObservableObject {
             }
             phase = .home
             if let movie { return read(movie, for: profile) }
-            message = "영상을 가져오지 못했습니다. iCloud에만 있는 영상이면 사진 앱에서 한 번 열어 내려받은 뒤 다시 골라 주세요."
+            if case .failure(let error) = brought, error.isFullStorage {
+                message = "아이폰의 저장 공간이 모자라 영상을 가져오지 못했습니다. 공간을 비운 뒤 다시 골라 주세요."
+            } else {
+                message = "영상을 가져오지 못했습니다. iCloud에만 있는 영상이면 사진 앱에서 한 번 열어 내려받은 뒤 다시 골라 주세요."
+            }
         }
     }
 
@@ -291,7 +299,7 @@ final class ScanModel: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: movie)
             try? FileManager.default.removeItem(at: new.folder)
-            message = "영상을 읽을 준비를 하지 못했습니다: \(error.localizedDescription)"
+            message = "영상을 읽을 준비를 하지 못했습니다: \(error.plain)"
         }
     }
 
@@ -306,7 +314,8 @@ final class ScanModel: ObservableObject {
             }
         }
         recording.read(to: file) { result in
-            DispatchQueue.main.async { [self] in recordingEnded(result, file) }
+            let broken = recording.broken
+            DispatchQueue.main.async { [self] in recordingEnded(broken, result, file) }
         }
     }
 
@@ -318,7 +327,8 @@ final class ScanModel: ObservableObject {
         phase = .home
     }
 
-    private func recordingEnded(_ result: Result<Manifest, Error>, _ file: URL) {
+    /// `broken`: why it is not all that the recording holds.
+    private func recordingEnded(_ broken: RecordingReader.Refusal?, _ result: Result<Manifest, Error>, _ file: URL) {
         device?.stop()
         (device, recording) = (nil, nil)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -327,14 +337,17 @@ final class ScanModel: ObservableObject {
         load()
         switch result {
         case .success(let manifest):
-            if let whole = manifest.measured.recording?.length, whole > Double(ScanLimits.maxSeconds) + 1 {
+            if let broken {
+                let until = manifest.seconds.spelled  // the scan's own record tells the cause (SavedScanView)
+                message = broken == .full ? "\(broken.localizedDescription) 영상의 \(until)까지 읽은 것은 저장했습니다."
+                    : "영상을 끝까지 읽지 못해 \(until)까지 읽은 것만 저장했습니다. 사진 앱에서 영상이 끝까지 나오는지 확인해 주세요."
+            } else if let whole = manifest.measured.recording?.length, whole > Double(ScanLimits.maxSeconds) + 1 {
                 message = "영상이 \(ScanLimits.maxSeconds / 60)분보다 길어 앞의 \(ScanLimits.maxSeconds / 60)분만 읽었습니다. 뒷부분은 사진 앱에서 잘라 따로 골라 주세요."
             }
             if let scan = saved.first(where: { $0.id == file.lastPathComponent }) { ended(scan) }
         case .failure(let why as RecordingReader.Refusal):
             if why != .dropped { message = why.localizedDescription }
-        case .failure(let error):
-            message = "저장하지 못했습니다: \(error.localizedDescription) \(Self.kept)"
+        case .failure(let error): message = "저장하지 못했습니다: \(error.plain) \(Self.kept)"
         }
     }
 
@@ -443,7 +456,7 @@ final class ScanModel: ObservableObject {
         if count > 0 {
             message = "지난 스캔이 끝나기 전에 앱이 꺼졌습니다. 그때까지 찍은 화면을 읽어 아래 ‘확인할 스캔’에 두었습니다."
         }
-        if let problem { message = "지난 스캔을 저장하지 못했습니다: \(problem.localizedDescription) \(Self.kept)" }
+        if let problem { message = "지난 스캔을 저장하지 못했습니다: \(problem.plain) \(Self.kept)" }
         load()
         if let recording, let file {
             leftOver = true

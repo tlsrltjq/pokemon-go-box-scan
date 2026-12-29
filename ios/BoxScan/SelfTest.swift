@@ -243,6 +243,8 @@ struct SelfTest {
         guard FileManager.default.fileExists(atPath: movie.path) else { fail("there is no recording to read") }
         guard program.attention == .init(shown: true, scanning: false)
         else { fail("Python was not told that the user is here: \(String(describing: program.attention))") }
+        let broken = URL.temporaryDirectory.appendingPathComponent("broken.mov")
+        if let whole = try? Data(contentsOf: movie) { try? whole.prefix(whole.count * 7 / 10).write(to: broken) }
         // Whoever looks at another tab meanwhile stays there. The scan waits in the list then, with a mark on its tab.
         model.read(movie, for: program.profile)
         guard model.phase == .recording, program.part == .box, program.attention?.scanning == true
@@ -277,6 +279,19 @@ struct SelfTest {
         await program.delete(row)
         await pause(1)
         guard program.rows.isEmpty else { fail("the recording's scan was not deleted") }
+        guard measured.textFailures == 0 else { return }
+
+        // The end of this one is missing. What was read before that is kept, and the user hears of it.
+        model.read(broken, for: program.profile)
+        guard await wait(300, { model.phase == .home && program.rows.first?.read?.busy == false }),
+              let kept = program.rows.first?.file?.manifest, kept.pokemon.first?.cp == 3818,
+              let told = model.message, told.hasPrefix("영상을 끝까지 읽지 못해")
+        else { fail("a broken recording: \(model.message ?? "no message"), \(program.rows.count) scans") }
+        say("broken recording: \(told) [\(kept.measured.stopped ?? "?")]")
+        await picture("broken")
+        program.way = []
+        if let row = program.rows.first { await program.delete(row) }
+        model.message = nil
     }
 
     /// A second profile has a box of its own, and goes again.

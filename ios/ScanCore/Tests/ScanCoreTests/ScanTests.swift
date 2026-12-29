@@ -229,6 +229,45 @@ final class ScanTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
     }
 
+    /// The phone's storage is full from the fourth picture on. The app hears of it, and what was read before is a whole
+    /// file, though a line of it was cut off in the middle.
+    func testAFullPhoneIsSaidAndSpoilsNothing() throws {
+        let queue = DispatchQueue(label: "test"), working = folder.appendingPathComponent("scan")
+        let writer = try ScanWriter(folder: working, manifest: manifest, queue: queue, reader: Drawn())
+        writer.picture = { screen, picture in
+            guard picture.lastPathComponent > ScanFile.picture(7) else { return try screen.save(to: picture) }
+            try Data(count: 900).write(to: picture)
+            let text = try FileHandle(forWritingTo: working.appendingPathComponent(ScanFile.text))
+            try text.seekToEnd()
+            try text.write(contentsOf: Data(#"{"frame":10,"width":720,"hei"#.utf8))
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        var told: [Int] = []
+        writer.broken = { told.append(writer.pictures) }
+        for frame in Self.frames { try show(frame, writer, queue) }
+        let saved = try finished(writer, queue, to: file)
+        XCTAssertEqual(told, [3])
+        XCTAssertEqual(saved.measured.textError, "그림 저장: 저장 공간이 모자랍니다")
+        XCTAssertEqual(saved.pokemon.map(\.cp), [Made.all[0].cp])
+        let data = try Data(contentsOf: file)
+        XCTAssertNotNil(data.range(of: Data(ScanFile.picture(7).utf8)))
+        XCTAssertNil(data.range(of: Data(ScanFile.picture(10).utf8)))
+        XCTAssertNil(data.range(of: Data(#""hei"#.utf8 + [0x0A])))
+        XCTAssertNil(data.range(of: Data(#"{"frame":10,"#.utf8)))
+    }
+
+    /// Neither is there room for the file: the folder stays, and the next start makes the file of it.
+    func testAScanThatCouldNotBePackedIsKept() throws {
+        let queue = DispatchQueue(label: "test"), working = folder.appendingPathComponent("scan")
+        let writer = try ScanWriter(folder: working, manifest: manifest, queue: queue, reader: Drawn())
+        for frame in Self.frames { try show(frame, writer, queue) }
+        let nowhere = folder.appendingPathComponent("not there/scan.boxscan")
+        XCTAssertThrowsError(try finished(writer, queue, to: nowhere))
+        let saved = try XCTUnwrap(try takenUp(working, Drawn()))
+        XCTAssertEqual(saved.pokemon.map(\.cp), Made.all.map(\.cp))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: working.path))
+    }
+
     /// Where `takenUp` puts the scan.
     private var file: URL { folder.appendingPathComponent("left.boxscan") }
 

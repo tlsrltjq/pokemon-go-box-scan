@@ -22,8 +22,7 @@ import kotlin.math.max
 
 /**
  * The made-up screens of ScanTest as a recording. A stand-in plays them; the app's tests make a real film of them and
- * read it with the phone's own decoder. The iPhone app's tests say the same (RecordingTests.swift), but for what
- * happens to the part that was read when the rest cannot be: there it is still given up.
+ * read it with the phone's own decoder. The iPhone app's tests say the same (RecordingTests.swift).
  */
 class RecordingTest {
     private lateinit var folder: File

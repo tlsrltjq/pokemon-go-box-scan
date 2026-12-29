@@ -43,8 +43,12 @@ final class ScanWriter {
     var firstUnread: Int? { unread.min() }
     /// Called on `queue` when a Pokémon's checklist changed or a picture came or was read.
     var changed: ((ScanState) -> Void)?
+    /// Called on `queue` when three pictures in a row could not be written: the phone's storage is full, say.
+    var broken: (() -> Void)?
     /// Whether the game is in front.
     var behind = false
+    /// Writes a picture. The tests also use one of their own.
+    var picture: (Screen, URL) throws -> Void = { try $0.save(to: $1) }
 
     /// How much of a processor core the text may take while the game is in front. iOS ends an app behind another one
     /// that uses more than about 80 % of one for a minute.
@@ -68,6 +72,8 @@ final class ScanWriter {
     private var latestBars: [Bars.Bar]?
     private var savedCopy: [UInt8] = []
     private var savedSecond = -1
+    private var unsaved = 0  // pictures in a row that could not be written
+    private var cut = false  // something was not written, or not to its end
     private var appraisals = 0  // how many the checklists were made with
 
     init(folder: URL, manifest: Manifest, queue: DispatchQueue, reader: ScreenReader = TextReader(),
@@ -175,6 +181,8 @@ final class ScanWriter {
                 try? textFile.close()
                 try? barFile.close()
                 try? begunFile.close()
+                // One line that ends in the middle, and the computer would refuse the whole file.
+                if cut { try? LeftOver(folder)?.rewrite(folder) }
                 completion(Result {
                     try ScanFile.pack(folder, to: file)
                     // The manifest first: what is left when the app ends in the middle of this is no scan, and the
@@ -204,12 +212,16 @@ final class ScanWriter {
         if Screen.same(copy, savedCopy) { return }
         let url = folder.appendingPathComponent(ScanFile.picture(frame))
         do {
-            try screen.save(to: url)
+            try picture(screen, url)
         } catch {
             try? FileManager.default.removeItem(at: url)
             measure { $0.textError = "그림 저장: \(error.described)" }
+            cut = true
+            unsaved += 1
+            if unsaved == 3 { broken?() }
             return
         }
+        unsaved = 0
         savedCopy = copy
         pictures += 1
         read(frame)
@@ -296,7 +308,7 @@ final class ScanWriter {
     private func write(_ value: some Encodable, to file: FileHandle) {
         guard var line = try? encoder.encode(value) else { return }
         line.append(0x0A)
-        try? file.write(contentsOf: line)
+        do { try file.write(contentsOf: line) } catch { cut = true }
     }
 }
 

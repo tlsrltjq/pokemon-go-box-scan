@@ -54,12 +54,4 @@ final class TextReader: ScreenReader {
     }
 }
 
-extension Error {
-    /// With the names and numbers that a search for the cause needs.
-    var described: String {
-        let error = self as NSError
-        let inner = (error.userInfo[NSUnderlyingErrorKey] as? NSError).map { " ← \($0.domain) \($0.code)" } ?? ""
-        return "\(error.localizedDescription) (\(error.domain) \(error.code)\(inner))"
-    }
-}
 #endif
