@@ -354,7 +354,7 @@ const PAGES = [
   ["max", "맥스배틀 추천", "다이맥스·거다이맥스 파티"], ["events", "이벤트", "이벤트 달력·레이드 일정"],
   ["research", "리서치", "포켓스톱 필드 리서치 과제별 보상 포켓몬과 100% CP"],
   ["rankings", "순위", "타입별 레이드 어태커·맥스배틀 어태커·탱커 순위"],
-  ["growth", "육성 목표", "키울 순서와 달성 여부"],
+  ["growth", "육성 목표", "키울 순서 뽑기, 저장한 목표"],
 ];
 const palette = { node: null, items: [], active: 0, box: null, species: null };
 

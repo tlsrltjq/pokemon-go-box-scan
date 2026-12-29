@@ -97,6 +97,34 @@ class ListTests(unittest.TestCase):
         self.assertEqual([tuple(part.split(", ")) for part in given.groups()], [IDENTITY, IDENTITY])
 
 
+class GrowthListTests(unittest.TestCase):
+    """육성 목록 뽑기: what the server calls something by has words on the page."""
+
+    def named(self, name: str) -> set[str]:
+        text = read("growth-list.js")
+        start = text.index(f"const {name} = {{")
+        return set(re.findall(r"(?:^|[{,])\s*(\w+): ", text[start:text.index("};", start)].split("= ", 1)[1], re.M))
+
+    def test_every_word_of_the_server_has_a_text(self):
+        from boxscan import growth_list
+        source = Path(growth_list.__file__).read_text(encoding="utf-8")
+        self.assertEqual(self.named("STAGES"), set(re.findall(r'self\.tell\("(\w+)"', source)))
+        self.assertEqual(self.named("GOAL_HINTS"), set(growth_list.GOALS))
+        parts = source[source.index("def prints("):source.index("def _name(")]
+        self.assertEqual(self.named("CHANGES"), set(re.findall(r'"(\w+)":', parts)) - {"items", "candies"})
+
+    def test_nothing_can_be_typed_but_numbers(self):
+        # The user's rule: one button, and no field for a question or any other text.
+        page = read("growth.html")
+        maker = page[page.index('<section id="maker"'):page.index("</section>")]
+        self.assertNotRegex(maker, r"<input|<textarea|contenteditable")
+        self.assertEqual(re.findall(r'inputmode: "(\w+)"', read("growth-list.js")), ["numeric"])
+
+    def test_the_two_scripts_of_the_page_share_no_name(self):
+        names = lambda script: set(re.findall(r"^(?:const|let|(?:async )?function) (\w+)", read(script), re.M))
+        self.assertEqual(names("growth-list.js") & (names("growth.js") | names("common.js")), set())
+
+
 class RefusalTests(unittest.TestCase):
     def has(self, source: str, pattern: str):
         self.assertTrue(re.search(pattern, source), f"not there: {pattern}")

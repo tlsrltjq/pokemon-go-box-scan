@@ -732,6 +732,23 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(json.loads(ask("GET", f"/p/{json.loads(made)['id']}/api/pokemon")[2]), {"pokemon": []})
 
+    def test_game_data_of_an_older_program_is_derived_anew_for_the_app(self):
+        """The app cannot do it itself, and the computer's own file is left to the computer's program."""
+        data = self.computer()
+        kept = data / "reference" / phone_seed.MADE_UP / "reference.json"
+        older = json.loads(kept.read_text(encoding="utf-8"))
+        del older["evolutions"]
+        kept.write_text(json.dumps(older), encoding="utf-8")
+
+        def rebuild(_data_dir, out):
+            (out / "reference.json").write_text(json.dumps({**older, "evolutions": {"1|Normal": []}}), encoding="utf-8")
+
+        with mock.patch.object(reference, "rebuild", side_effect=rebuild) as called:
+            phone_seed.game(data, self.root / "seed")
+        self.assertEqual(called.call_count, 1)
+        self.assertEqual(json.loads(kept.read_text(encoding="utf-8")), older)
+        self.assertEqual(reference.load(self.root / "seed").evolutions, {"1|Normal": []})
+
     def test_only_an_empty_folder_or_an_older_seed_is_written_over(self):
         phone_seed.made_up(self.root / "seed", species=4, box=2)
         self.assertEqual(phone_seed.made_up(self.root / "seed", species=4, box=3)["box"], 3)  # an older seed: replaced

@@ -169,6 +169,10 @@ class BoxStoreTests(unittest.TestCase):
         self.assertEqual(found["stardust"]["value"], 1_180_103)
         fixed = self.box.set_candy("애버라스", {"candy": "130", "xl": "", "energy": None})
         self.assertEqual((fixed["candy"], fixed["xl"]), (130, None))
+        self.box.set_candy("애버라스", {"xl": 77, "energy": 250, "energy_kind": "메가"})
+        fixed = self.box.set_candy("애버라스", {"candy": "140"})  # the rest stays as it is
+        self.assertEqual([fixed[key] for key in ("candy", "xl", "energy", "energy_kind")], [140, 77, 250, "메가"])
+        self.assertEqual(self.box.set_candy("뮤츠", {"candy": 3})["xl"], None)
         for bad in ({"candy": -1}, {"candy": "많음"}, {"energy_kind": "기타"}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.box.set_candy("애버라스", bad)

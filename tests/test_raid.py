@@ -274,6 +274,39 @@ class RecommendTests(unittest.TestCase):
         finally:
             common.waiting.reset(held)
 
+    def test_rounds_taken_at_once_come_to_the_same_as_one_after_the_other(self):
+        def step_by_step(members, limit_ms, swap_ms, rejoin_ms, target):
+            remaining, total, elapsed = limit_ms, 0.0, 0.0
+            while remaining > 0:
+                for dealt, alive in members:
+                    if remaining <= 0:
+                        return False, total, limit_ms
+                    span = min(alive, remaining)
+                    gained = dealt * span / alive
+                    if dealt > 0 and total + gained >= target:
+                        return True, target, elapsed + (target - total) * alive / dealt
+                    total += gained
+                    if span < alive:
+                        return False, total, limit_ms
+                    elapsed += span + swap_ms
+                    remaining -= span + swap_ms
+                if rejoin_ms is None:
+                    break
+                elapsed += rejoin_ms - swap_ms
+                remaining -= rejoin_ms - swap_ms
+            return False, total, min(elapsed, limit_ms)
+
+        chance = random.Random(20261229)
+        for _ in range(3000):
+            team = [(chance.choice([0, 1, chance.randrange(6000)]), chance.choice([1, 9_000, chance.randrange(1, 90_000)]))
+                    for _ in range(chance.randint(1, 6))]
+            settings = (chance.choice([30_000, 180_000, 300_000]), chance.choice([0, 1000]),
+                        chance.choice([None, 0, 300, 1000, 10_000, 30_000]))
+            dealt = sum(damage for damage, _ in team)  # a target that whole rounds just reach is the delicate one
+            target = chance.choice([15_000, 22_500, max(1, dealt * chance.randint(1, 9)), chance.uniform(1, 40_000)])
+            with self.subTest(team=team, settings=settings, target=target):
+                self.assertEqual(raid._estimate(team, *settings, target), step_by_step(team, *settings, target))
+
     def test_a_quick_rejoin_adds_no_time_to_the_estimate(self):
         team = [(1000, 40_000)] * 6  # 25 a second, so 7,500 at most in 300 s
         for rejoin_ms in (10_000, 1000, 0):  # a swap takes 1000 ms

@@ -313,13 +313,15 @@ class BoxStore:
                 db.execute("INSERT OR REPLACE INTO account VALUES ('stardust', ?, ?)", (resources["stardust"], stamp))
 
     def set_candy(self, family: str, values: dict) -> dict:
-        """Correct a family's candy by hand; every field is replaced (empty clears it)."""
+        """Correct a family's candy by hand. Only the fields sent change; an empty value clears one."""
         family = (family or "").strip()
         if not family or len(family) > 20:
             raise ValueError("사탕 이름을 확인하세요.")
         clean = {}
         for key in ("candy", "xl", "energy"):
-            value = values.get(key)
+            if key not in values:
+                continue
+            value = values[key]
             if value in (None, ""):
                 clean[key] = None
             elif isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 9_999_999:
@@ -328,12 +330,15 @@ class BoxStore:
                 clean[key] = int(value)
             else:
                 raise ValueError("사탕 수는 0 이상의 숫자로 입력하세요.")
-        kind = values.get("energy_kind")
-        if kind not in (None, "", "메가", "원시"):
-            raise ValueError("에너지 종류가 올바르지 않습니다.")
+        if "energy_kind" in values:
+            if values["energy_kind"] not in (None, "", "메가", "원시"):
+                raise ValueError("에너지 종류가 올바르지 않습니다.")
+            clean["energy_kind"] = values["energy_kind"] or None
         with self._write() as db:
+            old = db.execute("SELECT * FROM candies WHERE family = ?", (family,)).fetchone()
+            pick = lambda key: clean[key] if key in clean else (old[key] if old else None)
             db.execute("INSERT OR REPLACE INTO candies VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (family, clean["candy"], clean["xl"], clean["energy"], kind or None, now(),
+                       (family, pick("candy"), pick("xl"), pick("energy"), pick("energy_kind"), now(),
                         json.dumps({"kind": "manual_edit"})))
         return self.candies()["candies"][family]
 

@@ -18,6 +18,7 @@ from ...battle import boss_calendar, rankings
 from ...battle.refresher import Refresher
 from ...box.box import BoxStore
 from ...store import JobStore
+from ..growth_runs import GrowthRuns
 
 # The profile of the request: /p/<id>/... picks it (api.ProfilePath takes the prefix off before routing).
 # Other requests use the data folder's own box (DEFAULT, as the command line does).
@@ -48,6 +49,7 @@ class Context:
         self.calculating_lock = threading.Lock()
         self.give_way: Callable[[], None] = lambda: None  # tells the background round of one (prewarm.py)
         self.refresher: Refresher | None = None  # looks for new lists; set by app.create_app
+        self.growth_runs = GrowthRuns()  # makes the lists of 육성 목록 뽑기; app.create_app sets what it waits for
         self.recent_options: dict[tuple[str, str], dict] = {}  # (profile, kind) -> the settings last asked for
 
     def profile_id(self) -> str:
