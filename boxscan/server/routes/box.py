@@ -94,6 +94,8 @@ def router(ctx: Context) -> Routes:
                     options = ai_export.RAID_OPTIONS if boss["kind"] == "raid" else {}
                     battles.append((boss,
                         boss_recommend.recommend(store.root, data, entries, boss, options)["summary"]))
+                except common.GivenUp as error:  # not a file with some of the bosses
+                    raise HTTPException(422, str(error)) from None
                 except raid.RaidError:
                     continue
         content = ai_export.markdown(entries, data, box_of().candies(), export.app_version(), battles,

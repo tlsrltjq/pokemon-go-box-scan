@@ -13,7 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from boxscan.gamedata import events
-from boxscan.battle import boss_calendar, boss_recommend, bosses, raid
+from boxscan.battle import boss_calendar, boss_recommend, bosses, common, raid
 from boxscan.box.box import BoxStore
 from boxscan.gamedata.reference import BaseStats
 from test_max_battle import reference as max_reference
@@ -604,6 +604,10 @@ class CurrentRaidApiTests(unittest.TestCase):
         self.assertIn("- 추천: 물몬(Lv40.0)", text)  # the only 물몬: no number
         self.assertNotIn("현재 레이드·맥스배틀 추천", self.client.get("/api/exports/box-ai.md?raids=false").text)
         self.assertEqual(self.calls[7:], [])  # the export never downloads
+        # On a phone it can be stopped: then there is no file, and not one with some of the bosses.
+        with unittest.mock.patch.object(boss_recommend, "recommend", side_effect=common.GivenUp("계산을 멈췄습니다.")):
+            stopped = self.client.get("/api/exports/box-ai.md")
+        self.assertEqual((stopped.status_code, stopped.json()["detail"]), (422, "계산을 멈췄습니다."))
 
     def test_rankings_page_and_api_with_the_box(self):
         # Added 2026-12-10 (checklist 7-1): the rankings module had tests, its route none.
