@@ -65,7 +65,8 @@ struct SelfTest {
         program.choose(.scan)
     }
 
-    private func times(_ started: Engine.Started) async {
+    private func times(_ started: Engine.Started, _ which: String = "") async {
+        program.choose(.scan)
         program.way = [.settings, .trial]
         trial.time()
         while trial.timing { await pause(0.1) }
@@ -75,12 +76,12 @@ struct SelfTest {
         guard trial.runs.count == Trial.rounds, trial.runs.allSatisfy({ $0.status == 200 }), !trial.party.isEmpty
         else { fail("measure: not every run gave a party") }
         for line in trial.record.split(separator: "\n") { say("record \(line)") }
-        await picture("trial")
+        await picture(which + "trial")
         program.way = []
     }
 
     /// The battle screen calculates a party by itself when its address names the boss.
-    private func battle(_ started: Engine.Started) async {
+    private func battle(_ started: Engine.Started, _ which: String = "") async {
         program.open(Trial.raid(started.seed))
         let tab = program.tab(.battle)
         var seen: [String: Any] = [:]
@@ -99,11 +100,11 @@ struct SelfTest {
         guard ready, program.part == .battle, seen["shown"] as? Bool == true, (seen["members"] as? Int ?? 0) > 0,
               seen["origin"] as? String == Pages.origin
         else { fail("the battle screen did not show a party") }
-        await picture("battle")
+        await picture(which + "battle")
         // The party is further down the page than the first picture reaches.
         _ = await text("(() => { document.querySelector('#party').scrollIntoView({ block: 'center' }); return ''; })()",
                        in: tab)
-        await picture("party")
+        await picture(which + "party")
 
         // An address that the server moves, twice (/raids, to the profile's, to its raid page): a web view follows no
         // redirect of a scheme like this one, so each answer is a small page that goes on. The page it ends on is
@@ -398,8 +399,8 @@ struct SelfTest {
         let full = await box()
         say("a backup brought back: box \(full) in \(program.profiles.map(\.name))")
         guard full > 1 else { fail("the box did not get the backup") }
-        await times(started)
-        await battle(started)
+        await times(started, "empty-")
+        await battle(started, "empty-")
     }
 
     /// The recording of the same two Pokémon, which the script has put into the temporary folder. The iPhone's own
