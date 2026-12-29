@@ -21,6 +21,7 @@ struct HomeView: View {
                     Text("박스 스캔").font(.title.weight(.heavy)).accessibilityAddTraits(.isHeader)
                     Text("포켓몬 GO 화면을 이 아이폰 안에서만 읽습니다").font(.subheadline)
                 }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .foregroundStyle(Color.words)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(EdgeInsets(top: 0, leading: 20, bottom: 26, trailing: 20))

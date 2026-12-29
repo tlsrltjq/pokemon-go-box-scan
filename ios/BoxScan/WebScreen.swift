@@ -39,8 +39,9 @@ final class Pages: NSObject, WKURLSchemeHandler {
             return
         }
         waiting.insert(id)
+        let width = (webView as? PageView)?.width
         Task {
-            let (response, data) = await away { Self.answer(to: request, body: body, from: engine) }
+            let (response, data) = await away { Self.answer(to: request, body: body, from: engine, width: width) }
             if let url = request.url, Place.changes(request.httpMethod ?? "GET", url),
                (response as? HTTPURLResponse)?.statusCode ?? 500 < 300 {
                 self.changed(webView)
@@ -63,7 +64,12 @@ final class Pages: NSObject, WKURLSchemeHandler {
         return (path.isEmpty ? "/" : path) + (parts?.percentEncodedQuery.map { "?" + $0 } ?? "")
     }
 
-    nonisolated private static func answer(to request: URLRequest, body: Data, from engine: Engine)
+    /// What a page says about its width: that of the screen, as it is written (server/phone.py), or another one.
+    nonisolated static func viewport(_ width: Int?) -> String {
+        (width.map { "width=\($0)" } ?? "width=device-width, initial-scale=1") + ", viewport-fit=cover"
+    }
+
+    nonisolated private static func answer(to request: URLRequest, body: Data, from engine: Engine, width: Int?)
         -> (URLResponse, Data) {
         let url = request.url ?? URL(string: origin + "/")!, target = target(of: url)
         let answer = engine.request(method: request.httpMethod ?? "GET", target: target,
@@ -92,7 +98,13 @@ final class Pages: NSObject, WKURLSchemeHandler {
                 + String(decoding: address, as: UTF8.self) + "[0])</script>"
             return (response(to: url, 200, ["content-type": "text/html; charset=utf-8"]), Data(page.utf8))
         }
-        return (response(to: url, answer.status, fields), answer.body)
+        var sent = answer.body
+        if let width, fields["content-type"]?.hasPrefix("text/html") == true,
+           let written = sent.range(of: Data(viewport(nil).utf8)) {
+            sent.replaceSubrange(written, with: Data(viewport(width).utf8))
+            fields["content-length"] = String(sent.count)
+        }
+        return (response(to: url, answer.status, fields), sent)
     }
 
     nonisolated private static func response(to url: URL, _ status: Int, _ fields: [String: String]) -> URLResponse {
@@ -125,12 +137,17 @@ final class Pages: NSObject, WKURLSchemeHandler {
     }
 }
 
+final class PageView: WKWebView {
+    /// How wide its page lays itself out; nil: as wide as the screen. See WebTab.fit.
+    fileprivate(set) var width: Int?
+}
+
 /// One web view with a page of the program in it. Its links may lead to another tab, to the phone's browser or to a
 /// file; what a page asks the user is asked by the app, since a web view shows no window by itself.
 @MainActor
 final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     let part: Part
-    let view: WKWebView
+    let view: PageView
     /// The page that is shown, as in Part.pages: a link on a page leads to its neighbour too.
     @Published private(set) var page = ""
     /// The page's own heading is out of sight, so the bar above has to say what this is.
@@ -147,6 +164,8 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private var asked = false
     /// From here on the heading of a page is behind the bar.
     private static let heading = 56.0
+    /// The pages are laid out for a width from here on.
+    private static let narrowest = 300.0
 
     init(_ part: Part, of program: Program) {
         (self.part, self.program) = (part, program)
@@ -163,7 +182,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         }
         #endif
         // About the size that it gets on the screen: a page may be there before its tab is opened.
-        view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: settings)
+        view = PageView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: settings)
         super.init()
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -171,6 +190,10 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         view.backgroundColor = UIColor(Color.ground)
         view.scrollView.backgroundColor = UIColor(Color.ground)
         view.allowsLinkPreview = false  // a preview would load the page of another tab in here
+        fit(view.bounds.width)
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { [weak self] (view: PageView, _) in
+            self?.fit(view.bounds.width)
+        }
         #if DEBUG
         view.isInspectable = true
         #endif
@@ -185,6 +208,26 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         }
     }
 
+    /// The page is shown as large as the user has set the text for the iPhone, as far as it has room for that: it lays
+    /// itself out for a narrower screen, and the web view fills this one with it. (The web view's own pageZoom makes
+    /// it larger too, but leaves it as wide as it was, so the end of every line is out of sight.) Never smaller than it
+    /// is written: a field whose letters are too small makes iOS zoom in when it is tapped.
+    func fit(_ screen: Double) {
+        guard screen > 0 else { return }
+        let letters = UIFontMetrics(forTextStyle: .body).scaledValue(for: 100, compatibleWith: view.traitCollection)
+        let scale = min(letters / 100, screen / Self.narrowest)
+        let fitting = scale < 1.01 ? nil : Int((screen / scale).rounded())
+        guard fitting != view.width else { return }
+        view.width = fitting
+        tell()
+    }
+
+    /// Tells the page that is open how wide it is to be; one that is read later says so itself (Pages).
+    private func tell() {
+        view.evaluateJavaScript("(() => { const said = document.querySelector('meta[name=viewport]'), wanted = '"
+            + Pages.viewport(view.width) + "'; if (said && said.content !== wanted) said.content = wanted; })()")
+    }
+
     /// Opens the first page, unless the tab was opened for another one.
     func begin() { if !asked { home() } }
 
@@ -194,7 +237,8 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     private func slid() {
-        let scroll = view.scrollView, past = scroll.contentOffset.y + scroll.adjustedContentInset.top > Self.heading
+        let scroll = view.scrollView
+        let past = scroll.contentOffset.y + scroll.adjustedContentInset.top > Self.heading * scroll.zoomScale
         // Told a moment later: a page that is laid out anew moves too, while SwiftUI is drawing.
         if past != scrolled { DispatchQueue.main.async { self.scrolled = past } }
     }
@@ -244,6 +288,10 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         there = view.url
         empty = false
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        tell()  // the user has set other letters while it was on its way
     }
 
     // MARK: - Links
@@ -319,6 +367,7 @@ struct WebTabView: View {
     var body: some View {
         Kept(view: tab.view)
             .ignoresSafeArea(edges: .bottom)
+            .onGeometryChange(for: Double.self) { $0.size.width } action: { tab.fit($0) }
             .overlay { if tab.empty { ProgressView() } }
     }
 

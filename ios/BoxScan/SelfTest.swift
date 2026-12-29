@@ -140,6 +140,8 @@ struct SelfTest {
                               in: program.review)
         say("mega level of the first one: \(mega)")
         guard mega == "2" else { fail("the mega level icons were not read") }
+        let beyond = await text("String(\(Self.beyond))", in: program.review)
+        guard beyond == "0" else { fail("the scan's page is wider than the screen by \(beyond)") }
         await picture("review")
         // The page is as the user left it after a look at another tab.
         let field = "[...document.querySelectorAll('article.cand [name=nickname]')].at(-1)"
@@ -243,7 +245,8 @@ struct SelfTest {
                 let ready = await wait(60) {
                     seen = await object("""
                         ({ path: location.pathname, state: document.readyState, app: document.documentElement.className,
-                        text: document.body.innerText, problems: (window.boxscanProblems || []).join(" | ") })
+                        text: document.body.innerText, problems: (window.boxscanProblems || []).join(" | "),
+                        beyond: \(Self.beyond) })
                         """, in: tab)
                     let now = seen["text"] as? String ?? "", same = now == before
                     before = now
@@ -251,9 +254,10 @@ struct SelfTest {
                     return same && now.count > 15 && !now.contains("불러오는 중")
                         && seen["state"] as? String == "complete" && seen["path"] as? String == program.home + page.path
                 }
-                let problems = seen["problems"] as? String ?? "?"
-                say("page \(page.path) letters \((seen["text"] as? String ?? "").count) problems [\(problems)]")
-                guard ready, problems.isEmpty, seen["app"] as? String == "in-app"
+                let problems = seen["problems"] as? String ?? "?", beyond = seen["beyond"] as? Int ?? -1
+                say("page \(page.path) letters \((seen["text"] as? String ?? "").count) shown at \(Double(tab.view.scrollView.zoomScale).two)"
+                    + " beyond the screen \(beyond) problems [\(problems)]")
+                guard ready, problems.isEmpty, beyond == 0, seen["app"] as? String == "in-app"
                 else { fail("the page \(page.path) did not open as it should") }
                 await picture(page.path)
             }
@@ -261,6 +265,10 @@ struct SelfTest {
     }
 
     // MARK: - Tools
+
+    /// How much wider a page is than it was laid out for: whoever moves it up would move it sideways too.
+    private static let beyond =
+        "Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)"
 
     private func say(_ words: String) { fputs("SELFTEST \(words)\n", stderr) }
 

@@ -45,12 +45,15 @@ struct Card<Content: View>: View {
     }
 }
 
-/// What stays at the bottom of a screen while the rest scrolls, so that it is in reach however long the page is.
+/// What stays at the bottom of a screen while the rest scrolls, so that it is in reach however long the page is. It
+/// leaves room for the page, so its text does not grow as far as the page's.
 struct BottomBar<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: 6) { content }
+            .multilineTextAlignment(.center)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .frame(maxWidth: .infinity)
             .padding(EdgeInsets(top: 10, leading: 16, bottom: 8, trailing: 16))
             .background(Color.ground)
