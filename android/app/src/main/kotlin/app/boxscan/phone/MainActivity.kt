@@ -60,8 +60,13 @@ class MainActivity : ComponentActivity(), Doors {
             if (recording != null) model.read(recording, program.profile.ifEmpty { null })
         }
         files = registerForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
-            chosen?.invoke(file)
+            val waiting = chosen
             chosen = null
+            if (waiting != null) {
+                waiting(file)
+            } else if (file != null) {  // the system has ended this window meanwhile, and the page that asked with it
+                program.problem = "파일을 고르는 동안 화면이 닫혔습니다. 한 번 더 골라 주세요."
+            }
         }
         places = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { answer ->
             val place = answer.data?.data

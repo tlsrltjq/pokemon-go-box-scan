@@ -191,6 +191,8 @@ class WalkTest {
         main { program.choose(Part.Box) }
         val tab = program.tab(Part.Box)
         waitForPage(tab, "the box", "document.querySelectorAll('a[download]').length > 0")
+        // A backup with the pictures of scans would be too large to be handed out here, or to be taken back.
+        assertEquals("true", page(tab, "document.querySelector('[name=with_scans]').closest('label').hidden"))
         page(tab, "document.querySelector('a[download]').click()")
         waitFor("the file", 60) { program.made != null || program.problem != null }
         val made = main { program.made } ?: throw AssertionError("no file: ${program.problem}")

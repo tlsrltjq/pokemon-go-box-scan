@@ -71,6 +71,9 @@ class WebTab(val part: Part, private val program: Program) {
     var address by mutableStateOf<String?>(null)
         private set
 
+    /** The page that the tab begins with. */
+    private var first = part.pages[0].path
+
     /** Compose state too: when Android has taken the pages' process away, the screen asks for a new view. */
     private var view by mutableStateOf<WebView?>(null)
     private var here: Activity? = null
@@ -78,16 +81,20 @@ class WebTab(val part: Part, private val program: Program) {
     /** What the scripts of the page did not manage, for the app's tests. */
     internal val problems = mutableListOf<String>()
 
-    /** Opens the first page, unless the tab was opened for another one. */
+    /** Opens the page to begin with, unless the tab was opened for another one. */
     fun begin() {
-        if (address == null) home()
+        if (address == null) go(first)
     }
 
     /** Opens the tab's first page, of the profile that is shown now. */
     fun home() = go(part.pages[0].path)
 
-    /** One of the tab's pages. */
-    fun go(path: String) = load(Engine.ORIGIN + program.home + path)
+    /** One of the tab's pages. While the program is starting there is none yet: the tab begins with this one then. */
+    fun go(path: String) {
+        if (program.started != null) return load(Engine.ORIGIN + program.home + path)
+        first = path
+        page = path
+    }
 
     fun load(url: String) {
         val before = address

@@ -141,10 +141,12 @@ class DataFolderTest {
         val first = seed("first", made = 10, box = "the computer's box")
         plant(first)
         write("the phone's box", "data/profiles/p-12ab34/box.sqlite3")
+        write("tiers seen on the phone", "data/raid-bosses/max-tiers.json")  // these are copied
         File(root, "data/reference").deleteRecursively()
         assertEquals(DataFolder.Change.GameData, plant(first))
         assertEquals("reference of 10", read("data/reference/v10/data.json"))
         assertEquals("the phone's box", read("data/profiles/p-12ab34/box.sqlite3"))
+        assertEquals("tiers seen on the phone", read("data/raid-bosses/max-tiers.json"))
     }
 
     @Test
