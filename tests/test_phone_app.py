@@ -73,9 +73,10 @@ class CheckAppTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
-    def app(self, name="app.apk", made_up=False, box=0, step=16384, asks=("CAMERA",), at=16384, signed=True) -> Path:
-        """An app as far as the look at it goes: words of the manifest, what it begins with, one library, one of
-        Python's archives."""
+    def app(self, name="app.apk", made_up=False, box=0, step=16384, asks=("CAMERA",), at=16384, signed=True,
+            policy="문의: somebody@example.com") -> Path:
+        """An app as far as the look at it goes: words of the manifest, what it begins with, its privacy policy, one
+        library, one of Python's archives."""
         path, base = self.root / name, "base/" if name.endswith(".aab") else ""
         words = " ".join(f"android.permission.{one}" for one in asks)
         with zipfile.ZipFile(path, "w") as packed:
@@ -87,6 +88,7 @@ class CheckAppTests(unittest.TestCase):
                 packed.writestr("AndroidManifest.xml", b"\x03" + words.encode("utf-16-le"))
             seed = {"made": "2026-12-29T00:00:00+00:00", "made_up": made_up, "box": box, "reference": "abc"}
             packed.writestr(f"{base}assets/seed/seed.json", json.dumps(seed))
+            packed.writestr(f"{base}assets/privacy.md", policy)
             if box and not made_up:
                 packed.writestr(f"{base}assets/seed/profiles.json", "{}")
             archive = io.BytesIO()
@@ -133,6 +135,14 @@ class CheckAppTests(unittest.TestCase):
                 trial = self.app(name, made_up=True, box=300, signed=False)
                 self.assertEqual(self.look(trial)[0], [])
                 self.assertEqual(len(self.look(trial, store=True)[0]), 2)
+
+    def test_the_store_wants_to_know_whom_to_ask(self):
+        """The text in the repository leaves that open: it is the owner's to say."""
+        ours = (ROOT / "android/app/src/main/assets/privacy.md").read_text(encoding="utf-8")
+        for policy in ("문의: [문의처]", "", ours if check_app.OPEN in ours else ""):
+            trial = self.app(policy=policy)
+            self.assertEqual(self.look(trial)[0], [])
+            self.assertEqual(len(self.look(trial, store=True)[0]), 1)
 
     def test_compiled_files_for_small_pages_and_crooked_places_are_named(self):
         wrong, _said = self.look(self.app(step=4096))

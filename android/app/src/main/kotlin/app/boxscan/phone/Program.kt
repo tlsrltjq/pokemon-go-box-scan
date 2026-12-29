@@ -111,6 +111,7 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
         data object Settings : Screen
         data object Trial : Screen
         data object Licences : Screen
+        data object Privacy : Screen
     }
 
     var state by mutableStateOf<State>(State.Off)

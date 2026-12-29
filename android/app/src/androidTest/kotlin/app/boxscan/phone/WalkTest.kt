@@ -6,9 +6,9 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiScrollable
-import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.boxscan.core.Part
 import app.boxscan.fixtures.Made
@@ -333,20 +333,30 @@ class WalkTest {
         waitFor("the search to close", 10) { !program.searching }
     }
 
+    /** What the app does with what it sees can be read in the app: a store asks for that. */
+    @Test
+    fun thePrivacyPolicy() {
+        main { program.way = listOf(Program.Screen.Settings) }
+        assertNotNull("no settings", device.wait(Until.findObject(By.text("스캔하는 동안")), 10_000))
+        lower(By.text("개인정보처리방침")).click()
+        assertNotNull("no text", device.wait(Until.findObject(By.text("박스 스캔 개인정보처리방침")), 10_000))
+        picture("privacy")
+        lower(By.text("문의"))
+        repeat(2) { device.pressBack() }
+        waitFor("the first screen", 10) { program.way.isEmpty() }
+    }
+
     /** Everybody whose work is in the app is named, and the long list can be read to its end. */
     @Test
     fun theLicences() {
         main { program.way = listOf(Program.Screen.Settings, Program.Screen.Licences) }
         assertNotNull("no list", device.wait(Until.findObject(By.textStartsWith("- Python 3.12")), 10_000))
-        val list = UiScrollable(UiSelector().scrollable(true))
-        assertTrue("no texts of the licences", list.scrollTextIntoView("Chaquopy"))
-        device.findObject(By.text("Python 3.12")).click()
-        assertNotNull("no text", device.wait(Until.findObject(By.textStartsWith("A. HISTORY OF THE SOFTWARE")), 10_000))
+        lower(By.text("Python 3.12")).click()
+        lower(By.textStartsWith("A. HISTORY OF THE SOFTWARE"))
         picture("licences")
         device.findObject(By.text("Python 3.12")).click()
-        assertTrue("Google's part is missing", list.scrollTextIntoView("구글 라이브러리 안에 든 오픈소스"))
-        var more = true
-        while (more) more = list.flingForward()
+        lower(By.text("구글 라이브러리 안에 든 오픈소스"))
+        repeat(15) { swipe(5) }
         assertTrue("the app is gone", device.hasObject(By.text("오픈소스 사용권")))
         repeat(2) { device.pressBack() }
         waitFor("the first screen", 10) { program.way.isEmpty() }
@@ -468,6 +478,22 @@ class WalkTest {
 
     private fun found(text: String) =
         device.wait(Until.findObject(By.text(text)), 15_000) ?: throw AssertionError("no “$text” on the screen")
+
+    /** One swipe up over the list on the screen, in steps of 5 ms: with few of them the list runs on by itself. */
+    private fun swipe(steps: Int) {
+        val (across, high) = device.displayWidth / 2 to device.displayHeight
+        device.swipe(across, high * 3 / 4, across, high / 4, steps)
+        device.waitForIdle()
+    }
+
+    /** Swipes until this is on the screen. */
+    private fun lower(what: BySelector): UiObject2 {
+        repeat(20) {
+            device.wait(Until.findObject(what), 1_000)?.let { return it }
+            swipe(150)
+        }
+        throw AssertionError("$what does not come")
+    }
 
     private fun picture(name: String) {
         Thread.sleep(700)  // what moves on the screen has come to rest

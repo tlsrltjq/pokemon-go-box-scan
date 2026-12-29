@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -34,17 +35,18 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/** What a list of licences is made of: a title with its text in paragraphs. */
+/** A part of a text that comes with the app: a title with its paragraphs. */
 private class Licence(val title: String, val paragraphs: List<String>) {
     /** What Google's libraries are built from (app/build.gradle.kts, CollectLicences): a text, what is under it. */
     @Serializable
     class Google(val names: List<String>, val text: String)
 
     companion object {
-        /** The app's own list, in which a title begins with "# " as in the project's documents. */
-        fun own(files: AssetManager): List<Licence> = read(files, "licences.txt").split(Regex("(?m)^# ")).drop(1).map {
-            Licence(it.substringBefore('\n').trim(), paragraphs(it.substringAfter('\n')))
-        }
+        /** One of the app's own texts, in which a title begins with "# " or "## " as in the project's documents. */
+        fun own(files: AssetManager, name: String): List<Licence> =
+            read(files, name).split(Regex("(?m)^##? ")).drop(1).map {
+                Licence(it.substringBefore('\n').trim(), paragraphs(it.substringAfter('\n')))
+            }
 
         /** Some of them come with more than one text: those stand under one title. */
         fun google(files: AssetManager): List<Licence> =
@@ -66,7 +68,7 @@ private class Licence(val title: String, val paragraphs: List<String>) {
 fun LicencesScreen(program: Program) {
     val files = LocalContext.current.assets
     val (own, google) = produceState(emptyList<Licence>() to emptyList()) {
-        value = withContext(Dispatchers.IO) { Licence.own(files) to Licence.google(files) }
+        value = withContext(Dispatchers.IO) { Licence.own(files, "licences.txt") to Licence.google(files) }
     }.value
     val open = remember { mutableStateListOf<Licence>() }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -88,6 +90,28 @@ fun LicencesScreen(program: Program) {
                     }
                     if (licence in open) items(licence.paragraphs) { Paragraph(it) }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * What the app does with what it sees. assets/privacy.md is also the page that a store links to: both have to say the
+ * same, and what the app does (docs/android-release.md).
+ */
+@Composable
+fun PrivacyScreen(program: Program) {
+    val files = LocalContext.current.assets
+    val parts by produceState(emptyList<Licence>()) {
+        value = withContext(Dispatchers.IO) { Licence.own(files, "privacy.md") }
+    }
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        ScreenBar("개인정보처리방침", program::back)
+        val rest = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        LazyColumn(Modifier.weight(1f).windowInsetsPadding(rest).pageWidth().padding(horizontal = 16.dp)) {
+            for (part in parts) {
+                item { Heading(part.title) }
+                items(part.paragraphs) { Paragraph(it) }
             }
         }
     }

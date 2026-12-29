@@ -2,7 +2,8 @@
 and whether phones with memory pages of 16 KB can load its compiled files (Google Play asks for that).
 
     python android/check_app.py APP.apk            a build that is handed on as a file
-    python android/check_app.py --store APP.aab    a build for the store: signed, and without a made-up box
+    python android/check_app.py --store APP.aab    a build for the store: signed, without a made-up box, and with a
+                                                   privacy policy that says whom to ask
 
 It ends with 1 when something is not as it must be. Nothing is unpacked or changed. The sizes are what one phone gets:
 the store leaves out the compiled files of other processors, and packs the rest about as well as zlib does.
@@ -22,6 +23,7 @@ PROCESSORS = (PHONE, "armeabi-v7a", "x86_64", "x86")
 PAGE = 16 * 1024
 # Named in the manifest for the others: only Android itself, which has these, reaches those parts of the app.
 GUARDS = ("BIND_JOB_SERVICE", "DUMP", "MANAGE_DOCUMENTS")
+OPEN = "[문의처]"  # stands in the privacy policy until its owner says whom to ask
 SIGNED = b"APK Sig Block 42"  # stands in front of an app's list of files once it is signed
 
 
@@ -140,6 +142,10 @@ def look(path: Path, store: bool) -> list[str]:
     print(f"  서명: {'있음' if signed(app) else '없음'}")
     if store and not signed(app):
         wrong.append("서명이 없습니다(-Psigning).")
+
+    policy = (app.file("assets/privacy.md") or b"").decode("utf-8")
+    if store and (not policy or OPEN in policy):
+        wrong.append(f"개인정보처리방침에 문의처가 없습니다(android/app/src/main/assets/privacy.md의 {OPEN}).")
 
     fetched, installed = for_a_phone(app)
     print(f"  휴대폰 한 대({PHONE}): 받는 크기 약 {fetched / 1e6:.1f} MB, 차지하는 크기 약 {installed / 1e6:.1f} MB")

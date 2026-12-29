@@ -135,6 +135,7 @@ private fun OwnScreen(program: Program, screen: Program.Screen?, doors: Doors) {
         Program.Screen.Settings -> SettingsScreen(program, doors)
         Program.Screen.Trial -> TrialScreen(program)
         Program.Screen.Licences -> LicencesScreen(program)
+        Program.Screen.Privacy -> PrivacyScreen(program)
         is Program.Screen.Review -> Unit
         null -> when (program.model.phase) {
             ScanModel.Phase.Scanning -> ScanningScreen(program.model)

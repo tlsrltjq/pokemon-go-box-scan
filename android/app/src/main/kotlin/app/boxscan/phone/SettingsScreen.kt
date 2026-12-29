@@ -54,6 +54,8 @@ fun SettingsScreen(program: Program, doors: Doors) {
                 Card {
                     GoingRow("추천 계산 시험") { program.way += Program.Screen.Trial }
                     Rule()
+                    GoingRow("개인정보처리방침") { program.way += Program.Screen.Privacy }
+                    Rule()
                     GoingRow("오픈소스 사용권") { program.way += Program.Screen.Licences }
                     Rule()
                     Fact("버전", ScanModel.VERSION)
