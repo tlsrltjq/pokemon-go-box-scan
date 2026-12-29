@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 and newer. Nothing of the app goes into a backup in a cloud: what the phone reads stays with its owner.
      When a new phone is set up from the old one, the two copy the boxes, the scans and the settings directly. The game
-     data is left out: every build of the app brings it (DataFolder.kt puts it back). Only the boss lists go along, since
-     the Max Battle tiers that the user has set are among them. On Android 11 neither is done (allowBackup in the
-     manifest); there and for a cloud of one's own choice the box page makes a backup file. -->
+     data is left out: every build of the app brings it (DataFolder.kt puts it back), and the new phone fetches the
+     lists itself. Only the boss lists go along, since the Max Battle tiers that the user has set are among them. On
+     Android 11 neither is done (allowBackup in the manifest); there and for a cloud of one's own choice the box page
+     makes a backup file. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />
@@ -22,5 +23,7 @@
         <exclude domain="file" path="data/availability" />
         <exclude domain="file" path="data/research" />
         <exclude domain="file" path="data/sprites" />
+        <exclude domain="file" path="data/downloads" />
+        <exclude domain="file" path="data/lists.json" />
     </device-transfer>
 </data-extraction-rules>

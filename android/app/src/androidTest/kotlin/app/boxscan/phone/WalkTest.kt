@@ -1,7 +1,12 @@
 package app.boxscan.phone
 
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.TrafficStats
 import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.security.NetworkSecurityPolicy
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -12,12 +17,14 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import app.boxscan.core.Part
 import app.boxscan.fixtures.Made
+import com.chaquo.python.Python
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -25,10 +32,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.KeyStore
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * Through the whole app the way a user goes, with made-up content only: the times of a recommendation, a party on the
@@ -162,7 +172,7 @@ class WalkTest {
         assertTrue("it waited $seconds s", seconds < 3 * again.runs.sumOf { it.seconds } + 2)
     }
 
-    /** What the app does not do: go to another computer, and take more from a page than there is room for. */
+    /** What the app does not do: fetch lists for made-up data, and take more from a page than there is room for. */
     @Test
     fun whatIsRefused() {
         val refresh = answer("'api/raids/current/refresh', { method: 'POST' }")
@@ -187,6 +197,69 @@ class WalkTest {
         )
         waitForPage(tab, "an answer", "!!window.walk", 60)
         return page(tab, "walk")
+    }
+
+    /**
+     * Python fetches new lists and calculates ahead by itself only while the app is on the screen, and a page knows
+     * whether it is seen, also when another tab is open.
+     */
+    @Test
+    fun whatGoesOnByItselfStopsWhenTheAppIsLeft() {
+        val box = program.tab(Part.Box)
+        val battle = program.tab(Part.Battle)
+        main { program.choose(Part.Box) }
+        waitForPage(box, "the box", "!!document.querySelector('#box-count')")
+        main { program.choose(Part.Battle) }
+        waitForPage(battle, "the battle page", "!!document.querySelector('#boss-list')")
+        waitForPage(box, "the box to be hidden", "document.hidden")
+        assertEquals("false", page(battle, "String(document.hidden)"))
+        assertEquals(true, main { program.atWork })
+        device.pressHome()
+        waitFor("Python to hear that the app was left", 20) { program.atWork == false }
+        waitForPage(battle, "the battle page to be hidden", "document.hidden")
+        begin()
+        waitFor("Python to hear that the app is back", 20) { program.atWork == true }
+        main { program.choose(Part.Box) }
+        waitForPage(box, "the box to be seen", "!document.hidden")
+    }
+
+    /** The internet is there for Python's lists. The rest of the app, Google's libraries too, trusts nobody there. */
+    @Test
+    fun onlyPythonFindsAnybodyOnTheInternet() {
+        assertFalse(NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted)
+        val usual = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        usual.init(null as KeyStore?)
+        val trusted = usual.trustManagers.filterIsInstance<X509TrustManager>().map { it.acceptedIssuers.size }
+        assertEquals(listOf(0), trusted)
+        val python = Python.getInstance().getModule("boxscan.gamedata.download").callAttr("certificates")
+        val counts = python.callAttr("cert_store_stats").asMap().mapKeys { it.key.toString() }
+        val known = counts.getValue("x509_ca").toInt()
+        say("Python knows $known authorities")
+        assertTrue("Python trusts nobody either", known > 50)
+    }
+
+    /**
+     * With made-up data nothing is fetched, so nothing at all may leave the phone. The engine of a web view would send
+     * something by itself: it asks Google about the forms of a page. Its way ends within the phone now
+     * (WebTab.keepOffTheInternet), but Android counts that as sent too. Only a device with a network shows more.
+     */
+    @Test
+    fun nothingIsSentByItself() {
+        assumeTrue("Android does not say what stays within the phone", Build.VERSION.SDK_INT >= 31)
+        val left = { TrafficStats.getUidTxBytes(Process.myUid()) - TrafficStats.getTxBytes("lo") }
+        val before = left()
+        val tab = program.tab(Part.Battle)
+        main {
+            program.choose(Part.Battle)
+            tab.load(Engine.ORIGIN + program.home + "raid")
+        }
+        waitForPage(tab, "the battle page", "document.querySelectorAll('form').length > 0")
+        Thread.sleep(12_000)  // it tries again every ten seconds
+        val network = context.getSystemService(ConnectivityManager::class.java).activeNetwork
+        val bytes = left() - before
+        val where = if (network == null) "no network" else "a network"
+        say("with $where: $bytes bytes more than stayed within the phone")
+        assertTrue("$bytes bytes have left the phone", bytes <= 0)
     }
 
     /** A file that a page offers is made by the app, which asks where to put it. */
@@ -296,10 +369,12 @@ class WalkTest {
         }
         assertEquals(model.message, ScanModel.Phase.Recording, main { model.phase })
         waitFor("some of the recording", 60) { model.progress.all > 0 && model.pokemon.isNotEmpty() }
+        waitFor("Python to do nothing by itself meanwhile", 10) { program.atWork == false }
         main { program.choose(Part.Scan) }
         picture("reading")
         main { program.choose(Part.Box) }
         waitFor("the recording", 180) { model.phase == ScanModel.Phase.Home }
+        waitFor("Python to hear that it is over", 10) { program.atWork == true }
         val saved = main { model.saved.firstOrNull { it.id !in known } }
             ?: throw AssertionError("no scan: ${model.message}")
         waitFor("the scan in the list", 60) { program.rows.any { it.id == saved.id && it.read?.busy == false } }

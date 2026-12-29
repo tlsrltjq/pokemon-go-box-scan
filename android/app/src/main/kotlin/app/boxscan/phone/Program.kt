@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import app.boxscan.core.Part
 import app.boxscan.core.Place
 import app.boxscan.core.described
@@ -174,6 +175,10 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     private var looking = false
     private var lookAgain = false
 
+    /** Whether Python may do something by itself now, as it said last. For the app's tests. */
+    internal var atWork: Boolean? = null
+        private set
+
     /** The names of the scans that are just being deleted. */
     private val leaving = mutableSetOf<String>()
 
@@ -202,9 +207,20 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
             }
             loadProfiles()
             state = State.On(started)
+            launch { attend() }
             show(this@Program.part)
             // The first web view takes a second or so to begin. The box is what is opened most: it is ready then.
             if (this@Program.part == Part.Scan && model.phase == ScanModel.Phase.Home) tab(Part.Box).begin()
+        }
+    }
+
+    /**
+     * Python fetches new lists and calculates recommendations ahead by itself, but only while the user has the app
+     * before them and no screens are read: the game and the battery come first. It is told each time that this changes.
+     */
+    private suspend fun attend() {
+        snapshotFlow { model.front to (model.phase != ScanModel.Phase.Home) }.collect { (front, reading) ->
+            atWork = withContext(Dispatchers.IO) { runCatching { engine.attend(front, reading) }.getOrNull() }
         }
     }
 

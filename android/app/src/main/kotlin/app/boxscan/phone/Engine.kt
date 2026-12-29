@@ -28,10 +28,11 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * The computer's program (boxscan/, Python) inside the app, and the data folder it works on. No socket is opened, and
- * without the permission none could be: a screen's request goes to Python as a function call and the answer comes back
- * the same way (boxscan/server/phone.py). The folder begins as the seed that the app was built with
- * (app/build.gradle.kts), and from then on it is the phone's own (DataFolder).
+ * The computer's program (boxscan/, Python) inside the app, and the data folder it works on. No server's socket is
+ * opened: a screen's request goes to Python as a function call and the answer comes back the same way
+ * (boxscan/server/phone.py). The folder begins as the seed that the app was built with (app/build.gradle.kts), and from
+ * then on it is the phone's own (DataFolder). Python alone goes to the internet, for the lists of what goes on in the
+ * game.
  */
 class Engine(private val context: Context) {
     /** What Python says when it has started (phone.start). */
@@ -196,6 +197,21 @@ class Engine(private val context: Context) {
     }
 
     private fun named(id: String) = buildJsonObject { put("id", id) }
+
+    /**
+     * Tells Python whether the user has the app before them and whether it reads screens (phone.attend). True when it
+     * may now do by itself what nobody has asked for: fetch new lists, calculate recommendations ahead.
+     */
+    fun attend(shown: Boolean, scanning: Boolean): Boolean {
+        val told = buildJsonObject {
+            put("shown", shown)
+            put("scanning", scanning)
+        }
+        return decode(Attending.serializer(), call("attend", told)).atWork
+    }
+
+    @Serializable
+    private class Attending(@SerialName("at_work") val atWork: Boolean)
 
     /** One of the program's answers as a value. When it refuses, what it says is the error. */
     fun <T> ask(

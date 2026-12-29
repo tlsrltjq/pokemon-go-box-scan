@@ -80,7 +80,7 @@ fun HomeScreen(program: Program, doors: Doors) {
                     Scans("지난 스캔", shown, program, doors, past.size) { everything = true }
                 }
                 Text(
-                    "로그인이 없고, 인터넷 권한도 없어 읽은 것이 밖으로 나가지 않습니다.",
+                    "로그인이 없고, 읽은 것은 밖으로 보내지 않습니다.",
                     Modifier.padding(horizontal = 4.dp),
                     color = colours.quiet,
                     style = Type.footnote,

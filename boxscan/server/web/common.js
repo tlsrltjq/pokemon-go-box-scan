@@ -301,6 +301,9 @@ function avatar(info, size = "md") {
   const box = element("span", { class: `avatar ${size} t-${typeCode((info.types ?? [])[0])}`, "aria-hidden": "true" }, letter);
   if (info.dex) {
     const img = element("img", { src: spriteUrl(info), alt: "", loading: "lazy", decoding: "async" });
+    // Not seen before it is there: until it is told that a picture is missing, a page shows the mark of a broken one.
+    img.style.visibility = "hidden";
+    img.addEventListener("load", () => { img.style.visibility = ""; });
     img.addEventListener("error", () => img.remove());
     box.prepend(img);
   }

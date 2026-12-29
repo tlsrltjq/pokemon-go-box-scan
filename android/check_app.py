@@ -25,6 +25,11 @@ PAGE = 16 * 1024
 # Named in the manifest for the others: only Android itself, which has these, reaches those parts of the app.
 GUARDS = ("BIND_JOB_SERVICE", "DUMP", "MANAGE_DOCUMENTS")
 OPEN = "[문의처]"  # stands in the privacy policy until its owner says whom to ask
+# What the app may ask Android for; AndroidManifest.xml says why. Anything else came along with a library.
+ASKS = {"ACCESS_NETWORK_STATE", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION", "INTERNET",
+        "POST_NOTIFICATIONS", "SYSTEM_ALERT_WINDOW"}
+SENDER = "CctBackendFactory"  # the part of Google's text reader that would send numbers about its use
+CLOSED = "networkSecurityConfig"  # what keeps the libraries off the internet, which the app has for its lists
 # What an app may bring to its owner's phone only: boxes, whose they are, and the pictures, which are the game's.
 OWNED = re.compile(r"assets/(.*\.sqlite3|seed/(profiles\.json|sprites/.+))$")
 SIGNED = b"APK Sig Block 42"  # stands in front of an app's list of files once it is signed
@@ -175,8 +180,11 @@ def look(path: Path, store: bool) -> list[str]:
     print(f"  권한: {', '.join(asked)}")
     if not asked:
         wrong.append("권한 목록을 읽지 못했습니다.")
-    if "INTERNET" in asked:
-        wrong.append("인터넷 권한이 있습니다.")
+    wrong += [f"앱이 쓰지 않는 권한이 있습니다: {one}" for one in asked if one not in ASKS]
+    if SENDER in manifest(app):
+        wrong.append(f"사용 통계를 보내는 Google의 부품이 들어 있습니다: {SENDER}")
+    if "INTERNET" in asked and CLOSED not in manifest(app):
+        wrong.append("앱에 든 라이브러리가 인터넷에 연결하지 못하게 막는 설정이 없습니다(network_security_config.xml).")
 
     print(f"  서명: {'있음' if signed(app) else '없음'}")
     if store and not signed(app):

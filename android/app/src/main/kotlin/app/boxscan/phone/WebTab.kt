@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -167,6 +169,9 @@ class WebTab(val part: Part, private val program: Program) {
         view.settings.textZoom = (letters * 100).roundToInt()
         // Not GONE: a page may be read before its tab is opened, and it is laid out for the size that it will have.
         view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        // For a web view a page is seen as long as the app is, whichever tab is open. Told so, it waits with what can
+        // wait (document.hidden): the look for new lists, bosses that are still to be calculated.
+        if (visible) view.onResume() else view.onPause()
     }
 
     /** The activity goes, and a web view belongs to one. The page is read again in the next one. */
@@ -184,11 +189,15 @@ class WebTab(val part: Part, private val program: Program) {
     // The program's own pages, and no others get in. `ready` has asked for the features.
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     private fun make(activity: Activity): WebView {
+        keepOffTheInternet()
         val view = WebView(activity)
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true  // the pages remember how a list is sorted and what is folded
+            blockNetworkLoads = true  // all that a page has comes from the program (shouldInterceptRequest)
         }
+        // The phone's service that fills in names and passwords has nothing to do with a Pokémon's numbers.
+        view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         view.setBackgroundColor(activity.getColor(R.color.ground))
         view.webViewClient = Client()
         view.webChromeClient = Questions()
@@ -252,7 +261,7 @@ class WebTab(val part: Part, private val program: Program) {
         /** A page, a script, a style sheet or a picture. On a thread of the web view. */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
             val url = request.url.toString()
-            if (!inside(url)) return response(Engine.refused(404, "휴대폰 앱은 인터넷에 접속하지 않습니다."))
+            if (!inside(url)) return response(Engine.refused(404, "앱의 화면은 인터넷에 접속하지 않습니다."))
             val answer = program.engine.request(request.method, Place.target(url), request.requestHeaders.toList())
             // A web view takes no redirect from an app, so a small page goes on to the new address.
             val moved = answer.header("location")
@@ -363,11 +372,22 @@ class WebTab(val part: Part, private val program: Program) {
 
         private fun inside(url: String) = url.startsWith(Engine.ORIGIN + "/")
 
+        /**
+         * The engine of a web view asks Google by itself, whatever its settings say: what the fields of a page's forms
+         * are for, so that it can fill them in (seen on 2026-12-29, once the app had the permission for its lists). All
+         * that it wants from the internet goes to a port of this phone at which no app can listen, and so nowhere.
+         */
+        @SuppressLint("RequiresFeature")  // `ready` has asked for it
+        private fun keepOffTheInternet() {
+            val nowhere = ProxyConfig.Builder().addProxyRule("127.0.0.1:9").build()
+            ProxyController.getInstance().setProxyOverride(nowhere, Runnable::run) {}
+        }
+
         /** The phone's web view is new enough for the pages. It is an app of its own, which the Play store updates. */
         val ready: Boolean by lazy {
             listOf(
                 WebViewFeature.WEB_MESSAGE_LISTENER, WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER,
-                WebViewFeature.DOCUMENT_START_SCRIPT,
+                WebViewFeature.DOCUMENT_START_SCRIPT, WebViewFeature.PROXY_OVERRIDE,
             ).all(WebViewFeature::isFeatureSupported)
         }
     }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Whom the app's Java code and the libraries in it believe on the internet: nobody. No certificate counts, and a
+     connection without one is not allowed either, so what Google's text reader would like to send goes nowhere. The
+     app's Python is not bound by this. It brings its own list of certificates and fetches the lists, and nothing else
+     (boxscan/server/phone.py). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors />
+    </base-config>
+</network-security-config>

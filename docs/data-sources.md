@@ -6,28 +6,77 @@
 
 | 자료 | 받는 곳 | 받는 때 | 저장 위치 | Git에 넣는가 |
 | --- | --- | --- | --- | --- |
-| 기준 데이터(종족값·CP 배율·기술·한국어 이름) | alexelgt/game_masters, PoGo API, PokeAPI | `reference update` 명령 | `data/reference/<버전>/` | 아니요 |
-| 현재 레이드·맥스배틀 보스 | pokemon-go-api | `레이드 추천`의 `보스 목록·이벤트 갱신`(또는 `이벤트`의 `이벤트·보스 목록 갱신`), 또는 `raids update` | `data/raid-bosses/<UTC 시각>-pokemon-go-api/` | 아니요 |
-| 이벤트 달력 | ScrapedDuck(LeekDuck 정리) | 위와 같은 버튼·명령(보스 목록과 함께) | `data/events/<UTC 시각>/` | 아니요 |
-| 메가·다이맥스·거다이맥스 출시 목록 | Bulbapedia(커뮤니티 위키) | 보스 목록과 함께(같은 버튼·명령) | `data/releases/<UTC 시각>-Bulbapedia/` | 아니요 |
-| 포켓몬·폼·그림자 출시 목록 | PvPoke 게임 데이터 | 보스 목록과 함께(같은 버튼·명령) | `data/availability/<UTC 시각>-PvPoke/` | 아니요 |
-| 포켓몬 이미지 | Pokémon Showdown 픽셀 스프라이트 | `내 박스`·`레이드 추천`·`이벤트`의 `포켓몬 이미지 받기` | `data/sprites/` | 아니요(개인 사용만) |
+| 현재 레이드·맥스배틀 보스 | pokemon-go-api | 3시간이 지나면 저절로 | `data/raid-bosses/<UTC 시각>-pokemon-go-api/` | 아니요 |
+| 이벤트 달력, 레이드 라인업 | ScrapedDuck(LeekDuck 정리), LeekDuck | 3시간이 지나면 저절로 | `data/events/<UTC 시각>-ScrapedDuck/` | 아니요 |
+| 필드 리서치 | ScrapedDuck(LeekDuck 정리) | 12시간이 지나면 저절로 | `data/research/<UTC 시각>-ScrapedDuck/` | 아니요 |
+| 포켓몬·폼·그림자 출시 목록 | PvPoke 게임 데이터 | 하루가 지나면 저절로 | `data/availability/<UTC 시각>-PvPoke/` | 아니요 |
+| 메가·다이맥스·거다이맥스 출시 목록 | Bulbapedia(커뮤니티 위키) | 사흘이 지나면 저절로 | `data/releases/<UTC 시각>-Bulbapedia/` | 아니요 |
+| 기준 데이터(종족값·CP 배율·기술·한국어 이름) | alexelgt/game_masters, PoGo API, PokeAPI | `reference update` 명령이나 스캔 화면의 `기준 데이터 받기`를 쓸 때만 | `data/reference/<버전>/` | 아니요 |
+| 포켓몬 이미지 | Pokémon Showdown 픽셀 스프라이트 | `내 박스`·`레이드 추천`·`이벤트`의 `포켓몬 이미지 받기`를 누를 때만 | `data/sprites/` | 아니요(개인 사용만) |
 
-인터넷 접속은 위 여섯 곳뿐이고 모두 사용자가 명령을 실행하거나 버튼을 누를 때만 합니다. 코드에서는 `boxscan/gamedata/reference.py`, `boxscan/battle/bosses.py`, `boxscan/gamedata/events.py`, `boxscan/gamedata/releases.py`(PvPoke를 받는 `boxscan/gamedata/availability.py`도 이것을 씀), `boxscan/gamedata/sprites.py`의 `urlopen` 호출 다섯 곳이 전부입니다. 영상 처리, OCR(Apple Vision), 레벨 계산, 레이드 추천, 화면 표시는 받은 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
+위의 목록 다섯은 `serve`로 켠 서버와 휴대폰 앱이 저절로 새로 받습니다([목록을 저절로 새로 받기](#목록을-저절로-새로-받기), 2026-12-29 사용자 결정. 그 전에는 누를 때만 받았습니다). 화면의 `갱신`과 `raids update` 명령은 다섯을 바로 확인합니다. 휴대폰 앱은 기준 데이터와 이미지를 받지 않습니다.
 
-외부로 보내는 것은 받을 파일의 주소뿐입니다. 박스 값, 영상, 판독 결과, 별명은 보내지 않습니다. 포켓몬 이미지를 받을 때는 어떤 포켓몬 이미지를 요청했는지가 출처 사이트에 보입니다.
+인터넷에 접속하는 곳은 이것이 전부입니다. 코드에서는 `urlopen`을 부르는 세 곳, `boxscan/gamedata/download.py`(목록 다섯), `boxscan/gamedata/reference.py`, `boxscan/gamedata/sprites.py`뿐입니다. 영상 처리, OCR, 레벨 계산, 추천, 화면 표시는 받아 둔 자료만 쓰고 외부에 접속하지 않습니다. 웹 페이지도 외부 글꼴·스크립트·이미지를 불러오지 않습니다.
+
+외부로 보내는 것은 받을 파일의 주소와, 그 파일을 지난번에 받을 때 출처가 붙여 준 표시뿐입니다. 박스 값, 영상, 판독 결과, 별명은 보내지 않습니다. 받는 프로그램을 밝히는 말(`User-Agent`)도 누구나 똑같고 앱이나 사용자를 알 수 있는 것이 없습니다. 다만 출처 사이트에는 웹페이지를 볼 때와 같이 요청이 온 인터넷 주소(IP)와 시각이 보이고, 포켓몬 이미지를 받을 때는 어떤 포켓몬인지도 보입니다.
 
 `data/` 폴더 전체는 `.gitignore`에 들어 있어 커밋되지 않습니다.
 
 **이 자료를 담아 만든 휴대폰 앱은 자기 휴대폰에만 넣습니다.** 자료마다 다시 나눠 줘도 되는지와, 공개판에서 바꿀 수 있는 출처는 [android-release.md](android-release.md) 2장에 있습니다.
 
+## 목록을 저절로 새로 받기
+
+2026-12-29에 사용자가 "앱이나 웹에서 자동갱신을 시키고싶은데"라고 해서 넣었습니다. 다른 앱은 어떻게 하는지 먼저 찾아보고 간격을 정했습니다.
+
+**언제 받나**
+
+- 컴퓨터: `serve`로 켠 서버가 켜질 때와 켜져 있는 동안, 오래된 목록만 받습니다. 화면을 열어 두지 않아도 됩니다.
+- 휴대폰 앱: 앱이 화면에 있는 동안만 받습니다. 열거나 돌아왔을 때 오래된 것이 있으면, 저장된 목록을 먼저 보여 주고 뒤에서 받아 바꿉니다. 화면에 없을 때와 스캔하는 동안에는 받지 않습니다.
+- 한 주소를 5분 안에 두 번 묻지 않습니다. `갱신`을 거듭 눌러도 같습니다. ScrapedDuck이 그렇게 부탁하고, GitHub도 5~10분 된 사본으로 답해서 더 물어도 새것이 없습니다.
+
+| 목록 | 오래된 것으로 보는 때 | 까닭(2026-12-29에 확인) |
+| --- | --- | --- |
+| 보스 | 3시간 | 출처의 계획은 하루 8번이지만 12월 22~29일에는 하루 2.3번 돌았고, 내용이 바뀐 것은 5~9월에 하루 0.6번이었다. 더 자주 물어도 빨라지지 않는다. 우리가 더하는 늦음은 평균 1시간 반이다 |
+| 이벤트 달력, 레이드 라인업 | 3시간 | 하루 4번쯤 새로 만들어지고 거의 날마다 바뀐다 |
+| 이벤트 안내 페이지 | 24시간 | 바뀌었는지만 물을 방법이 없어 볼 때마다 통째로 온다. 얼마나 자주 물어도 되는지 LeekDuck이 적어 둔 것도 없다 |
+| 필드 리서치 | 12시간 | 거의 달마다 한 번 바뀐다. 바뀐 날을 반나절 안에 따라잡는다 |
+| 포켓몬·폼 출시 목록(PvPoke) | 24시간 | 이틀에 한 번꼴로 바뀌고 다섯 가운데 가장 크다 |
+| 메가·다이맥스 출시 목록(Bulbapedia) | 72시간 | 한 주에 세 쪽 가운데 한 쪽이 바뀌었다. 다섯 가운데 이곳만 이름을 밝히지 않은 프로그램을 막는다 |
+
+**얼마나 받나.** 바뀌었는지부터 묻고(`ETag`, `Last-Modified`), 바뀐 파일만 압축해서 받습니다. 바뀌지 않은 주소 하나에 4~6 KB가 들고 대부분은 암호화된 연결을 여는 데 쓰입니다. 하루에 컴퓨터를 온종일 켜 두면 약 0.36 MB, 앱을 세 번 열면 약 0.25 MB, 한 번 열면 약 0.2 MB로 셈했습니다. 처음 한 번은 약 0.3 MB입니다. 예전의 `갱신`은 누를 때마다 1.5 MB를 받았습니다. 모바일 데이터에서도 똑같이 받는 까닭입니다.
+
+**받은 뒤.** 내용이 같으면 새 버전을 만들지 않고 확인한 때만 `data/lists.json`에 적습니다. 그래서 `확인한 때`와 `지금 내용을 받은 때`가 따로 있습니다. 내용이 바뀌었으면 새 버전을 만들고, 새 보스의 추천을 바로 뒤에서 계산하고, 열려 있는 화면은 1분 안에 스스로 바뀝니다. 고른 등급, 펼친 카드, 찾던 글자, 보던 자리는 그대로 둡니다. 받은 원본은 다음에 견주려고 `data/downloads/`에 두고, 30일 동안 쓰지 않은 것은 지웁니다. 휴대폰 앱을 새 판으로 바꿔도 휴대폰이 받은 더 새 목록이 남습니다.
+
+**받지 못했을 때.** 있던 목록을 그대로 쓰고, 화면에 마지막으로 확인한 때와 까닭, 다시 확인할 때를 작게 보여 줍니다.
+
+| 무슨 일 | 다시 확인하는 때 |
+| --- | --- |
+| 연결되지 않음 | 2분, 5분, 15분 뒤, 그다음부터 1시간마다. 앱을 열거나 돌아오면 바로(30초 안에는 한 번만) |
+| 출처에 문제가 있음, 읽을 수 없는 내용이 옴 | 15분, 1시간 뒤, 그다음부터 그 목록의 간격대로 |
+| 출처가 내주지 않거나 파일이 없음(401·403·404·410) | 15분 뒤, 그다음부터 하루에 한 번 |
+| 출처가 쉬어 달라고 함(`Retry-After`) | 위의 때와 출처가 말한 때 가운데 늦은 쪽(길어도 하루) |
+
+**다른 앱에서 배운 것(2026-12-29 조사).** 공개된 소스와 도움말에서 읽었고, 방식만 참고했습니다.
+
+- 목록을 저장해 두는 앱은 거의 모두 저장된 것을 먼저 보여 주고 뒤에서 받습니다. 오래된 것으로 보는 때는 [Pokebattler](https://www.pokebattler.com/raids) 30분, [PokéZoneBuddy](https://github.com/dannymarx/PokeZoneBuddy) 30분, [PokeTrack](https://github.com/dskmusic/poketrack) 1시간, 뉴스 앱 [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWire) 15분, 팟캐스트 앱 [AntennaPod](https://github.com/AntennaPod/AntennaPod) 12시간처럼 10분에서 12시간 사이입니다.
+- 저장된 것이 있으면 실패해도 화면을 가리지 않고 작게 적습니다. 연결 문제는 확인한 것으로 치지 않습니다.
+- 앱이 화면에 없을 때 받는 일은 [Android](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)도 [Apple](https://developer.apple.com/documentation/backgroundtasks/bgtaskrequest/earliestbegindate)도 시각을 보장하지 않습니다. 저장된 것을 먼저 보여 주면 잃는 것은 열고 나서 몇 초뿐이라 넣지 않았습니다. Android 15부터는 떠난 앱의 연결이 끊기므로, 그때 끊긴 받기는 실패로 적지 않습니다.
+- 끄는 설정은 주로 화면에 없을 때도 받거나 큰 파일을 받는 앱에 있었습니다. 우리는 그렇지 않아 지금은 넣지 않았습니다. **앱을 남에게 나눠 줄 때 다시 정합니다.** 누르지 않아도 출처 사이트에 IP 주소가 가기 때문입니다.
+- Poke Genie, Calcy IV, GO Hub가 언제 새로 받는지는 공개된 글에서 찾지 못했습니다.
+
+**확인한 것(2026-12-29).** 새 코드로 실제 출처에서 받아 봤습니다(임시 폴더). 처음에는 주소 13개가 모두 답했고 푼 크기로 1.5 MB였습니다. 5분 뒤 다시 물으니 9개는 바뀌지 않았다고 답했고(Bulbapedia 세 쪽 포함), 그런 답이 없는 이벤트 페이지 4개만 통째로 왔습니다. 하루에 받는 양은 이렇게 잰 값으로 셈한 것이고 실제 휴대폰에서 하루를 재지는 않았습니다. 안드로이드 앱은 서명된 출시용 빌드를 가상 휴대폰에서 켜고, 비행기 모드를 켜고 끄며 실제 출처에서 받아 봤습니다([android-app.md](android-app.md) 8.4). 아이폰 앱은 이 PC에서 돌릴 수 없어 확인하지 않았습니다([iphone-release.md](iphone-release.md) 5장).
+
+코드는 `boxscan/battle/sources.py`(간격, 실패한 뒤의 때), `boxscan/battle/refresher.py`(때가 되면 받기), `boxscan/gamedata/download.py`(바뀐 것만 받기), `boxscan/server/web/lists.js`(화면이 스스로 바뀌기)에 있습니다.
+
 ## Mac에서 한 번에 받기
 
 ```sh
 uv run --locked python -m boxscan reference update   # 기준 데이터, 약 20MB
-uv run --locked python -m boxscan raids update       # 보스 목록, 이벤트 달력, 출시 목록
+uv run --locked python -m boxscan raids update       # 보스 목록, 이벤트 달력, 리서치, 출시 목록
 uv run --locked python -m boxscan serve
 ```
+
+둘째 줄은 건너뛰어도 됩니다. `serve`가 켜지면서 없는 목록을 받습니다.
 
 포켓몬 이미지는 명령이 없고 화면에서 받습니다. 박스를 저장하고 보스 목록을 받은 뒤 `내 박스`·`레이드 추천`·`이벤트`에서 `포켓몬 이미지 받기`를 누릅니다. 박스에 있는 포켓몬, 보스 목록·이벤트 달력의 보스, `순위` 화면에 나오는 포켓몬만 받으므로, 박스가 늘거나 순위가 바뀌면 다시 누르면 됩니다(이미 받은 파일은 다시 받지 않습니다).
 
@@ -57,8 +106,9 @@ uv run --locked python -m boxscan serve
 | `raidboss.json` | https://pokemon-go-api.github.io/pokemon-go-api/api/raidboss.json |
 | `maxbattles.json` | https://pokemon-go-api.github.io/pokemon-go-api/api/maxbattles.json |
 
-- 출처: [pokemon-go-api](https://github.com/pokemon-go-api/pokemon-go-api). LeekDuck 레이드 보스 페이지와 Snacknap 맥스배틀 목록을 다시 정리한 자료이며, 하루 약 8번 갱신됩니다.
-- 최근 20개 버전을 남기고, 실패하면 이전 목록을 씁니다. 다른 공급원과의 비교는 README의 `지금 열린 레이드`에 있습니다.
+- 출처: [pokemon-go-api](https://github.com/pokemon-go-api/pokemon-go-api). LeekDuck 레이드 보스 페이지와 Snacknap 맥스배틀 목록을 다시 정리한 자료입니다. 하루 8번 새로 만들 계획이지만 실제로는 덜 돕니다(12월 22~29일에 하루 2.3번, 7월에는 5.2번).
+- 맥스배틀 목록(`maxbattles.json`)은 이 컴퓨터에 남은 20벌(12월 8~29일) 모두에서 비어 있었습니다. 저절로 받아도 채워지지 않습니다.
+- 최근 20개 버전을 남기고(휴대폰 앱은 목록마다 2개), 실패하면 이전 목록을 씁니다. 다른 공급원과의 비교는 README의 `지금 열린 레이드`에 있습니다.
 - 재배포 조건(2026-12-29 확인): 저장소에 사용권이 없고 `composer.json`에는 독점이라고 적혀 있습니다. 원천인 Snacknap의 약관은 긁어 가기를 금지합니다. 다시 나눠 줄 수 없는 것으로 봅니다.
 
 ### 이벤트 달력
