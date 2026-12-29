@@ -21,7 +21,7 @@ from starlette.testclient import TestClient
 from boxscan.battle import common, max_battle, raid
 from boxscan.box.box import BoxStore
 from boxscan.gamedata import level, reference
-from boxscan.scan import analysis
+from boxscan.scan import analysis, video
 from boxscan.scan import phone as scan_files
 from boxscan.server import phone
 from boxscan.server.app import create_app
@@ -315,6 +315,21 @@ class TakeTests(unittest.TestCase):
         self.assertEqual(call(phone.take, path=str(path))["new"], False)
         (row,) = json.loads(ask("GET", f"{self.home}api/scans")[2])["scans"]
         self.assertEqual((row["id"], row["filename"], row["individuals"], row["saved"]), (taken["id"], path.name, 2, 1))
+
+    def test_asked_between_two_steps_a_scan_is_still_being_read(self):
+        """2026-12-29: whoever asked after the unpacking and before the analysis was told that the scan is done and has
+        nothing in it. The app's list said so and asked no more, and the page would have done the same."""
+        seen, record = [], video.record_analysis
+
+        def asked_before(store, scan_id, *given, **named):
+            (row,) = json.loads(ask("GET", f"{self.home}api/scans")[2])["scans"]
+            page = json.loads(ask("GET", f"{self.home}api/scans/{scan_id}")[2])
+            seen.append((row["busy"], row["individuals"], page["status"], page["analysis"]["status"]))
+            record(store, scan_id, *given, **named)
+
+        with mock.patch.object(video, "record_analysis", asked_before):
+            self.read(call(phone.take, path=str(self.written()))["id"])
+        self.assertEqual(seen, [(True, None, "ready", "queued")])
 
     def test_a_backup_goes_out_of_the_app_and_comes_back(self):
         """How a box moves between the phone and the computer. A web view hands an app no body that is a file, so the

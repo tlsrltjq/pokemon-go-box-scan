@@ -339,6 +339,7 @@ class ApprovalApiTests(unittest.TestCase):
         self.store.create(self.scan_id, "합성.mp4")
         self.store.claim()
         self.store.finish(self.scan_id)
+        self.store.set_analysis(self.scan_id, "done")
         folder = self.store.root / self.scan_id
         folder.mkdir()
         individual = {"frames": [1, 2], "start_seconds": 0, "end_seconds": 2,
