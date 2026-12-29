@@ -305,16 +305,43 @@ class RoutesTests(unittest.TestCase):
         self.press("start")
         before = self.finish()["list"]
         out = before["items"][1]
-        self.press("leave-out", id=out["id"])
+        self.press("leave-out", id=out["id"], at=1)
         after = self.finish()["list"]
         self.assertEqual(after["items"][0], before["items"][0])
         self.assertNotIn(out["id"], [item["id"] for item in after["items"]])
-        self.assertEqual(after["left_out"], [{"id": out["id"], "label": out["label"]}])
+        self.assertEqual(after["left_out"], [{"id": out["id"], "label": out["label"], "steps": []}])
         back = self.press("leave-out", id=out["id"], out=False)
         self.assertIsNone(back["progress"])  # it is all there still
         self.assertEqual((back["list"]["items"], back["list"]["left_out"]), (before["items"], []))
-        self.press("leave-out", 404, id="nobody")
+        self.press("leave-out", 404, id="nobody", at=1)
+        self.press("leave-out", 404, id=out["id"], at=0)
+        self.press("leave-out", 404, id=out["id"])
         self.press("leave-out", 404, id=out["id"], out=False)
+        self.assertEqual(self.look()["list"], back["list"])
+
+        state = self.runs.kept(self.root)["lists"]["soon"]["state"]
+        later = {"id": out["id"], "label": "하나", "group": "now", "at": 2, "rest": None, "steps": ["레벨 30 → 40"],
+                 "upto": state["items"][1]["plan"]}  # an earlier item of it stays in the list
+        for notes, steps in (([later], ["레벨 30 → 40"]), ([later, {**later, "at": 1, "upto": None}], [])):
+            self.runs.set_state(self.root, "soon", {**state, "left_out": notes})
+            self.assertEqual(self.look()["list"]["left_out"], [{"id": out["id"], "label": "하나", "steps": steps}])
+
+    def test_who_was_left_out_stays_out_until_taken_back(self):
+        self.fill()
+        self.press("start")
+        out = self.finish()["list"]["items"][0]
+        self.press("leave-out", id=out["id"], at=0)
+        self.finish()
+        self.client.patch("/api/items", json={"stardust": 90_000})
+        self.press("start")
+        view = self.finish()["list"]
+        self.assertEqual((view["changed"], view["left_out"]),
+                         ([], [{"id": out["id"], "label": out["label"], "steps": []}]))
+        self.assertNotIn(out["id"], [item["id"] for item in view["items"]])
+        self.assertIsNotNone(self.press("leave-out", id=out["id"], out=False)["progress"])  # it is looked for again
+        view = self.finish()["list"]
+        self.assertEqual(view["left_out"], [])
+        self.assertIn(out["id"], [item["id"] for item in view["items"]])
 
     def test_one_is_left_out_while_the_list_is_being_made(self):
         self.fill()
@@ -323,7 +350,9 @@ class RoutesTests(unittest.TestCase):
         self.press("start")
         self.assertTrue(until(lambda: self.look()["progress"]["held"]))
         out = self.look()["list"]["items"][0]
-        self.assertIsNotNone(self.press("leave-out", id=out["id"])["progress"])
+        self.press("leave-out", 404, id=out["id"], at=1)
+        self.assertIsNotNone(self.look()["progress"])  # a press that is refused does not stop the list
+        self.assertIsNotNone(self.press("leave-out", id=out["id"], at=0)["progress"])
         found = self.finish()["list"]
         self.assertTrue(found["done"])
         self.assertNotIn(out["id"], [item["id"] for item in found["items"]])
@@ -346,7 +375,7 @@ class RoutesTests(unittest.TestCase):
         view = self.look()
         self.assertEqual(view["list"]["changed"], ["box", "resources", "settings", "bosses"])
         self.assertEqual(view["list"]["items"], self.look()["list"]["items"])
-        self.press("leave-out", 409, id=first["id"])
+        self.press("leave-out", 409, id=first["id"], at=0)
         self.press("start")
         self.assertEqual(self.finish()["list"]["changed"], [])
 
@@ -393,6 +422,19 @@ class RoutesTests(unittest.TestCase):
         refused = self.client.post(f"/p/{other}/api/growth/list/start", json={})
         self.assertEqual(refused.status_code, 409)
         self.assertIn("다른 프로필", refused.json()["detail"])
+        self.client.post(f"/p/{one}/api/growth/list/stop")
+        self.box = BoxStore(self.root / "profiles" / other)
+        self.fill()
+        self.runs.busy = lambda: False
+        self.client.post(f"/p/{other}/api/growth/list/start", json={})
+        self.assertTrue(until(lambda: not self.runs.running))
+        done = self.client.get(f"/p/{other}/api/growth/list").json()
+        self.runs.busy = lambda: True
+        self.client.post(f"/p/{one}/api/growth/list/start", json={})
+        refused = self.client.post(f"/p/{other}/api/growth/list/leave-out",
+                                   json={"id": done["list"]["items"][0]["id"], "at": 0})
+        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(self.client.get(f"/p/{other}/api/growth/list").json(), done)  # nothing is cut off
         self.client.delete("/api/profiles/unknown")
         self.assertTrue(self.runs.running)
         self.assertEqual(self.client.delete(f"/api/profiles/{one}").status_code, 200)

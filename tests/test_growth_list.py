@@ -122,6 +122,19 @@ class PlanTests(unittest.TestCase):
         (way,) = self.ways(entry(1, charged=(compare.FRUSTRATION,), shadow=True))
         self.assertEqual(way.chargeds, [compare.FRUSTRATION])
 
+    def test_an_attack_that_the_game_data_does_not_know_takes_no_part(self):
+        plain = self.price(entry(1), charged=("BLADE",))
+        for known_at, moves in enumerate((["WAVE", None], [None, "WAVE"], ["WAVE", "NEWER_THAN_THE_DATA"])):
+            with self.subTest(moves):  # misread, mistyped, or new in the game
+                one = entry(1)
+                one["moves"]["charged"] = [{"name": "?", "move_id": move} for move in moves]
+                (way,) = self.ways(one)
+                self.assertEqual(way.own(), ("SPLASH_FAST", ("WAVE",)))
+                self.assertEqual(self.price(one, charged=("BLADE",)), plain)
+                plan = Plan("id1", "물몬", "Normal", 30.0, "SPLASH_FAST", ("BLADE",))
+                self.assertEqual(growth_plans.steps(self.data, one, plan, []),
+                                 ["레벨 20 → 30", "스페셜 기술 파도 → 잎날"])
+
     def test_a_mega_counts_once_it_has_been_one(self):
         self.data.temp_stats = {2: {"MEGA": BaseStats(2, "Wave", "Mega", 250, 180, 200)}}
         self.data.types["2|MEGA"] = ["WATER"]
@@ -177,7 +190,16 @@ class PurseTests(unittest.TestCase):
         self.assertEqual(purse.left, {"stardust": 128_603, "rare_candy": 10, "fast_tm": 10, "charged_tm": 0})
         self.assertEqual(purse.assumed, {"rare_candy", "fast_tm"})
         self.assertEqual((purse.candy("뮤츠"), purse.candy("이상해씨")), (0, 20))
-        self.assertEqual(Purse(record(stardust=30_000), keep=50_000).left["stardust"], 0)
+
+    def test_what_is_to_be_kept_is_saved_up_for_too(self):
+        purse = Purse(record(stardust=178_603), keep=200_000)
+        tm, grow = Price(0, 0, "뮤츠", 0, 0, 1.0, []), Price(44_000, 0, "뮤츠", 0, 0, 0, [])
+        self.assertEqual(purse.missing(tm), {})  # takes no stardust
+        purse.pay(tm)
+        self.assertEqual(purse.missing(grow), {"stardust": 65_397})
+        self.assertEqual(purse.bill(grow)[0]["missing"], 65_397)
+        purse.pay(grow, rare=False)
+        self.assertEqual(purse.missing(grow), {"stardust": 44_000})  # by then there are 200,000 again
 
     def test_rare_candy_fills_up_only_what_can_be_paid_at_once(self):
         purse = Purse(record({"뮤츠": 40}, stardust=100_000, rare_candy=30))
@@ -412,25 +434,68 @@ class ListTests(unittest.TestCase):
         self.assertEqual([done for stage, done, *_ in heard if stage == "item"],
                          list(range(1, len(self.state["items"]) + 1)))
 
+    def test_an_attack_that_is_not_known_spoils_nothing(self):
+        plain = [{**one, "moves": {**one["moves"], "charged": one["moves"]["charged"][:1]}} for one in self.entries]
+        odd = [{**one, "moves": {**one["moves"], "charged": [*one["moves"]["charged"],
+                                                             {"name": "모르는기술", "move_id": None}]}} for one in plain]
+        self.assertEqual(told(make(self.data, odd, self.bosses, resources=self.resources)),
+                         told(make(self.data, plain, self.bosses, resources=self.resources)))
+
     def test_one_left_out_makes_room_for_the_next(self):
         who = self.state["items"][1]["plan"]["who"]
-        cut = growth_list.without(self.state, who)
+        cut = growth_list.without(self.state, who, 1)
         self.assertEqual(told(cut), told(self.state)[:1])
         less = make(self.data, self.entries, self.bosses, cut, self.resources)
         self.assertNotIn(who, [item["plan"]["who"] for item in less["items"]])
         self.assertGreater(len(less["items"]), 1)
         self.assertEqual([note["label"] for note in less["left_out"]], [self.state["items"][1]["label"]])
         self.assertEqual(growth_list.with_again(less, who), self.state)  # at once, and just as it was
-        with self.assertRaises(KeyError):
-            growth_list.without(self.state, "nobody")
+        for wrong, at in (("nobody", 1), (who, 0), (who, len(self.state["items"])), (who, -1)):
+            with self.subTest((wrong, at)), self.assertRaises(KeyError):
+                growth_list.without(self.state, wrong, at)
         with self.assertRaises(KeyError):
             growth_list.with_again(self.state, who)
+
+    def test_a_later_item_of_the_same_one_is_left_out_alone(self):
+        data, entries, bosses = world(5, 16, 16)
+        state = json.loads(json.dumps(make(data, entries, bosses)))
+        whom = [item["plan"]["who"] for item in state["items"]]
+        self.assertEqual((whom[0], whom.count(whom[0])), (whom[2], 2))  # other attacks first, then a higher level
+        less = json.loads(json.dumps(make(data, entries, bosses, growth_list.without(state, whom[2], 2))))
+        self.assertEqual(told(less)[:2], told(state)[:2])
+        self.assertNotIn(whom[2], [item["plan"]["who"] for item in less["items"][2:]])
+        # A new list goes as far with it, and no further.
+        new = growth_list.anew(less, entries)
+        self.assertEqual((new["left_out"][0]["upto"], new["left_out"][0]["steps"]),
+                         (state["items"][0]["plan"], state["items"][2]["steps"]))
+        self.assertEqual(told(json.loads(json.dumps(make(data, entries, bosses, new)))), told(less))
+        none = growth_list.without(less, whom[0], 0)  # and now the first one as well
+        self.assertEqual((none["items"], [(note["at"], note["upto"]) for note in none["left_out"]]),
+                         ([], [(2, state["items"][0]["plan"]), (0, None)]))
+        self.assertEqual([note["upto"] for note in growth_list.anew(none, entries)["left_out"]], [None])
+        made = make(data, entries, bosses, json.loads(json.dumps(none)))
+        self.assertNotIn(whom[0], [item["plan"]["who"] for item in made["items"]])
+        self.assertEqual(growth_list.with_again(none, whom[0]), less)  # back in the order in which they went
+        self.assertEqual(growth_list.with_again(less, whom[0]), state)
+
+    def test_who_was_left_out_stays_out_of_a_new_list(self):
+        first, second = (self.state["items"][n]["plan"]["who"] for n in (0, 1))
+        cut = growth_list.without(growth_list.without(self.state, second, 1), first, 0)
+        here = [one for one in self.entries if one["id"] != first]  # the first one is no longer in the box
+        new = growth_list.anew(cut, here)
+        self.assertEqual({**new, "left_out": []}, growth_list.new_state())
+        self.assertEqual([(note["id"], note["at"], note["group"], note["rest"]) for note in new["left_out"]],
+                         [(second, 0, "now", None)])
+        self.assertEqual(growth_list.with_again(new, second), growth_list.new_state())
+        made = make(self.data, here, self.bosses, new, self.resources)
+        self.assertTrue(made["items"])
+        self.assertNotIn(second, [item["plan"]["who"] for item in made["items"]])
 
     def test_an_earlier_one_comes_back_where_it_was(self):
         first, second = (self.state["items"][n]["plan"]["who"] for n in (0, 1))
         self.assertNotEqual(first, second)
         run = lambda state: make(self.data, self.entries, self.bosses, json.loads(json.dumps(state)), self.resources)
-        without_both = run(growth_list.without(run(growth_list.without(self.state, second)), first))
+        without_both = run(growth_list.without(run(growth_list.without(self.state, second, 1)), first, 0))
         back = growth_list.with_again(without_both, second)
         self.assertEqual((back["items"], back["done"], back["group"]), ([], False, "now"))
         self.assertEqual([(note["id"], note["at"], note["rest"]) for note in back["left_out"]], [(first, 0, None)])
@@ -460,6 +525,26 @@ class ListTests(unittest.TestCase):
         state = make(self.data, self.entries[:3], self.bosses, resources=self.resources)
         self.assertTrue(state["done"])
         self.assertTrue(state["items"])
+
+
+class LimitTests(unittest.TestCase):
+    def test_what_leads_as_far_as_the_limit(self):
+        data = small()
+        within = lambda one, limit, *change: growth_list._within(
+            Plan("id1", *limit), next(way for way in growth_plans.ways_of(data, one, 40) if way.species == limit[0]),
+            *change)
+        fast, itself, grown = "SPLASH_FAST", entry(1), entry(1, "아기물몬", charged=("PUNCH",))
+        limit = "물몬", "Normal", 30.0, fast, ("BLADE",)
+        for change, expected in (((30.0, fast, ("BLADE",)), True), ((20.0, fast, ("BLADE",)), True),
+                                 ((30.0, fast, ("WAVE",)), True), ((35.0, fast, ("BLADE",)), False),
+                                 ((30.0, "LEAF_FAST", ("BLADE",)), False), ((30.0, fast, ("PUNCH",)), False)):
+            with self.subTest(change):
+                self.assertEqual(within(itself, limit, *change), expected)
+        self.assertTrue(within(grown, limit, 30.0, fast, ("BLADE",)))
+        self.assertFalse(within(grown, limit, 30.0, fast, ("WAVE",)))  # its attacks are gone when it has evolved
+        _, evolved = growth_plans.ways_of(data, grown, 40)
+        self.assertFalse(growth_list._within(Plan("id1", "아기물몬", "Normal", 40.0, fast, ("PUNCH",)), evolved, 40.0,
+                                             fast, ("PUNCH",)))  # only stronger, not evolved
 
 
 class ReasonTests(unittest.TestCase):

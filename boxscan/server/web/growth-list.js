@@ -29,7 +29,12 @@ const numberInputs = new Map();  // "stardust" or "candy:딥상어동" -> its in
 const cards = new Map();  // rank -> { text, node }: a card that did not change stays as it is, opened or not
 let listView = null;
 let nextLook = null;
-let presses = 0;  // an answer to a look from before a press is out of date
+let missed = false;  // the last look had no answer
+let turn = Promise.resolve();  // see inTurn
+let unanswered = 0;  // presses and changed fields that wait for their answer
+let answers = 0;  // the answer to a look from before one of these is out of date
+let troubles = 0;
+let resting = 0;  // presses on buttons that wait for their answer
 let screenLock = null;
 
 const nameOf = label => label.split(" (")[0];
@@ -38,22 +43,52 @@ const amount = value => value.toLocaleString("ko-KR");
 // ---------------------------------------------------------------- asking and answering
 
 async function askList(path = "", method = "GET", body = null) {
-  return jsonResponse(await fetch(`api/growth/list${path}`, body === null ? { method } : {
-    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  const answer = await fetch(`api/growth/list${path}`, body === null ? { method } : {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  if (!answer) throw new Error("앱이 대답하지 않습니다. 앱이 켜져 있는지 확인해 주세요.");  // the browser's text is English
+  return jsonResponse(answer);
 }
 
-// A press: the buttons rest until the answer is there, and what went wrong is said next to them.
-async function pressed(work, done = () => "") {
+// Presses and changed fields are answered one after the other, each on top of what the one before has left. Behind one
+// that was refused the rest is not done: the user reads why first. Tells whether it went well.
+function inTurn(work, done = () => "") {
+  const before = troubles;
+  unanswered += 1;
+  clearTimeout(nextLook);
+  const mine = turn.then(async () => {
+    let view = null, trouble = null;
+    if (before === troubles) {
+      try {
+        view = await work();
+      } catch (error) {
+        trouble = error;
+        troubles += 1;
+        // Refused for what has changed since the page was filled: that is shown next to the reason.
+        if ([404, 409].includes(error.status)) view = await askList().catch(() => null);
+      }
+    }
+    unanswered -= 1;
+    answers += 1;
+    if (view) showList(view);
+    else if (listView?.progress) lookAgain();
+    if (trouble) tell(makerStatus, trouble.message);
+    else if (view) tell(makerStatus, done());
+    return Boolean(view && !trouble);
+  });
+  turn = mine.catch(() => {});
+  return mine;
+}
+
+// A press on a button: all of them rest until the answer is there. A changed field does not make them rest: it is saved
+// when it is left, often by the very tap on a button, and that tap would be lost.
+async function pressed(work, done) {
   const buttons = [...maker.querySelectorAll("button")].filter(button => !button.disabled);
   buttons.forEach(button => { button.disabled = true; });
-  presses += 1;
+  resting += 1;
   try {
-    showList(await work());
-    tell(makerStatus, done());
-  } catch (error) {
-    tell(makerStatus, error.message);
-    if (listView?.progress) lookAgain();
+    return await inTurn(work, done);
   } finally {
+    resting -= 1;
     buttons.forEach(button => { button.disabled = false; });
     if (listView) showButtons();
   }
@@ -62,22 +97,31 @@ async function pressed(work, done = () => "") {
 function lookAgain(after = 1000) {
   clearTimeout(nextLook);
   nextLook = setTimeout(async () => {
-    if (document.hidden) return;  // see visibilitychange below
-    const asked = presses;
+    if (document.hidden || unanswered) return;  // see visibilitychange below; an answer looks again by itself
+    const asked = answers;
+    let view = null, trouble = null;
     try {
-      const view = await askList();
-      if (asked !== presses) return;
-      showList(view);
-      if (!view.progress) makerStatus.textContent = view.list?.done && !view.said ? "다 뽑았습니다." : "";
+      view = await askList();
     } catch (error) {
-      makerStatus.textContent = error.message;
-      if (asked === presses) lookAgain(5000);
+      trouble = error;
     }
+    if (unanswered || asked !== answers) return;
+    if (trouble) {
+      makerStatus.textContent = trouble.message;
+      lookAgain(5000);
+    } else {
+      const ended = listView?.progress && !view.progress;
+      showList(view);
+      // Stopped in another window before it had an item: the list from before is back.
+      if (ended) makerStatus.textContent = view.list?.done && !view.list.changed.length && !view.said ? "다 뽑았습니다." : "";
+      else if (missed) makerStatus.textContent = "";
+    }
+    missed = Boolean(trouble);
   }, after);
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && listView?.progress) lookAgain(0);
+  if (!document.hidden && (!listView || listView.progress)) lookAgain(0);
 });
 
 // A phone's screen would go dark in the middle, and the calculation waits for as long as nobody looks at the app.
@@ -97,14 +141,17 @@ function numberField(key, label, value, assumed, save) {
   if (!input) {
     const box = field(label, key, "", { inputmode: "numeric", maxlength: "13" });
     input = box.querySelector("input");
-    input.addEventListener("change", () => pressed(async () => {
-      await save(input.value.replace(/[\s,]/g, ""));
-      return askList();
-    }));
+    input.addEventListener("change", () => {
+      const text = input.value.replace(/[\s,]/g, "");  // as it is now, not when its turn comes
+      inTurn(async () => {
+        await save(text);
+        return askList();
+      });
+    });
     numberInputs.set(key, input);
   }
   input.placeholder = `모름 → ${amount(assumed)}`;
-  if (document.activeElement !== input) input.value = value == null ? "" : amount(value);
+  if (document.activeElement !== input && !unanswered) input.value = value == null ? "" : amount(value);
   return input.closest(".field");
 }
 
@@ -122,15 +169,17 @@ function showSettings() {
     capSelect.append(...caps.map(cap => element("option", { value: cap }, `${cap}까지`)));
     keepSelect.append(...keeps.map(keep => element("option", { value: keep }, keep ? `${amount(keep)} 남기기` : "남기지 않기")));
   }
-  goalBox.querySelector(`[value=${settings.goal}]`).checked = true;
-  capSelect.value = settings.cap;
-  keepSelect.value = settings.keep;
+  if (!unanswered) {  // else one of them may just have been changed
+    goalBox.querySelector(`[value=${settings.goal}]`).checked = true;
+    capSelect.value = settings.cap;
+    keepSelect.value = settings.keep;
+  }
   const owned = resources.map(({ key, name, value, assumed }) => numberField(key, name, value, assumed,
     text => patch("api/items", { [key]: text })));
   if (!ownedBox.children.length) ownedBox.append(...owned);
-  const candies = (list?.candies ?? []).map(({ family, candy, xl, energy, energy_kind }) =>
+  const candies = (list?.candies ?? []).map(({ family, candy }) =>
     numberField(`candy:${family}`, `${family} 사탕`, candy, listView.assumed_candy,
-      text => patch(`api/candies/${encodeURIComponent(family)}`, { candy: text, xl, energy, energy_kind })));
+      text => patch(`api/candies/${encodeURIComponent(family)}`, { candy: text })));
   if (candies.length !== candyBox.children.length || candies.some((node, at) => candyBox.children[at] !== node)) {
     candyBox.replaceChildren(...candies);
   }
@@ -142,16 +191,14 @@ function showSettings() {
   maker.querySelectorAll("input, select").forEach(node => { node.disabled = Boolean(progress); });
 }
 
-function saveSettings(change) {
-  return pressed(() => askList("/settings", "PUT", { ...listView.settings, ...change }));
-}
+const saveSettings = change => () => askList("/settings", "PUT", { ...listView.settings, ...change });
 
-goalBox.addEventListener("change", event => saveSettings({ goal: event.target.value }));
-capSelect.addEventListener("change", () => saveSettings({ cap: Number(capSelect.value) }));
-keepSelect.addEventListener("change", () => saveSettings({ keep: Number(keepSelect.value) }));
+goalBox.addEventListener("change", event => inTurn(saveSettings({ goal: event.target.value })));
+capSelect.addEventListener("change", () => inTurn(saveSettings({ cap: Number(capSelect.value) })));
+keepSelect.addEventListener("change", () => inTurn(saveSettings({ keep: Number(keepSelect.value) })));
 maker.querySelector("#maker-reset").addEventListener("click", () => {
   const { cap, keep } = listView.defaults;
-  saveSettings({ cap, keep });
+  pressed(saveSettings({ cap, keep }));
 });
 
 // ---------------------------------------------------------------- the button, and how far it is
@@ -161,7 +208,7 @@ function showButtons() {
   const changed = list?.changed.length > 0;
   const halfway = list && !list.done && !changed;
   startButton.hidden = Boolean(progress);
-  startButton.disabled = Boolean(blocked || empty);
+  startButton.disabled = Boolean(blocked || empty || resting);
   startButton.textContent = !list ? "육성 목록 뽑기" : halfway ? "이어서 뽑기" : changed ? "지금 상태로 다시 뽑기" : "다시 뽑기";
   startButton.classList.toggle("secondary", Boolean(list && !halfway && !changed));
   anewButton.hidden = Boolean(progress) || !halfway;
@@ -181,10 +228,10 @@ function showProgress() {
     : `몇 분 걸릴 수 있습니다. 확인이 끝난 것부터 하나씩 나옵니다.${IN_APP ? " 앱을 보고 있는 동안에만 계산합니다." : ""}`;
 }
 
-startButton.addEventListener("click", () => {
-  const again = listView.list?.done && !listView.list.changed.length;
-  pressed(() => askList("/start", "POST", { anew: Boolean(again) }));
-});
+startButton.addEventListener("click", () => pressed(() => {
+  const { list } = listView;
+  return askList("/start", "POST", { anew: Boolean(list?.done && !list.changed.length) });
+}));
 anewButton.addEventListener("click", () => pressed(() => askList("/start", "POST", { anew: true })));
 maker.querySelector("#maker-stop").addEventListener("click", () => pressed(() => askList("/stop", "POST"), () => {
   const { list } = listView;
@@ -220,8 +267,9 @@ function listCard(item, rank) {
     .map(row => `${row.what} ${amount(row.missing)}${row.what === "별의모래" ? "" : "개"}`).join(", ");
   const leaveOut = element("button", { type: "button", class: "secondary small" }, "빼기");
   leaveOut.addEventListener("click", async () => {
-    await pressed(() => askList("/leave-out", "POST", { id: item.id }));
-    bringIntoSight([...listBox.querySelectorAll(".growth-goal")].at(-1) ?? maker, "end");  // what follows it is looked for
+    const well = await pressed(() => askList("/leave-out", "POST", { id: item.id, at: rank - 1 }));
+    // What follows it is looked for. When it was refused, the reason is in sight.
+    if (well) bringIntoSight([...listBox.querySelectorAll(".growth-goal")].at(-1) ?? maker, "end");
   });
   const facts = [["할 일", item.steps.map(text => element("div", {}, text))], ["드는 것", item.bill.map(billRow)],
     ["모자란 것", short ? [element("div", { class: "growth-missing" }, short)] : []]];
@@ -279,10 +327,12 @@ function showItems() {
   unknown.hidden = !list.unknown.length;
   unknown.textContent = `보스를 아직 몰라 넣지 못한 레이드: ${list.unknown.join(", ")}`;
   listBox.querySelector("#maker-left-out-box").hidden = !list.left_out.length;
-  listBox.querySelector("#maker-left-out").replaceChildren(...list.left_out.map(({ id, label }) => {
+  listBox.querySelector("#maker-left-out").replaceChildren(...list.left_out.map(({ id, label, steps }) => {
     const back = element("button", { type: "button", class: "secondary small" }, "되돌리기");
     back.addEventListener("click", () => pressed(() => askList("/leave-out", "POST", { id, out: false })));
-    return element("li", {}, element("span", {}, label), back);
+    // Without steps it is left out altogether, else only from these on: an earlier item of it is still in the list.
+    return element("li", {}, element("span", {}, label, steps.length
+      ? element("small", {}, `이 단계부터: ${steps.join(", ")}`) : null), back);
   }));
   const stale = list.changed.length > 0;
   listBox.querySelectorAll(".growth-actions button, #maker-left-out button").forEach(button => { button.hidden = stale; });
@@ -300,4 +350,8 @@ function showList(view) {
   if (view.progress) lookAgain();
 }
 
-askList().then(showList, error => { makerStatus.textContent = error.message; });
+askList().then(showList, error => {
+  makerStatus.textContent = error.message;
+  missed = true;
+  lookAgain(5000);
+});

@@ -67,7 +67,7 @@ class Purse:
         noted = {key: (record["items"].get(key) or {}).get("value") for key in ASSUMED}
         self.assumed = {key for key, value in noted.items() if value is None}
         self.left = {key: ASSUMED[key] if value is None else value for key, value in noted.items()}
-        self.left["stardust"] = max(0, self.left["stardust"] - keep)
+        self.left["stardust"] -= keep  # below 0 while there is less than that: so much more has to be saved up
         self.candies = {family: row["candy"] for family, row in record["candies"].items() if row["candy"] is not None}
         self.noted = set(self.candies)
 
@@ -77,17 +77,18 @@ class Purse:
     def missing(self, price: Price, rare: bool = True) -> dict:
         """What the price takes beyond what is left. Rare candy stands in for candy only where that is enough to pay at
         once; who has to save up anyway is told of the candy itself (`rare` False)."""
-        short = {"stardust": price.stardust - self.left["stardust"],
+        short = {"stardust": price.stardust - self.left["stardust"] if price.stardust else 0,
                  "candy": price.lacking - (self.left["rare_candy"] if rare else 0),
                  "fast_tm": price.fast_tm - self.left["fast_tm"],
                  "charged_tm": price.charged_tm - self.left["charged_tm"]}
         return {key: round(value, 1) for key, value in short.items() if value > 0}
 
     def pay(self, price: Price, rare: bool = True) -> None:
-        """Takes the price out, as far as it is there."""
+        """Takes the price out, as far as it is there: what is missing will have been saved up by then."""
         for key, amount in (("stardust", price.stardust), ("rare_candy", price.lacking if rare else 0),
                             ("fast_tm", price.fast_tm), ("charged_tm", price.charged_tm)):
-            self.left[key] = max(0, round(self.left[key] - amount, 1))
+            if amount:
+                self.left[key] = max(0, round(self.left[key] - amount, 1))
         self.candies[price.family] = max(0, self.candy(price.family) - price.candy)
 
     def bill(self, price: Price, rare: bool = True) -> list[dict]:
@@ -134,11 +135,12 @@ class Way:
         return compare._level(self.entry)
 
     def own(self) -> tuple[str | None, tuple[str, ...]]:
-        """The attacks it has without a TM: none that is known after evolving."""
+        """The attacks it has without a TM: none that is known after evolving. One that the game data does not know
+        (misread, mistyped, or new) is left out, as the engine does."""
         if self.evolves:
             return None, ()
         fast, charged = growth._move_ids(self.entry)
-        return fast, tuple(charged)
+        return fast, tuple(move for move in charged if move in self.chargeds)
 
 
 def target(data, entry: dict, plan: Plan) -> dict:
@@ -226,7 +228,7 @@ def steps(data, entry: dict, plan: Plan, asked: list[dict]) -> list[str]:
         return out
     if plan.fast != fast:
         out.append(f"노말 기술 {name(fast)} → {name(plan.fast)}")
-    gone = [move for move in charged if move not in plan.charged]
+    gone = [move for move in charged if move not in plan.charged and find_move(data, move)]
     for old, new in zip(gone, [move for move in plan.charged if move not in charged]):
         out.append(f"스페셜 기술 {name(old)} → {name(new)}")
     return out

@@ -206,7 +206,9 @@ class GrowthRuns:
         if self._known[0] != box:
             self._known = (box, {})
         # Copies: what is kept changes only in keep(), and the list before stays until this one has something to show.
-        state = _copy(kept["lists"][goal]["state"]) if run.shown else growth_list.new_state()
+        before = kept["lists"].get(goal)
+        state = (_copy(before["state"]) if run.shown else growth_list.anew(before["state"], wish.entries) if before
+                 else growth_list.new_state())
         state["parties"] = dict(kept["parties"]["found"]) if kept["parties"]["of"] == box else {}
         about = {**wish.about, "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  "settings": wish.settings, "prints": wish.prints}

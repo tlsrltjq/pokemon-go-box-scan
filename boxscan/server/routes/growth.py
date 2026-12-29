@@ -77,14 +77,14 @@ def router(ctx: Context) -> Routes:
         items = [{"id": item["plan"]["who"], "state": reached[n], **{key: item[key] for key in SHOWN},
                   "places": [{**place, "dates": found["dates"].get(place["name"])} for place in item["places"]]}
                  for n, item in enumerate(state["items"])]
-        candies = []
-        for family in dict.fromkeys(row["family"] for item in items for row in item["bill"] if "family" in row):
-            row = record["candies"].get(family) or {}
-            candies.append({"family": family, "candy": row.get("candy"), "xl": row.get("xl"),
-                            "energy": row.get("energy"), "energy_kind": row.get("energy_kind")})
+        families = dict.fromkeys(row["family"] for item in items for row in item["bill"] if "family" in row)
+        candies = [{"family": family, "candy": (record["candies"].get(family) or {}).get("candy")}
+                   for family in families]
         return {**{key: found[key] for key in ("made_at", "settings", "box", "usable", "near", "far", "unknown")},
                 "done": state["done"], "changed": changed, "items": items, "candies": candies,
-                "left_out": [{"id": note["id"], "label": note["label"]} for note in state["left_out"]]}
+                # The last note of each one, which is the first to be taken back.
+                "left_out": [{"id": note["id"], "label": note["label"], "steps": note["steps"] if note["upto"] else []}
+                             for note in {note["id"]: note for note in state["left_out"]}.values()]}
 
     def view() -> dict:
         folder, record = ctx.profile_root(), ctx.box_of().candies()
@@ -144,23 +144,38 @@ def router(ctx: Context) -> Routes:
 
     @routes.post("/api/growth/list/leave-out")
     async def list_leave_out(request: Request):
-        """Takes one Pokémon out of the list, or back into it ("out": false), and looks for what comes in its place."""
+        """Takes the Pokémon of the item at the place "at" out of the list from there on, or one that was taken out back
+        into it ("out": false), and looks for what comes in its place. When it is refused, nothing has changed."""
         payload = await json_body(request)
-        change = growth_list.with_again if payload.get("out") is False else growth_list.without
+        who, at = str(payload.get("id")), payload.get("at")
 
-        def work() -> dict:
-            folder = ctx.profile_root()
-            runs.stop(folder, wait=True)
-            now = wish()
-            if not runs.goes_on(now):
-                raise HTTPException(409, "박스나 설정이 바뀌어 이 목록은 고칠 수 없습니다. 다시 뽑아 주세요.")
-            goal = now.settings["goal"]
+        def changed(state: dict) -> dict:
             try:
-                state = change(runs.kept(folder)["lists"][goal]["state"], str(payload.get("id")))
+                if payload.get("out") is False:
+                    return growth_list.with_again(state, who)
+                return growth_list.without(state, who, at if isinstance(at, int) else -1)
             except KeyError:
                 raise HTTPException(404, "목록에서 이 포켓몬을 찾지 못했습니다.") from None
+
+        def work() -> dict:
+            folder, now = ctx.profile_root(), wish()
+            goal, progress = now.settings["goal"], runs.progress(folder)
+            if progress and not progress["shown"]:
+                raise HTTPException(409, "목록을 새로 뽑는 중입니다. 첫 항목이 나온 뒤에 눌러 주세요.")
+            if not runs.goes_on(now):
+                raise HTTPException(409, "박스나 설정이 바뀌어 이 목록은 고칠 수 없습니다. 다시 뽑아 주세요.")
+            changed(runs.kept(folder)["lists"][goal]["state"])  # before the list is stopped for it
+            runs.stop(folder, wait=True)
+            before = runs.kept(folder)["lists"][goal]["state"]
+            state = changed(before)
             runs.set_state(folder, goal, state)
-            return view() if state["done"] else begin(now)
+            if state["done"]:
+                return view()
+            try:
+                return begin(now)
+            except HTTPException:  # another profile's list is being made
+                runs.set_state(folder, goal, before)
+                raise
         return await run_in_threadpool(work)
 
     return routes

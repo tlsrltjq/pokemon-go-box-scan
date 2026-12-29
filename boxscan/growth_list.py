@@ -84,13 +84,22 @@ def new_state() -> dict:
     return {"items": [], "group": NOW, "done": False, "left_out": [], "parties": {}, "checks": []}
 
 
-def without(state: dict, who: str) -> dict:
-    """The list with one Pokémon left out: what comes before it stays, the rest is to be looked for again. The note of
-    it keeps that rest."""
-    at = next((n for n, item in enumerate(state["items"]) if item["plan"]["who"] == who), None)
-    if at is None:
+def anew(state: dict, entries: list[dict]) -> dict:
+    """An empty list in place of this one. Whom the user left out stays out until taken back."""
+    here = {entry["id"]: entry for entry in entries if not entry.get("deleted")}
+    notes = {note["id"]: note for note in state["left_out"] if note["id"] in here}
+    return {**new_state(), "left_out": [{**note, "label": growth._label(here[who]), "group": NOW, "at": 0, "rest": None}
+                                        for who, note in notes.items()]}
+
+
+def without(state: dict, who: str, at: int) -> dict:
+    """The list without the item at this place, which is for `who`: what comes before stays, and the rest is to be
+    looked for again. The note of it keeps that rest, and how far an earlier item takes the same Pokémon (`upto`): so
+    far it may still go, in this list and in later ones."""
+    if not 0 <= at < len(state["items"]) or state["items"][at]["plan"]["who"] != who:
         raise KeyError(who)
-    note = {"id": who, **{key: state["items"][at][key] for key in ("label", "group")}, "at": at}
+    upto = next((item["plan"] for item in reversed(state["items"][:at]) if item["plan"]["who"] == who), None)
+    note = {"id": who, **{key: state["items"][at][key] for key in ("label", "group", "steps")}, "at": at, "upto": upto}
     cut = _cut(state, note)
     checked = len(cut["checks"])
     note["rest"] = {"items": state["items"][at:], "group": state["group"], "done": state["done"],
@@ -102,7 +111,7 @@ def with_again(state: dict, who: str) -> dict:
     """And back. The one that was left out last gives the very list that there was before; for an earlier one what
     comes after its place is looked for again."""
     notes = state["left_out"]
-    n = next((n for n, note in enumerate(notes) if note["id"] == who), None)
+    n = max((n for n, note in enumerate(notes) if note["id"] == who), default=None)  # the same one may be there twice
     if n is None:
         raise KeyError(who)
     others, rest = [*notes[:n], *notes[n + 1:]], notes[n]["rest"]
@@ -423,16 +432,17 @@ class Maker:
     def _estimate(self, board: Board, whom: Iterable[str]) -> None:
         """What every plan for these Pokémon would add at the boss, into the offers. A plan that adds nothing at the
         highest level adds nothing at a lower one either, so that one is asked first."""
-        seated, left_out = board.seated, {note["id"] for note in self.state["left_out"]}
+        seated, limits = board.seated, {note["id"]: note["upto"] for note in self.state["left_out"]}
         for who in whom:
             step()
-            for way in self.ways[who] if who not in left_out else []:
+            limit = _plan(limits[who]) if limits.get(who) else None
+            for way in self.ways[who] if limit or who not in limits else []:
                 if way.key not in board.near and who not in seated:
                     continue
                 for fast, charged in self._attacks(way):
                     as_it_is = (fast, charged) == way.own()
                     for level in sorted(way.bodies, reverse=True):
-                        if as_it_is and level == way.level:
+                        if as_it_is and level == way.level or limit and not _within(limit, way, level, fast, charged):
                             continue
                         units = board.units_of(self.data, way, level, fast, charged, always=who in seated)
                         value, team = board.crew.best(who, units)
@@ -557,9 +567,9 @@ class Maker:
     def _harmless(self, plan: Plan, board: Board) -> bool:
         """Whether the present party is still there with this change: growing somebody else takes nothing away, and
         neither does growing a member that keeps its attacks."""
-        entry = self.box[plan.who]
-        fast, charged = growth._move_ids(entry)
-        same = (plan.species, plan.fast, set(plan.charged)) == (entry["species"], fast, set(charged))
+        way = self.ways[plan.who][0]  # as itself
+        fast, charged = way.own()
+        same = (plan.species, plan.fast, set(plan.charged)) == (way.species, fast, set(charged))
         return same or plan.who not in board.seated
 
     def _best_twin(self, picked: Offer, others: list[Offer]) -> Offer:
@@ -672,6 +682,13 @@ class Maker:
             "steps": steps(self.data, entry, plan, price.asked), "bill": self.purse.bill(price, rare=group == NOW),
             "alike": above is not None and abs(above["score"] - score) <= ALIKE * above["score"],
             "places": places, "reason": reason(places)}
+
+
+def _within(limit: Plan, way: Way, level: float, fast: str, charged: tuple[str, ...]) -> bool:
+    """Whether a change leads to `limit` and not past it: everything is as it is now or as it would be there."""
+    own_fast, own_charged = way.own()
+    return (level <= limit.level and (not way.evolves or (way.species, way.form) == (limit.species, limit.form))
+            and fast in (own_fast, limit.fast) and set(charged) in (set(own_charged), set(limit.charged)))
 
 
 def _plan(raw: dict) -> Plan:
