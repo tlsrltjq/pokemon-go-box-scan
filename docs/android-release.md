@@ -41,7 +41,7 @@ keyPassword=정한 비밀번호
 
 ### 1.2 만들기
 
-앱에 들어가는 보스 목록과 일정은 빌드한 때의 것입니다. 먼저 새로 받습니다.
+앱에 들어가는 기준 데이터와 목록은 빌드한 때의 것입니다. 보스와 일정 같은 목록은 앱이 스스로 새로 받지만, 처음 켰을 때 인터넷이 없으면 이것이 보입니다. 먼저 새로 받습니다.
 
 ```sh
 uv run --locked python -m boxscan reference update
@@ -73,7 +73,7 @@ gradle -Psigning=/키를/둔/곳/boxscan-upload.properties -PgameData=/저장소
 python android/check_app.py --store android/app/build/outputs/bundle/release/app-release.aab
 ```
 
-박스나 게임 그림이 들어 있지 않은지, 인터넷 권한이 없는지, 서명과 문의처가 있는지, 16 KB 페이지에 맞는지, 글자를 읽는 부품이 빠지지 않았는지 봅니다. 걸린 것이 있으면 이름을 대고 1로 끝납니다.
+박스나 게임 그림이 들어 있지 않은지, 정해 둔 권한 말고 다른 것이 없는지, 앱에 든 라이브러리가 인터넷에 연결하지 못하게 막혀 있는지, 서명과 문의처가 있는지, 16 KB 페이지에 맞는지, 글자를 읽는 부품이 빠지지 않았는지 봅니다. 걸린 것이 있으면 이름을 대고 1로 끝납니다.
 
 그다음 **APK를 휴대폰에 깔아 스캔 한 번, 추천 하나를 직접 해 봅니다.** 출시용 빌드는 쓰지 않는 코드를 빼는 과정이 하나 더 있습니다. 2026-12-29에 바로 이 과정이 글자 읽기 부품을 빼서, 시험용 앱은 멀쩡한데 출시용 앱에서만 스캔이 시작되지 않았습니다. 지금은 고쳤고 `check_app.py`와 GitHub 검사가 같은 고장을 찾습니다. 라이브러리를 새 버전으로 바꾸면 다른 곳에서 같은 일이 생길 수 있습니다.
 
@@ -90,11 +90,12 @@ R8이 바꾼 이름을 원래 이름으로 되돌리는 표는 `android/app/buil
 | 본 것 | 값 |
 | --- | --- |
 | AAB(스토어에 올리는 것) | 36.9 MB |
-| APK(직접 까는 것. 두 가지 프로세서용이 다 들어 있음) | 70.1 MB |
+| APK(직접 까는 것. 두 가지 프로세서용이 다 들어 있음) | 70.2 MB |
 | 요즘 휴대폰(arm64) 한 대가 받는 크기 / 깔린 크기 | 약 22 MB / 약 45 MB (어림) |
 | 16 KB 페이지 | 컴파일된 파일 142개 모두 맞고, `zipalign -c -P 16 4`도 통과 |
 | 서명 | APK 서명 방식 v2, 시험용 키 |
-| 권한 | 알림, 화면을 받는 서비스 둘, 다른 앱 위에 표시, 네트워크 상태 보기(ML Kit이 넣음). **인터넷 권한은 없음** |
+| 권한 | 알림, 화면을 받는 서비스 둘, 다른 앱 위에 표시, **인터넷**(목록을 받는 데만 씀), 네트워크 상태 보기(ML Kit이 넣음) |
+| 앱이 연결한 곳 | 목록이 있는 네 곳뿐: `pokemon-go-api.github.io`, `raw.githubusercontent.com`, `leekduck.com`, `bulbapedia.bulbagarden.net` |
 | `check_app.py` | APK 통과. `--store`는 개인정보처리방침의 문의처가 비어 있다고만 함(2장 6번) |
 | 가상 휴대폰에 새로 깔아 써 보기 | 켜지고, 스캔·저장·백업 되돌리기·추천이 됨([android-app.md](android-app.md) 8.3) |
 
@@ -103,7 +104,7 @@ R8이 바꾼 이름을 원래 이름으로 되돌리는 표는 `android/app/buil
 | | 정할 것 | 추천 | 까닭 |
 | --- | --- | --- | --- |
 | 1 | 앱에 담을 게임 데이터 | **공개판은 사용권이 분명한 출처로 새로 만든다.** 개발이 더 필요하다. 지금 데이터는 자기 휴대폰에만 넣는다 | 지금 쓰는 게임 마스터·보스 목록·이벤트 달력에는 다시 나눠 줘도 된다는 허락이 없다(아래 표) |
-| 2 | 공개판이 새 보스 목록과 일정을 받는 방법 | **처음에는 목록 없이 낸다.** 보스는 사용자가 직접 고른다(지금도 된다) | 앱에 인터넷 권한이 없어 목록이 빌드한 날에 멈춘다. 인터넷 권한을 넣으면 지금의 원칙과 개인정보처리방침, Play의 신고 답이 모두 바뀐다 |
+| 2 | 공개판도 지금의 사이트에서 목록을 스스로 받게 할지 | **공개하기 전에 그 사이트들에 묻는다.** 답이 없으면 그 목록은 빼고 내고, 보스는 사용자가 직접 고른다(지금도 된다) | 앱이 목록을 스스로 받는 것은 사용자의 요청으로 2026-12-29에 넣었다([data-sources.md](data-sources.md#목록을-저절로-새로-받기)). 혼자 쓸 때와 달리 많은 사람의 앱이 함께 받으면 그 사이트의 부담이 된다. 분명한 허락이 있는 곳은 ScrapedDuck(출처 표시, 무료, 무광고)과 PvPoke(MIT)뿐이다(아래 표) |
 | 3 | 어디까지 나눠 줄지 | **자기 휴대폰 → Play 내부 테스트(100명까지) → 공개** 순서 | 게임 약관의 위험이 남아 있고(아래), 실제 휴대폰 시험이 먼저다 |
 | 4 | 게임 이름을 어디에 적을지 | 앱 이름은 `박스 스캔`만 쓰고, 설명 글에 한 번 적고, 비공식 앱이라고 밝힌다 | 관계가 있는 것처럼 보이면 내려갈 수 있다. 게임 그림과 로고는 쓰지 않는다 |
 | 5 | 앱 서명 키를 누가 갖나 | Google이 만들게 하고, 사용자는 업로드 키만 갖는다 | 업로드 키를 잃어도 다시 정할 수 있다. 지인에게는 Play에서 받은 APK만 준다. 키가 다르면 덮어 깔리지 않아 앱을 지워야 하고, 그러면 박스도 지워진다 |
@@ -156,7 +157,7 @@ R8이 바꾼 이름을 원래 이름으로 되돌리는 표는 `android/app/buil
 
 Android 14 이상을 대상으로 하는 앱은 포그라운드 서비스마다 신고합니다. 이 앱의 것은 화면 공유(`mediaProjection`) 하나입니다.
 
-- **하는 일:** 사용자가 `스캔 시작`을 누르고 Android의 화면 공유 창에서 허락하면, 사용자가 고른 앱의 화면에서 글자와 막대를 이 휴대폰 안에서 읽어 목록으로 만듭니다. 화면은 휴대폰 밖으로 보내지 않습니다. 앱에 인터넷 권한이 없습니다. 읽는 동안 알림이 떠 있고, 알림의 `중지하고 저장`으로 언제든 멈춥니다. 10분이 지나면 스스로 끝납니다.
+- **하는 일:** 사용자가 `스캔 시작`을 누르고 Android의 화면 공유 창에서 허락하면, 사용자가 고른 앱의 화면에서 글자와 막대를 이 휴대폰 안에서 읽어 목록으로 만듭니다. 화면은 휴대폰 밖으로 보내지 않습니다. 앱은 게임의 공개된 목록을 받을 때만 인터넷을 쓰고, 화면을 읽는 동안에는 그것도 하지 않습니다. 읽는 동안 알림이 떠 있고, 알림의 `중지하고 저장`으로 언제든 멈춥니다. 10분이 지나면 스스로 끝납니다.
 - **늦게 시작되거나 끊기면:** 그동안 넘긴 화면을 읽지 못해 사용자가 처음부터 다시 보여 줘야 합니다. 읽은 데까지는 저장됩니다.
 - **용도:** 화면 투영이나 녹화에 해당하는 것을 고르고, 설명에 "기기 안에서 글자만 읽음"을 적습니다. 화면을 읽기만 하는 앱을 이 용도로 인정하는지는 Google의 글에서 찾지 못했습니다.
 - **영상(필수):** `스캔 시작` → 알림 허용 → Android의 화면 공유 창 → 다른 앱의 화면을 읽는 모습과 떠 있는 알림 → 알림에서 멈추기 → 읽은 결과. 게임 화면 대신 지어낸 화면으로 찍습니다.
@@ -167,7 +168,7 @@ Android 14 이상을 대상으로 하는 앱은 포그라운드 서비스마다 
 
 | 물음 | 답 |
 | --- | --- |
-| 데이터 보안 | 수집하는 데이터 없음, 공유하는 데이터 없음. 모든 처리를 기기 안에서 하고, 사용자가 직접 고른 공유만 밖으로 나간다 |
+| 데이터 보안 | 수집하는 데이터 없음, 공유하는 데이터 없음. 모든 처리를 기기 안에서 하고, 사용자가 직접 고른 공유만 밖으로 나간다. Play가 말하는 수집은 앱의 데이터를 기기 밖으로 보내는 것이고, 이 앱은 공개된 파일을 받기만 한다. 받을 때 그 사이트가 IP 주소를 보게 되지만 앱은 그것을 쓰지 않는다. IP 주소는 어떻게 쓰는지에 따라 답한다고 되어 있으니(G10787469), 내기 전에 그 문답을 한 번 더 읽는다 |
 | 광고, 광고 ID | 없음 |
 | 로그인이 필요한 부분 | 없음 |
 | 대상 연령 | 18세 이상 |
@@ -176,7 +177,7 @@ Android 14 이상을 대상으로 하는 앱은 포그라운드 서비스마다 
 
 심사하는 사람은 게임을 하지 않으므로 써 보는 방법을 영어로 적습니다.
 
-> Box Scan has no accounts and does not use the internet. To see it work without the game: (1) Open the sample video from the link below full screen in any player. (2) In Box Scan tap "스캔 시작" (Start scan) and choose the player, or the entire screen, in Android's window. (3) Play the video. (4) Pull down the notification and tap "중지하고 저장" (Stop and save). The Pokémon that were read open in the app, each with a button that saves it. A scan can also be made from the same video without sharing the screen: "녹화한 영상에서 읽기" (Read from a recording). Everything stays on the phone.
+> Box Scan has no accounts. It uses the internet only to download public lists of current raid bosses and events; nothing is uploaded. To see it work without the game: (1) Open the sample video from the link below full screen in any player. (2) In Box Scan tap "스캔 시작" (Start scan) and choose the player, or the entire screen, in Android's window. (3) Play the video. (4) Pull down the notification and tap "중지하고 저장" (Stop and save). The Pokémon that were read open in the app, each with a button that saves it. A scan can also be made from the same video without sharing the screen: "녹화한 영상에서 읽기" (Read from a recording). Everything that is read stays on the phone.
 
 ### 스토어 글
 
@@ -191,7 +192,7 @@ Android 14 이상을 대상으로 하는 앱은 포그라운드 서비스마다 
 > • 내 박스로 레이드와 맥스배틀 파티를 계산합니다.
 > • 엑셀 파일로 내보내고, 백업 파일로 옮깁니다.
 >
-> 로그인, 광고, 서버가 없습니다. 앱에 인터넷 권한이 없어 읽은 것이 휴대폰 밖으로 나가지 않습니다. 게임을 조작하지 않고 게임 계정에 접속하지 않습니다.
+> 로그인, 광고, 서버가 없습니다. 인터넷은 지금 열린 보스와 이벤트 목록을 받을 때만 쓰고, 읽은 것은 휴대폰 밖으로 보내지 않습니다. 게임을 조작하지 않고 게임 계정에 접속하지 않습니다.
 >
 > 권한: 화면 공유(스캔할 때마다 묻습니다), 알림(선택), 다른 앱 위에 표시(스캔하는 동안 작은 창을 띄웁니다. 끌 수 있습니다).
 >
