@@ -116,7 +116,7 @@ class ScanWriter private constructor(
         barFile = FileOutputStream(File(folder, ScanFile.BARS), left != null)
         saveManifest()
         if (left != null) {
-            left.unread.forEach(::read)
+            read(left.unread)
             review()
         }
     }
@@ -222,16 +222,16 @@ class ScanWriter private constructor(
         unsaved = 0
         savedCopy = copy
         saved += 1
-        read(frame)
+        read(listOf(frame))
         measure { it.textWaiting = max(it.textWaiting, unread.size) }
         review()
     }
 
-    /** One more picture whose text is to be read. */
-    private fun read(frame: Int) {
-        unread.add(frame)
-        toRead.add(frame)
-        textQueue.execute(::readNewest)
+    /** More pictures whose text is to be read. All of them wait before one is begun, so that this is the newest. */
+    private fun read(numbers: List<Int>) {
+        unread += numbers
+        toRead += numbers
+        repeat(numbers.size) { textQueue.execute(::readNewest) }
     }
 
     /** On the text's thread, once for every picture. */
