@@ -172,10 +172,13 @@ final class DataFolderTests: XCTestCase {
         try write("a list", "data/downloads/raidboss.json")
         try write("when they came", "data/lists.json")
         try write("a result", "data/raid-bosses/cache/saved.json")
-        // An older build of the app has left the boss lists out as a whole.
-        var bosses = root.appendingPathComponent("data/raid-bosses"), mark = URLResourceValues()
-        mark.isExcludedFromBackup = true
-        try bosses.setResourceValues(mark)
+        // An older build of the app has left the boss lists out as a whole. Its mark is copied from a folder that has
+        // one: when macOS is asked to set it, it does so a second time a moment later, and a mark that was taken away
+        // in between is there again for up to 0.4 s, or for good. On a phone the mark is as old as that build.
+        let marked = root.appendingPathComponent("data/reference").path
+        let bosses = root.appendingPathComponent("data/raid-bosses").path
+        XCTAssertEqual(copyfile(marked, bosses, nil, copyfile_flags_t(COPYFILE_XATTR)), 0)
+        XCTAssertEqual(try excluded("data/raid-bosses"), true)
         XCTAssertEqual(try data.plant(first).change, .nothing)
         for path in ["", "/profiles", "/profiles.json", "/raid-bosses", "/raid-bosses/max-tiers.json"] {
             XCTAssertEqual(try excluded("data" + path), false, path)
