@@ -195,6 +195,15 @@ def prepare(data, entries: list[dict], candies: dict, step: dict, limit: int = R
             "incomplete": incomplete, "other_form": other_form}
 
 
+def report(data, entries: list[dict], boss: tuple) -> dict:
+    """The recommendation at one boss by the user's rules: alone, back in ten seconds after all have fainted, with one
+    that has mega evolved before (docs/growth-analysis.md 1)."""
+    species, tier, form, temp, shadow = boss
+    options = {"shadow": {}, "compare_shadow": False} if shadow else {}
+    return raid.recommend(data, entries, species, tier, form, temp, mega="evolved" if data.temp_boosts else "off",
+                          trainers=1, rejoin_delay_s=10, compare_mega=False, compare_loop=False, **options)
+
+
 def _value(report: dict) -> float:
     """Damage within the time limit in % of the boss's HP; a boss beaten early counts for more than 100."""
     boss, limit = report["boss"], report["time_limit_s"]
@@ -231,14 +240,11 @@ def _fight(boss: tuple) -> dict:
     weaker at 메가대여르 while 07 was the picked one, 2026-12-23), or the rival fights there in its old role.
     One that is at its target already changes nothing."""
     data, entries, groups = _shared
-    species, tier, form, temp, shadow = boss
-    options = {"shadow": {}, "compare_shadow": False} if shadow else {}
 
     def play(box):
-        report = raid.recommend(data, box, species, tier, form, temp, mega="evolved", trainers=1, rejoin_delay_s=10,
-                                compare_mega=False, compare_loop=False, **options)
-        return {"value": _value(report) if report["result"] else 0.0,
-                "party": [member["id"] for member in report["party"]]}
+        found = report(data, box, boss)
+        return {"value": _value(found) if found["result"] else 0.0,
+                "party": [member["id"] for member in found["party"]]}
 
     def grown(target):
         return [target if entry["id"] == target["id"] else entry for entry in box]
