@@ -1,10 +1,10 @@
 """육성 목표: a ranked list of what to grow, kept with the box and checked against the saved entries.
 
 The list is made outside the app: by the user's own AI assistant from the AI export, or with Claude following
-docs/growth-analysis.md. The app calls no AI and does not calculate the plan (CLAUDE.md); it only keeps the list
-and tells which goals the box has reached. A goal names box entries and what each should become (species, level,
-moves). Once every entry is there, the goal is done: a rescan or an edit that reaches it takes it off the open
-list without anyone ticking it. Nothing here changes an entry.
+docs/growth-analysis.md. This list is not calculated here (what the app itself suggests is growth_list.py, a list of
+its own) and the app calls no AI (CLAUDE.md); it only keeps the list and tells which goals the box has reached. A goal
+names box entries and what each should become (species, level, moves). Once every entry is there, the goal is done: a
+rescan or an edit that reaches it takes it off the open list without anyone ticking it. Nothing here changes an entry.
 """
 import uuid
 
