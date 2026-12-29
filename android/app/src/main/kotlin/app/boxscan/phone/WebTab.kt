@@ -42,6 +42,7 @@ import kotlinx.serialization.json.put
 import java.io.ByteArrayInputStream
 import java.net.URI
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /**
  * One web view with a page of the program in it. It stays, so a tab is where the user left it when another one was
@@ -134,8 +135,8 @@ class WebTab(val part: Part, private val program: Program) {
 
     // The view
 
-    /** The view in this place on the screen, made anew when there is none. */
-    fun show(place: FrameLayout, activity: Activity, visible: Boolean) {
+    /** The view in this place on the screen, made anew when there is none; `letters` is how large the user has them. */
+    fun show(place: FrameLayout, activity: Activity, letters: Float, visible: Boolean) {
         if (address == null || !ready) return  // AppScreen says what to do about a web view that is too old
         if (here !== activity) leave()
         val view = view ?: make(activity).also { made ->
@@ -148,6 +149,7 @@ class WebTab(val part: Part, private val program: Program) {
             val whole = ViewGroup.LayoutParams.MATCH_PARENT
             place.addView(view, FrameLayout.LayoutParams(whole, whole))
         }
+        view.settings.textZoom = (letters * 100).roundToInt()
         // Not GONE: a page may be read before its tab is opened, and it is laid out for the size that it will have.
         view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
@@ -169,7 +171,6 @@ class WebTab(val part: Part, private val program: Program) {
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true  // the pages remember how a list is sorted and what is folded
-            textZoom = (activity.resources.configuration.fontScale * 100).toInt()
         }
         view.setBackgroundColor(activity.getColor(R.color.ground))
         view.webViewClient = Client()

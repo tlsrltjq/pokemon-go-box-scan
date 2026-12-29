@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import app.boxscan.core.Part
 import app.boxscan.core.Place
 import app.boxscan.core.described
+import app.boxscan.core.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -470,7 +471,7 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
                 }
                 if (new != null) {
                     asked += new.id
-                    runCatching { take(new) }  // why it is not taken is told when the user opens it
+                    quietly { take(new) }  // why it is not taken is told when the user opens it
                     lookAgain = true
                 } else if (list.any { it.busy }) {
                     delay(500)

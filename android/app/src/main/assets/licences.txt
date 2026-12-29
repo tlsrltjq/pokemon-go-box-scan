@@ -16,7 +16,7 @@
 
 - starlette 1.10.0: BSD-3-Clause
 
-- typing-extensions 4.16.0: PSF-2.0
+- typing-extensions 4.16.0: PSF-2.0. 원문은 Python 3.12 아래에 있습니다.
 
 - AndroidX와 Jetpack Compose: Apache License 2.0. Copyright The Android Open Source Project
 

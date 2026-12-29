@@ -46,9 +46,11 @@ private class Licence(val title: String, val paragraphs: List<String>) {
             Licence(it.substringBefore('\n').trim(), paragraphs(it.substringAfter('\n')))
         }
 
+        /** Some of them come with more than one text: those stand under one title. */
         fun google(files: AssetManager): List<Licence> =
             Json.decodeFromString(ListSerializer(Google.serializer()), read(files, "licences-google.json"))
-                .map { Licence(it.names.joinToString(", "), paragraphs(it.text)) }
+                .groupBy { it.names.joinToString(", ") }
+                .map { (title, texts) -> Licence(title, texts.flatMap { paragraphs(it.text) }) }
 
         private fun read(files: AssetManager, name: String): String = files.open(name).use { String(it.readBytes()) }
 
@@ -81,7 +83,7 @@ fun LicencesScreen(program: Program) {
             for ((licences, title) in withGoogle) {
                 if (title != null && licences.isNotEmpty()) item { Heading(title) }
                 for (licence in licences) {
-                    item(licence.title) {
+                    item {
                         Folded(licence.title, licence in open) { if (!open.remove(licence)) open += licence }
                     }
                     if (licence in open) items(licence.paragraphs) { Paragraph(it) }

@@ -154,11 +154,12 @@ private val BAR = 52.dp
 private fun Pages(program: Program, modifier: Modifier = Modifier) {
     val activity = LocalActivity.current ?: return
     val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+    val letters = LocalDensity.current.fontScale
     AndroidView(
         factory = { FrameLayout(it) },
         modifier = modifier.fillMaxWidth().windowInsetsPadding(sides),
         update = { place ->
-            for (part in Part.entries) program.tab(part).let { it.show(place, activity, it === program.shown) }
+            for (part in Part.entries) program.tab(part).let { it.show(place, activity, letters, it === program.shown) }
         },
     )
 }

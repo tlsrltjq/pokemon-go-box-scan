@@ -602,7 +602,7 @@ class ScanModel(private val context: Context) {
         next = null
     }
 
-    /** Made-up scans, for looking at the screens without a game (debug builds only, see Pretend). */
+    /** A made-up scan, for looking at its screen without a game (debug builds only, see Pretend). */
     fun pretend(pokemon: List<Checklist>, missed: Checklist? = null) {
         this.pokemon = pokemon
         this.missed = missed
@@ -610,10 +610,6 @@ class ScanModel(private val context: Context) {
         started = SystemClock.elapsedRealtime() - 72_000
         window.prepare(shape)
         pokemon.lastOrNull()?.let { show(it.state(missed)) }
-    }
-
-    fun pretend(scan: SavedScan) {
-        saved = listOf(scan)
     }
 
     companion object {

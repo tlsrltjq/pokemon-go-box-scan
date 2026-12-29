@@ -43,6 +43,21 @@ class PackagesTests(unittest.TestCase):
             listed[name] = (version, set(re.findall(r"--hash=(\S+)", line)))
         self.assertEqual(listed, needed)
 
+    def test_the_list_of_licences_names_what_is_in_the_app(self):
+        """The app shows this list to its users (LicencesScreen.kt). A new version may come with new terms: look at
+        them, then change the line."""
+        listed = (ROOT / "android/app/src/main/assets/licences.txt").read_text(encoding="utf-8")
+        packages = re.findall(r"^([a-z][\w-]*)==([\w.]+)", (ROOT / "android/app/requirements.txt").read_text(
+            encoding="utf-8"), re.MULTILINE)
+        chaquopy = re.search(r'"com\.chaquo\.python"\) version "([\d.]+)"',
+                             (ROOT / "android/build.gradle.kts").read_text(encoding="utf-8"))
+        for name, version in [*packages, ("Chaquopy", chaquopy[1])]:
+            with self.subTest(name):
+                line = re.search(rf"^- {re.escape(f'{name} {version}')}: .+$", listed, re.MULTILINE)
+                self.assertIsNotNone(line, "not in the list")
+                elsewhere = re.search("원문은 (.+) 아래", line[0])
+                self.assertIn(f"\n# {elsewhere[1] if elsewhere else name}\n", listed, "without its text")
+
 
 def compiled(step: int) -> bytes:
     """The head of a compiled file (ELF, 64 bit) with two parts: one that is loaded in steps of `step`, one that is

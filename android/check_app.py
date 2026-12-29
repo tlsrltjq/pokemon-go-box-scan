@@ -20,6 +20,8 @@ from pathlib import Path
 PHONE = "arm64-v8a"  # what real phones have; x86_64 is for the emulator
 PROCESSORS = (PHONE, "armeabi-v7a", "x86_64", "x86")
 PAGE = 16 * 1024
+# Named in the manifest for the others: only Android itself, which has these, reaches those parts of the app.
+GUARDS = ("BIND_JOB_SERVICE", "DUMP", "MANAGE_DOCUMENTS")
 SIGNED = b"APK Sig Block 42"  # stands in front of an app's list of files once it is signed
 
 
@@ -51,12 +53,12 @@ def seed(app: App) -> tuple[str, str]:
 
 
 def permissions(app: App) -> list[str]:
-    """What the app asks Android for. An app's manifest keeps its words in two bytes a letter, a bundle's in one."""
+    """What the app asks Android for. A package's manifest keeps its words in two bytes a letter, a bundle's in one."""
     manifest = app.file("manifest/AndroidManifest.xml" if app.bundle else "AndroidManifest.xml") or b""
     words = manifest.decode("utf-8", "replace") + " " + manifest.decode("utf-16-le", "replace")
     if not app.bundle:  # words may begin at an odd byte
         words += " " + manifest[1:].decode("utf-16-le", "replace")
-    return sorted(set(re.findall(r"android\.permission\.([A-Z_]+)", words)))
+    return sorted(set(re.findall(r"android\.permission\.([A-Z_]+)", words)) - set(GUARDS))
 
 
 def signed(app: App) -> bool:

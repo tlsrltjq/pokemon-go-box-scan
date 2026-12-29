@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer: the system copies nothing of the app into a backup in a cloud or over to a new phone.
-     A scan leaves the phone only when its owner sends the file. (Android 11: allowBackup in the manifest.) -->
+<!-- Android 12 and newer. Nothing of the app goes into a backup in a cloud: what the phone reads stays with its owner.
+     When a new phone is set up from the old one, the two copy the boxes, the scans and the settings directly. The game
+     data is left out: every build of the app brings it (DataFolder.kt puts it back). On Android 11 neither is done
+     (allowBackup in the manifest); there and for a cloud of one's own choice the box page makes a backup file. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />
@@ -10,10 +12,15 @@
         <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
-        <exclude domain="external" path="." />
+        <include domain="file" path="data" />
+        <include domain="file" path="scans" />
+        <include domain="sharedpref" path="settings.xml" />
+        <exclude domain="file" path="data/reference" />
+        <exclude domain="file" path="data/raid-bosses" />
+        <exclude domain="file" path="data/events" />
+        <exclude domain="file" path="data/releases" />
+        <exclude domain="file" path="data/availability" />
+        <exclude domain="file" path="data/research" />
+        <exclude domain="file" path="data/sprites" />
     </device-transfer>
 </data-extraction-rules>

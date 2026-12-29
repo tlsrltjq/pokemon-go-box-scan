@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import app.boxscan.core.Part
 import app.boxscan.fixtures.Made
@@ -18,6 +20,7 @@ import kotlinx.serialization.json.contentOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +50,8 @@ class WalkTest {
     /** The app is in front, on its first screen, with nothing open over it. */
     @Before
     fun begin() {
+        // The pages need a newer one than an old emulator has. Phones get theirs from the Play store.
+        assumeTrue("the web view is too old for the pages", main { WebTab.ready })
         shots.mkdirs()
         // As the launcher opens it: the screen that is already there comes to the front.
         val launcher = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
@@ -205,6 +210,9 @@ class WalkTest {
         val summary = main { program.rows.first { it.id == file.name }.summary }
         say("a scan of 2: the box had $before and has ${box()}, $summary")
         picture("saved")
+        main { program.way = listOf(Program.Screen.Record(file.name)) }
+        assertNotNull("no record", device.wait(Until.findObject(By.text("시험 기록")), 10_000))
+        picture("record")
 
         // The box's page was read before that: it is read again when its tab is opened.
         main { program.choose(Part.Box) }
@@ -288,9 +296,11 @@ class WalkTest {
     @Test
     fun theWayBack() {
         val tab = program.tab(Part.Box)
+        val growth = program.tab(Part.Growth)
         page(tab, "window.walk = 'the page before'")
         main {
             program.choose(Part.Growth)
+            growth.go("rankings")
             program.open("box")
         }
         waitForPage(tab, "the box", "!window.walk && document.querySelectorAll('#pokemon li button').length > 0")
@@ -301,7 +311,9 @@ class WalkTest {
         waitForPage(tab, "the sheet to close", "!document.querySelector('dialog[open]')")
         assertEquals(Part.Box, main { program.part })
         device.pressBack()
-        waitFor("the tab before", 10) { program.part == Part.Growth }
+        waitFor("the tab before", 10) { program.part == Part.Growth && growth.page == "rankings" }
+        device.pressBack()
+        waitFor("the first page of that tab", 10) { program.part == Part.Growth && growth.page == "growth" }
         device.pressBack()
         waitFor("the first tab", 10) { program.part == Part.Scan }
     }
@@ -319,6 +331,25 @@ class WalkTest {
         Thread.sleep(700)
         if (main { program.searching }) device.pressBack()
         waitFor("the search to close", 10) { !program.searching }
+    }
+
+    /** Everybody whose work is in the app is named, and the long list can be read to its end. */
+    @Test
+    fun theLicences() {
+        main { program.way = listOf(Program.Screen.Settings, Program.Screen.Licences) }
+        assertNotNull("no list", device.wait(Until.findObject(By.textStartsWith("- Python 3.12")), 10_000))
+        val list = UiScrollable(UiSelector().scrollable(true))
+        assertTrue("no texts of the licences", list.scrollTextIntoView("Chaquopy"))
+        device.findObject(By.text("Python 3.12")).click()
+        assertNotNull("no text", device.wait(Until.findObject(By.textStartsWith("A. HISTORY OF THE SOFTWARE")), 10_000))
+        picture("licences")
+        device.findObject(By.text("Python 3.12")).click()
+        assertTrue("Google's part is missing", list.scrollTextIntoView("구글 라이브러리 안에 든 오픈소스"))
+        var more = true
+        while (more) more = list.flingForward()
+        assertTrue("the app is gone", device.hasObject(By.text("오픈소스 사용권")))
+        repeat(2) { device.pressBack() }
+        waitFor("the first screen", 10) { program.way.isEmpty() }
     }
 
     /** A second profile has a box of its own, and goes again. */

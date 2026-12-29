@@ -19,7 +19,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import app.boxscan.core.Checklist
 import app.boxscan.core.Manifest
-import app.boxscan.core.Measurements
 import app.boxscan.core.Part
 import app.boxscan.core.ScanFile
 import app.boxscan.core.ScreenReading
@@ -30,9 +29,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 
 /**
  * The app's one window. Its screens are in AppScreen; what they show is in Program and ScanModel, which stay when this
@@ -75,14 +71,14 @@ class MainActivity : ComponentActivity(), Doors {
         program.doors = this
         // The system may end the app while it is behind another one. The user then finds the tab that was open.
         program.start(Part.entries.firstOrNull { it.name == savedInstanceState?.getString(PART) } ?: Part.Scan)
-        if (BuildConfig.DEBUG) Pretend.show(intent, model, program)
+        if (BuildConfig.DEBUG) Pretend.show(intent, model)
         setContent { BoxScanTheme { AppScreen(program, this) } }
     }
 
-    override fun onSaveInstanceState(state: Bundle) {
-        super.onSaveInstanceState(state)
-        state.putString(PART, program.part.name)
-        state.putString(LEAVING, leaving?.path)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(PART, program.part.name)
+        outState.putString(LEAVING, leaving?.path)
     }
 
     override fun onDestroy() {
@@ -200,10 +196,10 @@ class MainActivity : ComponentActivity(), Doors {
 
 /**
  * Made-up content for looking at the screens without a game, in debug builds only:
- * `adb shell am start -n app.boxscan.phone/.MainActivity --es pretend scanning` (or missed, saved).
+ * `adb shell am start -n app.boxscan.phone/.MainActivity --es pretend scanning` (or missed).
  */
 private object Pretend {
-    fun show(intent: Intent?, model: ScanModel, program: Program) {
+    fun show(intent: Intent?, model: ScanModel) {
         val what = intent?.getStringExtra("pretend") ?: return
         if (model.phase != ScanModel.Phase.Home) return
         val three = setOf(Checklist.Screen.Detail, Checklist.Screen.Moves, Checklist.Screen.Appraisal)
@@ -217,11 +213,6 @@ private object Pretend {
         when (what) {
             "scanning" -> model.pretend(all.take(2) + all[3])
             "missed" -> model.pretend(all, missed = all[2])
-            "saved" -> {
-                val scan = SavedScan(File("/박스 스캔.boxscan"), saved(all))
-                model.pretend(scan)
-                program.way = listOf(Program.Screen.Record(scan.id))
-            }
         }
     }
 
@@ -231,18 +222,4 @@ private object Pretend {
         val screen = ScreenReading(number * 20, cp = cp, maxHP = 100, species = name, nickname = name)
         return Checklist.all(listOf(screen), emptyList())[0].copy(number = number, read = read, wanted = wanted)
     }
-
-    private fun saved(pokemon: List<Checklist>) = Manifest(
-        app = "0.1.0 (1)", system = "Android 16 (API 36)", recognizer = BuildConfig.RECOGNIZER,
-        created = DateTimeFormatter.ISO_INSTANT.format(Instant.now().truncatedTo(ChronoUnit.SECONDS)), seconds = 192.0,
-        pokemon = pokemon,
-        measured = Measurements(
-            textRuns = 148, textRunsBehind = 148, textSeconds = 41.4, textSlowest = 0.6, textWaiting = 2,
-            screens = 9120,
-            device = "made-up phone", source = "공유한 내용 1080×2340", screenFormat = "720×1560 RGBA_8888",
-            stopped = "사용자가 중지", heat = listOf("0초 보통", "140초 조금 따뜻함"), batteryStart = 0.82, batteryEnd = 0.79,
-            processorAverage = 31, processorBusiest = 44, memoryMegabytes = 212, window = "작은 창 열림",
-            windowSize = "600×228", details = 40, detailsUnread = 2, appraised = 3, appraisedUnread = 0,
-        ),
-    )
 }
