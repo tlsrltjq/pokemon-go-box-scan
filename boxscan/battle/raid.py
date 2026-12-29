@@ -475,20 +475,21 @@ def _best_parties(considered: list[dict], sizes: list[int], limit_ms: int, swap_
     megas = [bool(c["fighter"].info.get("mega")) for c in considered]
     solos = [[(dealt, max(alive, 1)) for dealt, alive in c["solo"]] for c in considered]
     scenarios = range(len(solos[0]))
-    # rest[at]: for each scenario the most damage per ms and the shortest stay among order[at:].
-    rest = [[(0.0, limit_ms)] * len(scenarios)]
+    # rest[at]: for each scenario the most damage per ms, the shortest stay and the most damage among order[at:].
+    rest = [[(0.0, limit_ms, 0)] * len(scenarios)]
     for i in reversed(order):
-        rest.append([(max(rate, dealt / alive), min(stay, alive))
-                     for (rate, stay), (dealt, alive) in zip(rest[-1], solos[i])])
+        rest.append([(max(rate, dealt / alive), min(stay, alive), max(whole, dealt))
+                     for (rate, stay, whole), (dealt, alive) in zip(rest[-1], solos[i])])
     rest.reverse()
     best: list = []  # a heap: the worst of the best first, as (score, minus its place in the list, party)
 
-    def hopeless(at, left, states):
-        """Whether no party that begins like this, with `left` more members out of order[at:], can be among the best."""
+    def hopeless(at, left, first, states):
+        """Whether no party that begins like this, with `left` more members out of order[at:], can be among the best.
+        Its first member is order[first], so nobody in it is better than the best of order[first:]."""
         if len(best) < FULL_SIM_PARTIES:
             return False
         cleared, damage, ends = 0, 0.0, 0.0
-        for (total, elapsed), (rate, stay), (top, _) in zip(states, rest[at], rest[0]):
+        for (total, elapsed), (rate, stay, whole), (top, _, _) in zip(states, rest[at], rest[first]):
             remaining = max(0, limit_ms - elapsed)
             now = min(remaining, left * stay)  # those who join now fight for so long at least
             soon = now * rate
@@ -501,12 +502,19 @@ def _best_parties(considered: list[dict], sizes: list[int], limit_ms: int, swap_
                 damage += total + most
                 continue
             cleared += 1
-            ends += elapsed
             missing = target - total
-            if missing > soon:
-                ends += now + (missing - soon) / (top or 1)
-            elif missing > 0:
-                ends += missing / rate
+            if missing <= 0:
+                ends += elapsed
+                continue
+            # Either the boss falls before the party has to rejoin, if those who join now can do that much.
+            end = elapsed + missing / rate if rate and missing <= left * whole + 1 else limit_ms
+            if rejoin_ms is not None and top:
+                # Or later. At the best rate of all and without a pause it would take target / top. Every time that all
+                # have fainted, this much more is gone: by the weaker ones, by the swaps and by the way back in.
+                lost = elapsed - total / top + left * (stay * (1 - rate / top) + swap_ms) + rejoin_ms - swap_ms
+                times = max(1, int((target - 1) / (total + left * whole or 1)))
+                end = min(end, target / top + times * lost)
+            ends += end
         (most_cleared, most_damage, soonest), _, _ = best[0]
         if cleared != most_cleared:
             return cleared < most_cleared
@@ -514,8 +522,10 @@ def _best_parties(considered: list[dict], sizes: list[int], limit_ms: int, swap_
         return damage + 1 < most_damage or cleared == len(scenarios) and ends - 1 > -soonest
 
     def walk(start, left, team, used, mega, states):
+        step()  # all of these can take seconds: whoever is to go first must not wait for the last one
+        first = order.index(team[0]) if team else None
         for at in range(start, len(order) - left + 1):
-            if hopeless(at, left, states):
+            if hopeless(at, left, at if first is None else first, states):
                 return  # and those after this one are no better
             i = order[at]
             if keys[i] in used or mega and megas[i]:

@@ -5,7 +5,7 @@ import unittest
 import unittest.mock
 from types import SimpleNamespace
 
-from boxscan.battle import raid
+from boxscan.battle import common, raid
 from boxscan.gamedata.reference import BaseStats, Reference
 
 TYPES = ["NORMAL", "FIGHTING", "FLYING", "POISON", "GROUND", "ROCK", "BUG", "GHOST", "STEEL",
@@ -257,6 +257,22 @@ class RecommendTests(unittest.TestCase):
             with self.subTest(number=number, sizes=sizes, settings=settings):
                 self.assertEqual(raid._best_parties(considered, sizes, *settings),
                                  every_party(considered, sizes, *settings))
+
+    def test_the_party_search_can_be_stopped_midway(self):
+        """It can take seconds, and on a phone somebody else may be waiting for the processor (battle/prewarm.py)."""
+        looks = []
+        wait = common.Wait(pause=lambda: looks.append(len(looks)))
+        considered = [{"fighter": SimpleNamespace(key=i, info={}), "solo": [(900 + i, 40_000)], "dps": 900 + i}
+                      for i in range(9)]
+        held = common.waiting.set(wait)
+        try:
+            raid._best_parties(considered, [6], 180_000, 1000, 10_000, 50_000)
+            self.assertGreater(len(looks), 20)
+            wait.given_up = True
+            with self.assertRaises(common.GivenUp):
+                raid._best_parties(considered, [6], 180_000, 1000, 10_000, 50_000)
+        finally:
+            common.waiting.reset(held)
 
     def test_a_quick_rejoin_adds_no_time_to_the_estimate(self):
         team = [(1000, 40_000)] * 6  # 25 a second, so 7,500 at most in 300 s
