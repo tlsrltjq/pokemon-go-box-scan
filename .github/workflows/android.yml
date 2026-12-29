@@ -90,7 +90,7 @@ jobs:
           gradle "-Ppython=$(uv python find --no-project 3.12)" \
             :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
         working-directory: android
-      - name: Nobody's box, no permission to use the internet, memory pages of 16 KB, all of the text reader
+      - name: Nobody's box, nothing in it that sends, memory pages of 16 KB, all of the text reader
         run: uv run --locked python android/check_app.py android/app/build/outputs/apk/debug/app-debug.apk
       - name: Let the emulator use the processor directly
         run: |

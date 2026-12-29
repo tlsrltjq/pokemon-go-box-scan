@@ -162,7 +162,7 @@ private fun About(state: Program.State) {
             }
         }
         Text(
-            "컴퓨터에서 쓰는 계산 코드가 이 휴대폰 안에서 그대로 돕니다. 인터넷도 컴퓨터도 쓰지 않습니다.",
+            "컴퓨터에서 쓰는 계산 코드가 이 휴대폰 안에서 그대로 돕니다. 계산에는 인터넷도 컴퓨터도 쓰지 않습니다.",
             color = colours.quiet, style = Type.footnote,
         )
     }

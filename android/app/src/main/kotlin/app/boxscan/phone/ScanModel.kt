@@ -160,7 +160,8 @@ class ScanModel(private val context: Context) {
     private var service: ScanService? = null
 
     /** One of the app's own screens can be seen. */
-    private var front = false
+    var front by mutableStateOf(false)
+        private set
 
     /** How often the app has gone behind another one since it was started. */
     var timesBehind = 0
