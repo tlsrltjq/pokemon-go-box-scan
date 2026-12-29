@@ -174,7 +174,8 @@ class WebTab(val part: Part, private val program: Program) {
         gone.destroy()
     }
 
-    @SuppressLint("SetJavaScriptEnabled")  // the program's own pages, and no others get in
+    // The program's own pages, and no others get in. `ready` has asked for the features.
+    @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
     private fun make(activity: Activity): WebView {
         val view = WebView(activity)
         view.settings.apply {
@@ -202,6 +203,7 @@ class WebTab(val part: Part, private val program: Program) {
     // What a page asks the program for
 
     /** A message of bridge.js: a request with its body, or the address of a file that the page offers. */
+    @SuppressLint("RequiresFeature")  // `ready` has asked for them
     private fun heard(
         view: WebView, message: WebMessageCompat, from: Uri, main: Boolean, reply: JavaScriptReplyProxy,
     ) {
