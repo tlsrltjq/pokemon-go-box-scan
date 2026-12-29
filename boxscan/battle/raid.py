@@ -50,7 +50,7 @@ from ..gamedata.forms import display_name
 from ..gamedata.reference import Reference
 from ..gamedata.species import TEMP_NAMES, evolved_kinds, mega_evolved
 from .common import (DODGE_MODES, DODGE_MS_DEFAULT, DODGE_REDUCTION_DEFAULT, TYPE_NAMES,  # noqa: F401
-                     WEATHER_NAMES, Move, RaidError, damage, dodge_settings, find_move, rank, types_of)
+                     WEATHER_NAMES, Move, RaidError, damage, dodge_settings, find_move, rank, step, types_of)
 
 ENGINE_VERSION = "raid-sim/5"
 PARTY_SIZE = 6
@@ -564,6 +564,7 @@ _memo_lock = threading.Lock()
 
 
 def _remembered(key: str, calculate):
+    step()
     with _memo_lock:
         if key in _memo:
             _memo.move_to_end(key)
@@ -953,7 +954,8 @@ def _shortlist(candidates: list[dict], per_measure: int | None = None, limit: in
 def compare_weather(reference: Reference, entries: list[dict], species: str, tier: str, **options) -> list[dict]:
     """The same request in every weather, strongest first, with the party each weather picks."""
     rows = []
-    for weather, name in WEATHER_NAMES.items():
+    for place, (weather, name) in enumerate(WEATHER_NAMES.items(), 1):
+        step(place, len(WEATHER_NAMES))
         result = recommend(reference, entries, species, tier,
                            **{**options, "weather": weather, "compare_mega": False, "compare_loop": False,
                               "compare_shadow": False})

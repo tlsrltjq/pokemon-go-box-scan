@@ -1,6 +1,7 @@
 """What a phone app calls. The app carries this Python inside itself and shows the computer's web screens in a web
-view (docs/phone-apps.md 8). It asks four things of it: start the server without a socket on the app's own data
-folder, answer a request of a screen, take in a scan file that the app has written, and time a recommendation.
+view (docs/phone-apps.md 8). It asks five things of it: start the server without a socket on the app's own data
+folder, answer a request of a screen, say how far that one is or stop it, take in a scan file that the app has
+written, and time a recommendation.
 Every call takes bytes and gives bytes, which Swift and Kotlin both have, so an app's own glue is "call this
 function with these bytes".
 
@@ -8,6 +9,10 @@ function with these bytes".
         ->  b'{"python": "3.15.3", "home": "/p/p-12ab34/", …}'
     request(b'{"method": "GET", "target": "/api/health", "headers": []}\\n')
         ->  b'{"status": 200, "headers": [["content-type", "application/json"], …]}\\n{"status":"ok"}'
+    progress(b'{"id": "7c0a…"}')        # of a request that had this "id" in its line of JSON
+        ->  b'{"done": 3, "of": 8}'
+    give_up(b'{"id": "7c0a…"}')
+        ->  b'{"known": true}'
     take(b'{"path": "/…/박스 스캔 2026-12-28 211305.boxscan", "profile": "p-12ab34"}')
         ->  b'{"id": "0b3d915d-…", "new": true}'
 
@@ -35,6 +40,7 @@ import urllib.request
 from pathlib import Path
 from uuid import uuid4
 
+from ..battle import common
 from ..box import profiles
 from ..gamedata import reference
 from ..store import JobStore
@@ -61,6 +67,7 @@ _server: inprocess.Server | None = None
 _folder: Path | None = None
 _origin = ""  # the address of the app's own pages, as its web view names it ("boxscan://localhost")
 _reader: "_Reader | None" = None
+_waits: dict[str, common.Wait] = {}  # who waits for an answer, by the id that the app gave its request
 
 
 def _text(value: dict) -> bytes:
@@ -158,13 +165,17 @@ def request(packed: bytes) -> bytes:
     """One request of a screen, answered by the same routes and checks as on the computer. Three things differ in a
     web view. It cannot unpack a compressed body that an app hands to it, so the page's offer to take one is left
     out. Its pages have the app's own address, which is put as the server's (see start). And a page is marked as
-    being in an app."""
+    being in an app. With an `id` of its own the request can be given up before it is answered (give_up)."""
     server = _server
     if server is None:
         return _refused(503, "앱의 Python이 아직 켜지지 않았습니다.")
     head, _, body = bytes(packed).partition(b"\n")
+    own, wait = "", common.Wait()
+    held = common.waiting.set(wait)  # the thread that calculates gets it too
     try:
         asked = json.loads(head)
+        own = str(asked.get("id") or "")
+        _waits[own] = wait
         headers = []
         for name, value in asked.get("headers") or []:
             name, value = str(name), str(value)
@@ -177,7 +188,26 @@ def request(packed: bytes) -> bytes:
     except Exception as error:  # an app has no other way to hear of it than the answer
         traceback.print_exc()
         return _refused(500, f"요청을 처리하지 못했습니다: {type(error).__name__}")
+    finally:
+        common.waiting.reset(held)
+        _waits.pop(own, None)
     return _packed(answer.status, *_marked(answer))
+
+
+def progress(packed: bytes) -> bytes:
+    """How far the calculation is that a request waits for: part 3 of 8, say. 0 of 0 when that is not known."""
+    wait = _waits.get(str(json.loads(packed)["id"])) or common.Wait()
+    return _text({"done": wait.done, "of": wait.of})
+
+
+def give_up(packed: bytes) -> bytes:
+    """Nobody waits any more for the request with this `id`: what it calculates ends after the step it is at, and it
+    is answered with a refusal. What was worked out until then is remembered for the next time. On a phone the next
+    calculation would share the processor with it otherwise."""
+    wait = _waits.get(str(json.loads(packed)["id"]))
+    if wait is not None:
+        wait.given_up = True
+    return _text({"known": wait is not None})
 
 
 def _marked(answer: inprocess.Answer) -> tuple[list[tuple[str, str]], bytes]:

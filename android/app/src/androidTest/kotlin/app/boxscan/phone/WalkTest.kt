@@ -117,6 +117,47 @@ class WalkTest {
         assertEquals(program.home + "raid", page(tab, "location.pathname"))
     }
 
+    /** The longest calculation, one boss in every weather: the user sees how far it is, and stops it. */
+    @Test
+    fun aCalculationIsStopped() {
+        val seed = program.started!!.seed
+        val tab = program.tab(Part.Battle)
+        val form = "document.querySelector('#raid-form')"
+        main {
+            program.choose(Part.Battle)
+            tab.go("raid")
+        }
+        val filled = listOf("weather", "tier").joinToString(" && ") { "$form.elements.$it.options.length > 1" }
+        waitForPage(tab, "the form", "$form && $filled")
+        page(
+            tab,
+            """
+            (() => {
+                const form = $form;
+                document.querySelector('#manual-open').click();
+                form.elements.species.value = ${JsonPrimitive(seed.boss)};
+                form.elements.tier.value = ${JsonPrimitive(seed.tier)};
+                form.elements.compare_weather.checked = true;
+                form.requestSubmit(form.querySelector('button'));
+            })()
+            """,
+        )
+        val far = By.text(Pattern.compile("추천을 계산하는 중입니다 · [1-8]/8"))
+        assertNotNull("it does not say how far it is", device.wait(Until.findObject(far), 60_000))
+        assertEquals("true", page(tab, "String($form.querySelector('button').disabled)"))
+        picture("calculating")
+        found("취소").click()
+        val told = "document.querySelector('#status').textContent === '계산을 멈췄습니다.'"
+        waitForPage(tab, "the page to hear of it", "$told && !$form.querySelector('button').disabled", 10)
+        assertTrue("the bar stays", device.wait(Until.gone(By.text("취소")), 10_000) == true)
+        // Python has stopped too: it is ready at once, and a trial waits for whatever it still calculates.
+        val (again, seconds) = System.nanoTime().let { began ->
+            app.engine.measure(seed.boss, seed.tier) to (System.nanoTime() - began) / 1e9
+        }
+        say("stopped; after ${(seconds - again.runs.sumOf { it.seconds }).two} s the next one could begin")
+        assertTrue("it waited $seconds s", seconds < 3 * again.runs.sumOf { it.seconds } + 2)
+    }
+
     /** What the app does not do: go to another computer, and take more from a page than there is room for. */
     @Test
     fun whatIsRefused() {

@@ -27,6 +27,7 @@ import kotlinx.serialization.json.put
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import java.util.UUID
 
 /** What only the activity can do: it opens the phone's own windows. */
 interface Doors {
@@ -134,8 +135,8 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     /** A picture that a scan was read from, shown over everything. */
     var picture by mutableStateOf<Bitmap?>(null)
 
-    /** A file that a page offers is being made, and it takes a while: one with a party against every boss, say. */
-    var making by mutableStateOf(false)
+    /** How far a file is that a page offers and that takes a while: one with a party against every boss, say. */
+    var making by mutableStateOf<Engine.Progress?>(null)
         private set
 
     /** The file is made: the user says where it goes. */
@@ -161,13 +162,14 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     /** The times of the settings' trial, which stay when its screen is left. */
     val trial by lazy { Trial(context, this) }
 
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     /** The web views of the tabs and, under Scan, the one where a scan is looked at and saved. */
     private val tabs = Part.entries.associateWith { WebTab(it, this) }
 
     /** The tabs that links led away from, for the phone's way back. */
     private var trail = emptyList<Part>()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private var looking = false
     private var lookAgain = false
@@ -175,8 +177,9 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     /** The names of the scans that are just being deleted. */
     private val leaving = mutableSetOf<String>()
 
-    /** The file that the user waits for. */
+    /** The file that the user waits for, and the name of the request for it. */
     private var wanted: Job? = null
+    private var asked = ""
 
     init {
         model.ended = ::scanEnded
@@ -384,14 +387,18 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
      */
     fun offer(address: String) {
         if (wanted != null) return
+        val id = UUID.randomUUID().toString()
+        asked = id
         wanted = scope.launch {
-            val late = launch {
-                delay(400)
-                making = true
+            val watching = launch {
+                while (true) {
+                    delay(400)
+                    making = withContext(Dispatchers.IO) { engine.progress(id) }
+                }
             }
-            val answer = withContext(Dispatchers.IO) { engine.request("GET", Place.target(address)) }
-            late.cancel()
-            making = false
+            val answer = withContext(Dispatchers.IO) { engine.request("GET", Place.target(address), id = id) }
+            watching.cancel()
+            making = null
             wanted = null
             if (!answer.good) return@launch run { problem = answer.refusal }
             try {
@@ -407,11 +414,13 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
         }
     }
 
-    /** Nobody waits for the file any more. Python ends what it has begun, and keeps the parties it worked out. */
+    /** Nobody waits for the file any more. Python keeps the parties it has worked out for it. */
     fun giveUpFile() {
         wanted?.cancel()
         wanted = null
-        making = false
+        making = null
+        val id = asked
+        scope.launch(Dispatchers.IO) { quietly { engine.giveUp(id) } }
     }
 
     /** Something was saved or changed on a page: the other tabs show it when they are opened next. */

@@ -2,6 +2,7 @@ package app.boxscan.phone
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -37,7 +38,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import java.io.ByteArrayInputStream
 import java.net.URI
@@ -50,6 +50,9 @@ import kotlin.math.roundToInt
  * the app. On the main thread.
  */
 class WebTab(val part: Part, private val program: Program) {
+    /** The recommendations that the page waits for. */
+    val calculations = Calculations(program.engine, program.scope)
+
     /** The page that is shown, as in Part.pages: a link on a page leads to its neighbour too. */
     var page by mutableStateOf("")
         private set
@@ -100,6 +103,11 @@ class WebTab(val part: Part, private val program: Program) {
         } else {
             view.loadUrl(url)
         }
+    }
+
+    /** The user does not want to wait for a recommendation. Today's bosses are gone on with when the tab is chosen. */
+    fun stopCalculating() {
+        if (calculations.stop()) stale = true
     }
 
     /** The first press goes up to the top of the page, one there goes to the tab's first page. */
@@ -159,6 +167,7 @@ class WebTab(val part: Part, private val program: Program) {
         val gone = view ?: return
         view = null
         here = null
+        calculations.leave()
         empty = true
         scrolled = false
         (gone.parent as? ViewGroup)?.removeView(gone)
@@ -202,25 +211,32 @@ class WebTab(val part: Part, private val program: Program) {
             return
         }
         val sent = message.arrayBuffer
+        val head = Json.parseToJsonElement(String(sent, 0, sent.indexOf('\n'.code.toByte()))).jsonObject
+        val (id, method, target) = listOf("id", "method", "target").map { head.getValue(it).jsonPrimitive.content }
+        calculations.refusal(target)?.let { return reply.postMessage(packed(id, it)) }
+        val long = Place.calculates(target)
+        if (long) calculations.begin(id, target) { reply.postMessage(packed(id, it)) }
         ASKED.execute {
-            val head = Json.parseToJsonElement(String(sent, 0, sent.indexOf('\n'.code.toByte()))).jsonObject
-            val method = head.getValue("method").jsonPrimitive.content
-            val target = head.getValue("target").jsonPrimitive.content
             // As it came, without a copy: a backup can be a third of the memory that Android gives an app.
             val answer = program.engine.request(method, target, sent)
-            val said = buildJsonObject {
-                put("id", head.getValue("id").jsonPrimitive.long)
-                put("status", answer.status)
-                put("headers", JsonArray(answer.headers.map { (name, value) ->
-                    JsonArray(listOf(JsonPrimitive(name), JsonPrimitive(value)))
-                }))
-            }
-            val packed = said.toString().toByteArray() + '\n'.code.toByte() + answer.body
+            val packed = packed(id, answer)
             MAIN.post {
                 if (answer.good && Place.changes(method, target)) program.changed(this)
-                reply.postMessage(packed)
+                if (!long || calculations.end(id)) reply.postMessage(packed)
             }
         }
+    }
+
+    /** An answer as bridge.js takes it. */
+    private fun packed(id: String, answer: Engine.Answer): ByteArray {
+        val said = buildJsonObject {
+            put("id", id)
+            put("status", answer.status)
+            put("headers", JsonArray(answer.headers.map { (name, value) ->
+                JsonArray(listOf(JsonPrimitive(name), JsonPrimitive(value)))
+            }))
+        }
+        return said.toString().toByteArray() + '\n'.code.toByte() + answer.body
     }
 
     private inner class Client : WebViewClient() {
@@ -258,6 +274,10 @@ class WebTab(val part: Part, private val program: Program) {
             val web = request.url.scheme in setOf("https", "http")
             if (web && request.hasGesture()) program.doors?.openOutside(request.url)
             return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            calculations.leave()
         }
 
         /** The address of the page, also when only what is behind its # has changed. */

@@ -135,11 +135,16 @@ class Engine(private val context: Context) {
 
     private fun call(function: String, asked: JsonObject): ByteArray = call(function, asked.toString().toByteArray())
 
-    /** One request of a screen: a line of JSON, a line feed and the body, both ways. It waits while Python works. */
+    /**
+     * One request of a screen: a line of JSON, a line feed and the body, both ways. It waits while Python works. With
+     * an `id` that no other one has, it can be given up meanwhile.
+     */
     fun request(
         method: String, target: String, headers: List<Pair<String, String>> = emptyList(), body: ByteArray = NOTHING,
+        id: String? = null,
     ): Answer {
         val head = buildJsonObject {
+            put("id", id)
             put("method", method)
             put("target", target)
             put("headers", JsonArray(headers.map { (name, value) ->
@@ -170,6 +175,20 @@ class Engine(private val context: Context) {
         Log.e(TAG, "no answer to $method $target", error)
         refused(500, error.described)
     }
+
+    /** How far a calculation is: 3 of 8. `of` is 0 as long as that is not known. */
+    @Serializable
+    data class Progress(val done: Int = 0, val of: Int = 0)
+
+    /** How far the calculation is that this request waits for (phone.progress). */
+    fun progress(id: String): Progress = decode(Progress.serializer(), call("progress", named(id)))
+
+    /** Nobody waits for the answer to this request any more: what it calculates ends soon (phone.give_up). */
+    fun giveUp(id: String) {
+        call("give_up", named(id))
+    }
+
+    private fun named(id: String) = buildJsonObject { put("id", id) }
 
     /** One of the program's answers as a value. When it refuses, what it says is the error. */
     fun <T> ask(

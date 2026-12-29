@@ -99,7 +99,7 @@ fun AppScreen(program: Program, doors: Doors) {
             OverPages(program, doors)
         }
         Column(Modifier.onSizeChanged { bar = with(density) { it.height.toDp() } }) {
-            Making(program)
+            Working(program)
             TabBar(program)
         }
     }
@@ -365,10 +365,16 @@ val Part.sign: Int
         Part.Growth -> R.drawable.sign_growth
     }
 
-/** A file takes a while: whoever does not want to wait can go on without it. */
+/** Something takes a while: how far it is, and a way out for whoever does not want to wait. */
 @Composable
-private fun Making(program: Program) {
-    if (!program.making) return
+private fun Working(program: Program) {
+    val tab = program.shown
+    program.making?.let { return WorkingBar("파일을 만드는 중입니다", it, program::giveUpFile) }
+    tab?.calculations?.seen?.let { WorkingBar("추천을 계산하는 중입니다", it, tab::stopCalculating) }
+}
+
+@Composable
+private fun WorkingBar(what: String, progress: Engine.Progress, onStop: () -> Unit) {
     Rule()
     Row(
         Modifier.fillMaxWidth().background(colours.surface).padding(start = 18.dp, end = 8.dp),
@@ -376,9 +382,10 @@ private fun Making(program: Program) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Waiting(18.dp)
-        Text("파일을 만드는 중입니다", Modifier.weight(1f), style = Type.subheadline)
+        val far = if (progress.of > 0) " · ${progress.done}/${progress.of}" else ""
+        Text(what + far, Modifier.weight(1f), style = Type.subheadline)
         Box(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = program::giveUpFile)
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onStop)
                 .heightIn(min = 48.dp).padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {

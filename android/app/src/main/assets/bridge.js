@@ -10,7 +10,6 @@
   const LIMIT = 64 * 1024 * 1024;
   const waiting = new Map();
   const writer = new TextEncoder(), reader = new TextDecoder();
-  let last = 0;
 
   app.onmessage = event => {
     const all = new Uint8Array(event.data), cut = all.indexOf(10);
@@ -27,8 +26,9 @@
     if (body.length > LIMIT) {
       return Response.json({ detail: "휴대폰 앱은 이렇게 큰 파일을 받지 않습니다." }, { status: 413 });
     }
-    const id = ++last, headers = [...asked.headers, ["Origin", origin]];
-    // The program reads it as it is (boxscan/server/phone.py, request): `id` is for the app alone.
+    // The program reads it as it is (boxscan/server/phone.py, request). Every page has its requests in there: the name
+    // of each is its own.
+    const id = crypto.randomUUID(), headers = [...asked.headers, ["Origin", origin]];
     const head = writer.encode(`${JSON.stringify({ id, method, target: pathname + search, headers })}\n`);
     const all = new Uint8Array(head.length + body.length);
     all.set(head);

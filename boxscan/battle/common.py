@@ -3,6 +3,7 @@ settings, the ranking of solo runs and the names shown for types and weather. Mo
 2026-12-10 (review checklist 3-1 (나)) so max_battle no longer reaches into the raid module for them;
 raid.py imports them back, so `raid.TYPE_NAMES` and the like still work."""
 import math
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from ..gamedata.reference import Reference
@@ -21,6 +22,34 @@ TYPE_NAMES = {"NORMAL": "노말", "FIGHTING": "격투", "FLYING": "비행", "POI
 
 class RaidError(ValueError):
     """The request cannot be calculated. The message is shown to the user."""
+
+
+class GivenUp(RaidError):
+    """Nobody waits for the calculation any more."""
+
+
+@dataclass
+class Wait:
+    """Somebody who waits for a calculation: whether that is still so, and how far the calculation is."""
+    given_up: bool = False
+    done: int = 0
+    of: int = 0  # 0 as long as the number of parts is not known
+
+
+# Set for the requests of a phone app (server/phone.py), where one processor does all of it and the user can stop a
+# calculation. On a computer nobody asks, and a calculation goes on to its end.
+waiting: ContextVar[Wait | None] = ContextVar("waiting", default=None)
+
+
+def step(done: int = 0, of: int = 0) -> None:
+    """Between two steps of a calculation: it ends here when it was given up. With `of` it says how far it is."""
+    wait = waiting.get()
+    if wait is None:
+        return
+    if wait.given_up:
+        raise GivenUp("계산을 멈췄습니다.")
+    if of:
+        wait.done, wait.of = done, of
 
 
 @dataclass

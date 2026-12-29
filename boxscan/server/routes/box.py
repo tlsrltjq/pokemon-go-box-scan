@@ -6,7 +6,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from ...box import ai_export, export, review
-from ...battle import boss_recommend, boxview, max_battle, raid
+from ...battle import boss_recommend, boxview, common, max_battle, raid
 from ...gamedata import reference
 from ...box.box import CodeTaken, Conflict
 from .context import Context, json_body
@@ -87,10 +87,10 @@ def router(ctx: Context) -> Routes:
         if raids and data is not None and data.move_stats:
             listing = raid_listing(data)
             battles = []
-            for boss in listing["raids"] + listing["max_battles"]:
-                if boss["status"] != "ok":
-                    continue
+            bosses = [boss for boss in listing["raids"] + listing["max_battles"] if boss["status"] == "ok"]
+            for place, boss in enumerate(bosses, 1):
                 try:  # cached per boss, box and options; raids follow the growth rules (mega, rejoin)
+                    common.step(place, len(bosses))
                     options = ai_export.RAID_OPTIONS if boss["kind"] == "raid" else {}
                     battles.append((boss,
                         boss_recommend.recommend(store.root, data, entries, boss, options)["summary"]))

@@ -75,6 +75,9 @@ data class Place(
         fun changes(method: String, address: String): Boolean =
             method !in setOf("GET", "HEAD") && lastPart(address) !in ONLY_CALCULATES
 
+        /** Whether a request is for a recommendation, which can take long: the user may not want to wait for it. */
+        fun calculates(address: String): Boolean = lastPart(address) == "recommend"
+
         /** What the program's server is asked for: the path with its query, as it was written. */
         fun target(address: String): String =
             address.substringBefore('#').substringAfter("://").let { rest ->

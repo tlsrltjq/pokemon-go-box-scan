@@ -11,12 +11,14 @@ import time
 import unicodedata
 import unittest
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
 from starlette.testclient import TestClient
 
+from boxscan.battle import common, max_battle, raid
 from boxscan.box.box import BoxStore
 from boxscan.gamedata import level, reference
 from boxscan.scan import analysis
@@ -33,9 +35,9 @@ ORIGIN = "boxscan://localhost"  # the address an app's web view gives the app's 
 WEB = Path(__file__).parents[1] / "boxscan" / "server" / "web"
 
 
-def ask(method: str, target: str, headers=(), body: bytes = b"") -> tuple[int, dict, bytes]:
+def ask(method: str, target: str, headers=(), body: bytes = b"", **more) -> tuple[int, dict, bytes]:
     """One request as an app packs it: a line of JSON, a line feed, the body. The answer comes back the same way."""
-    head = json.dumps({"method": method, "target": target, "headers": [list(pair) for pair in headers]})
+    head = json.dumps({"method": method, "target": target, "headers": [list(pair) for pair in headers], **more})
     answered, _, content = phone.request(head.encode() + b"\n" + body).partition(b"\n")
     answer = json.loads(answered)
     return answer["status"], {name.lower(): value for name, value in answer["headers"]}, content
@@ -152,6 +154,47 @@ class PhoneServerTests(unittest.TestCase):
         unknown = call(phone.measure, species="없는보스", runs=1)
         self.assertEqual((unknown["runs"][0]["status"], unknown["party"]), (422, []))
         self.assertTrue(unknown["detail"])
+
+    def test_a_calculation_ends_when_nobody_waits_for_it_any_more(self):
+        """The longest one on the battle screens, 모든 날씨와 비교, is stopped in the third of eight weathers."""
+        begun, go_on, weathers, simulate = threading.Event(), threading.Event(), [], raid.simulate
+
+        def slow(*how, **more):
+            weathers.append(how[6])
+            if how[6] == "RAINY":
+                begun.set()
+                go_on.wait(60)
+            return simulate(*how, **more)
+
+        wanted = json.dumps({"species": self.seed["boss"], "tier": self.seed["tier"], "compare_weather": True})
+        question = ("POST", f"{self.home}api/raid/recommend", [("content-type", "application/json")], wanted.encode())
+        raid.clear_memo()
+        with mock.patch.object(raid, "simulate", slow), ThreadPoolExecutor(1) as page:
+            answer = page.submit(ask, *question, id="one")
+            self.assertTrue(begun.wait(60))
+            self.assertEqual(call(phone.progress, id="one"), {"done": 3, "of": 8})
+            self.assertEqual(call(phone.progress, id="two"), {"done": 0, "of": 0})
+            self.assertEqual(call(phone.give_up, id="two"), {"known": False})
+            self.assertEqual(call(phone.give_up, id="one"), {"known": True})
+            before = len(weathers)
+            go_on.set()
+            status, _, content = answer.result(60)
+        self.assertEqual((status, json.loads(content)["detail"]), (422, "계산을 멈췄습니다."))
+        self.assertLessEqual(len(weathers) - before, 40)  # the Pokémon it was at, against each of the boss's moves
+        self.assertEqual(list(dict.fromkeys(weathers)), ["", "CLEAR", "RAINY"])
+        self.assertEqual((call(phone.give_up, id="one"), phone._waits), ({"known": False}, {}))
+        status, _, content = ask(*question)  # the same question again, by somebody who waits
+        self.assertEqual((status, len(json.loads(content)["weather_comparison"])), (200, 8))
+
+    def test_both_engines_look_whether_somebody_waits(self):
+        data = reference.load_or_none(self.data)
+        box = BoxStore(self.data / "profiles" / self.home.split("/")[2]).list()
+        held = common.waiting.set(common.Wait(given_up=True))
+        self.addCleanup(common.waiting.reset, held)
+        with self.assertRaises(common.GivenUp):
+            raid.recommend(data, box, self.seed["boss"], self.seed["tier"])
+        with self.assertRaises(common.GivenUp):
+            max_battle.recommend(data, box, self.seed["boss"], "3")
 
     def test_the_app_has_the_web_apps_menu(self):
         """Each tab of both apps has the pages of one section of the web app's menu, under the same names."""

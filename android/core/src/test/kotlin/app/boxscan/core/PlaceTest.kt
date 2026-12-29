@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.Normalizer
 
-/** The same cases as the iPhone app's (ios/ScanCore/Tests/ScanCoreTests/PlaceTests.swift). */
+/** The iPhone app's cases (ios/ScanCore/Tests/ScanCoreTests/PlaceTests.swift), and whatTakesLong, which it has not. */
 class PlaceTest {
     private fun place(address: String) = Place.of("https://app.example$address")
 
@@ -53,6 +53,16 @@ class PlaceTest {
         assertFalse(changes("POST", "raid/recommend"))
         assertFalse(changes("POST", "raids/current/cached?week=1"))
         assertFalse(changes("POST", "backups/preview"))
+    }
+
+    @Test
+    fun whatTakesLong() {
+        fun calculates(path: String) = Place.calculates("https://app.example/p/p-12ab34/api/$path")
+        assertTrue(calculates("raid/recommend"))
+        assertTrue(calculates("max/recommend"))
+        assertTrue(calculates("raids/current/recommend"))
+        assertFalse(calculates("raids/current/cached"))
+        assertFalse(calculates("raid/options?species=recommend"))
     }
 
     @Test
