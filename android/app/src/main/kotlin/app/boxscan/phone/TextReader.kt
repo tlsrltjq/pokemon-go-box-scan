@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Reads the text of a saved screen with Google's ML Kit and its Korean model. The model is inside the app: it reads on
- * the phone and fetches nothing, and the app has no permission to use the network.
+ * the phone, and the library is kept off the internet (network_security_config.xml, AndroidManifest.xml).
  *
  * ML Kit gives its lines word by word. Lines.from puts them together the way the reading rules expect.
  */

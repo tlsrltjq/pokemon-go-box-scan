@@ -80,9 +80,8 @@ class ReadingTest {
     }
 
     /**
-     * The text engine's library wants to send numbers about its use, and plans a job for that. The app has no
-     * permission for the internet and leaves out the place they would be sent to (AndroidManifest.xml), so after all
-     * that reading nothing is planned.
+     * The text engine's library wants to send numbers about its use, and plans a job for that. The app leaves out the
+     * place they would be sent to (AndroidManifest.xml), so after all that reading nothing is planned.
      */
     private fun theEnginesOwnReportsAreNotPlanned(context: Context) {
         val jobs = context.getSystemService(JobScheduler::class.java).allPendingJobs

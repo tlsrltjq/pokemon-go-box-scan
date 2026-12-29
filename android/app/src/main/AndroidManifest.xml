@@ -10,12 +10,12 @@
     <!-- The small window over the game. The user allows it in the phone's settings, or leaves it. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Nothing leaves the phone. The text engine's library asks for the internet to send numbers about its use;
-         here it does not get it, and no part of the app can open a connection. .github/workflows/android.yml looks
-         at the built app for this. -->
-    <uses-permission
-        android:name="android.permission.INTERNET"
-        tools:node="remove" />
+    <!-- For the lists of what goes on in the game (bosses, events, research, what is released), which the app's Python
+         fetches while the user has the app before them (boxscan/server/phone.py: it goes to those addresses and no
+         others, and sends nothing). Android gives this to the whole app, so the rest of it is kept off the internet
+         here: Google's libraries by network_security_config.xml, the web views in WebTab.kt too, since their engine has
+         connections of its own. android/check_app.py looks at the built app for this. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".BoxScanApp"
@@ -24,6 +24,7 @@
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.BoxScan">
 

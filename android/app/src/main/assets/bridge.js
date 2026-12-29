@@ -21,7 +21,7 @@
 
   window.fetch = async (what, how) => {
     const asked = new Request(what, how), { method } = asked, { origin, pathname, search } = new URL(asked.url);
-    if (origin !== location.origin) throw new TypeError("The app does not go to the internet.");
+    if (origin !== location.origin) throw new TypeError("The app's pages do not go to the internet.");
     const body = new Uint8Array(await asked.arrayBuffer());
     if (body.length > LIMIT) {
       return Response.json({ detail: "휴대폰 앱은 이렇게 큰 파일을 받지 않습니다." }, { status: 413 });
