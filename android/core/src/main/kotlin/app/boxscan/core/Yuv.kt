@@ -5,8 +5,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * A picture as a phone's decoder gives it: a value of brightness for every pixel, and one of each of the two colours for
- * every two by two of them.
+ * A picture as a phone's decoder gives it: a value of brightness for every pixel, and one of each of the two colours
+ * for every two by two of them.
  */
 class Yuv(
     private val brightness: Plane,
@@ -85,7 +85,7 @@ class Yuv(
 
     private fun level(value: Int): Byte = min(255, max(0, value + 128 shr 8)).toByte()
 
-    /** For each new pixel along one side: the old one before it, how much of the next one it has (of 256), the nearest. */
+    /** For each new pixel along one side: the old one before it, its share of the next one (of 256), the nearest. */
     private class Places(old: Int, new: Int) {
         val first = IntArray(new)
         val second = IntArray(new)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -199,14 +202,16 @@ private fun ProfileMenu(program: Program) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "프로필 바꾸기", role = Role.Button) { open = true }
+            Modifier.clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = "프로필 바꾸기", role = Role.Button) { open = true }
                 .heightIn(min = 48.dp).padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Dot(shown.ink, 10)
             Text(
-                shown.name, Modifier.weight(1f, fill = false), style = Type.subheadline, fontWeight = FontWeight.SemiBold,
+                shown.name, Modifier.weight(1f, fill = false), style = Type.subheadline,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Sign(R.drawable.sign_down, colour = colours.quiet, size = 16.dp)
@@ -300,7 +305,9 @@ private fun Context.copy(words: String) = quietly {
 /** The app's five parts, as the web app has them. */
 @Composable
 private fun TabBar(program: Program) {
-    val below = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    // Not for the keyboard, which comes up over it.
+    val below = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     Column(Modifier.fillMaxWidth().background(colours.surface)) {
         Rule()
         Box(Modifier.fillMaxWidth().windowInsetsPadding(below), contentAlignment = Alignment.Center) {
@@ -416,7 +423,11 @@ private fun PageQuestion(question: Question, onAnswer: (String?) -> Unit) {
         onClose = { onAnswer(null) },  // after a yes there is nothing left to answer
         no = if (question.cancel) "취소" else null,
         more = question.text?.let {
-            { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = Type.body) }
+            {
+                OutlinedTextField(
+                    text, { text = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = Type.body,
+                )
+            }
         },
     )
 }

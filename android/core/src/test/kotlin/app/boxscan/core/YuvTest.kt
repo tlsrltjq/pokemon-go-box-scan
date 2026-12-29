@@ -25,7 +25,7 @@ class YuvTest {
         }
     }
 
-    /** A decoder's lines may be longer than the picture, the picture may begin inside them, and two colours take turns. */
+    /** A decoder's lines may be longer than the picture, it may begin inside them, and two colours take turns. */
     @Test
     fun thePlacesOfTheValuesDoNotMatter() {
         theSame(yuv(screen, padding = 32, left = 16, top = 8, pairs = true).pixels(720), "pairs with a margin")
@@ -70,7 +70,8 @@ class YuvTest {
                 180 -> picture.width - 1 - x to picture.height - 1 - y
                 else -> y to picture.width - 1 - x
             }
-            picture.bytes.copyInto(bytes, (row * width + column) * 4, (y * picture.width + x) * 4, (y * picture.width + x) * 4 + 4)
+            val from = (y * picture.width + x) * 4
+                picture.bytes.copyInto(bytes, (row * width + column) * 4, from, from + 4)
         }
         return Pixels(width, height, bytes)
     }
@@ -107,8 +108,9 @@ private fun yuv(
         light[(top + y) * row + left + x] = (if (full) y1 * 255 else 16 + y1 * 219).roundToInt().toByte()
         val at = (top + y) / 2 * colourRow + (left + x) / 2 * step
         val range = if (full) 255 else 224
-        blues[at] = (128 + (b - y1) / (2 * (1 - blue)) * range).roundToInt().coerceIn(0, 255).toByte()
-        reds[at + if (pairs) 1 else 0] = (128 + (r - y1) / (2 * (1 - red)) * range).roundToInt().coerceIn(0, 255).toByte()
+        fun tone(value: Double) = (128 + value * range).roundToInt().coerceIn(0, 255).toByte()
+        blues[at] = tone((b - y1) / (2 * (1 - blue)))
+        reds[at + if (pairs) 1 else 0] = tone((r - y1) / (2 * (1 - red)))
     }
     fun plane(bytes: ByteArray, from: Int, row: Int, step: Int) =
         Yuv.Plane(ByteBuffer.wrap(bytes, from, max(0, bytes.size - from)).slice(), row, step)

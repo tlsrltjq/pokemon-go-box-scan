@@ -141,7 +141,7 @@ private fun Verdict(good: Boolean) {
     }
 }
 
-/** The measurements as answers to the four things the first version has to find out. Of a recording there are others. */
+/** The measurements as answers to the four things the first version has to find out. A recording has others. */
 class Report(private val manifest: Manifest) {
     /** `good` is null when there was nothing to judge. */
     data class Item(val question: String, val answer: String, val good: Boolean?)

@@ -70,7 +70,7 @@ class EngineTest {
         say("the box during a calculation, ${waits.size} times: longest ${waits.max().two} s, ${waits.map { it.two }}")
     }
 
-    /** The mega level's icon is looked for in a picture that Android's own functions open (boxscan/platforms/android). */
+    /** The mega level's icon is looked for in a picture that Android's own functions open (platforms/android). */
     @Test
     fun aPictureIsOpenedAsRedGreenAndBlue() {
         engine.started.getOrThrow()

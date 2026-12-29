@@ -47,7 +47,7 @@ class Engine(private val context: Context) {
         val info: Info,
         /** What the data was made from. */
         val seed: DataFolder.Seed,
-        /** Seconds until the data folder was up to date, until Python ran, and until the program was ready after that. */
+        /** Seconds until the data folder was up to date, until Python ran, until the program was ready after that. */
         val planting: Double,
         val loading: Double,
         val preparing: Double,
@@ -83,7 +83,8 @@ class Engine(private val context: Context) {
         val name: String?
             get() {
                 val parts = header("content-disposition")?.split(";")?.map { it.trim() } ?: return null
-                fun part(begin: String) = parts.firstOrNull { it.startsWith(begin, ignoreCase = true) }?.drop(begin.length)
+                fun part(begin: String) =
+            parts.firstOrNull { it.startsWith(begin, ignoreCase = true) }?.drop(begin.length)
                 return part("filename*=utf-8''")?.let { Place.decoded(it) } ?: part("filename=")?.trim('"')
             }
     }
@@ -94,7 +95,7 @@ class Engine(private val context: Context) {
     private val folder = DataFolder(data)
     private lateinit var program: PyObject
 
-    /** Starts Python, once; a later call gives the first result. It waits, which takes seconds: not on the main thread. */
+    /** Starts Python, once; a later call gives the first result. It takes seconds: not on the main thread. */
     val started: Result<Started> by lazy {
         // Python takes the thread that starts it as its main one, and loading modules goes deep: a thread of its own
         // with a stack as large as a computer gives, which stays as long as the app.
@@ -137,13 +138,25 @@ class Engine(private val context: Context) {
     /** One request of a screen: a line of JSON, a line feed and the body, both ways. It waits while Python works. */
     fun request(
         method: String, target: String, headers: List<Pair<String, String>> = emptyList(), body: ByteArray = NOTHING,
-    ): Answer = try {
+    ): Answer {
         val head = buildJsonObject {
             put("method", method)
             put("target", target)
-            put("headers", JsonArray(headers.map { (name, value) -> JsonArray(listOf(JsonPrimitive(name), JsonPrimitive(value))) }))
+            put("headers", JsonArray(headers.map { (name, value) ->
+                JsonArray(listOf(JsonPrimitive(name), JsonPrimitive(value)))
+            }))
         }
-        val answered = call("request", head.toString().toByteArray() + LINE_FEED + body)
+        return request(method, target, head.toString().toByteArray() + LINE_FEED + body)
+    }
+
+    /** The same for a request that is packed already, with `method` and `target` in it. */
+    fun request(method: String, target: String, packed: ByteArray): Answer = try {
+        val began = SystemClock.elapsedRealtimeNanos()
+        val answered = call("request", packed)
+        if (BuildConfig.DEBUG) {
+            val passed = (SystemClock.elapsedRealtimeNanos() - began) / 1_000_000
+            Log.d(TAG, "$method $target: ${answered.size} bytes in $passed ms")
+        }
         val cut = answered.indexOf(LINE_FEED)
         if (cut < 0) throw IOException("Python의 답을 읽지 못함")
         val said = Json.parseToJsonElement(String(answered, 0, cut)).jsonObject
@@ -181,7 +194,11 @@ class Engine(private val context: Context) {
     }
 
     @Serializable
-    private class Taken(val id: String? = null, val detail: String? = null, @SerialName("new") val fresh: Boolean = false)
+    private class Taken(
+        val id: String? = null,
+        val detail: String? = null,
+        @SerialName("new") val fresh: Boolean = false,
+    )
 
     /** Times one raid recommendation for the first profile's box, as a screen asks for one. It waits for it. */
     fun measure(species: String, tier: String): Timed = decode(Timed.serializer(), call("measure", buildJsonObject {
@@ -224,6 +241,7 @@ class Engine(private val context: Context) {
         private val NOTHING = ByteArray(0)
         private val json = Json { ignoreUnknownKeys = true }
 
-        private fun <T> decode(kind: DeserializationStrategy<T>, text: ByteArray): T = json.decodeFromString(kind, String(text))
+        private fun <T> decode(kind: DeserializationStrategy<T>, text: ByteArray): T =
+        json.decodeFromString(kind, String(text))
     }
 }

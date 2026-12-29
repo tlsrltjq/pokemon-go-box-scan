@@ -73,7 +73,9 @@ private fun WhileScanning(model: ScanModel, doors: Doors) {
         SwitchRow("소리로 알리기", model.sound) { model.sound = it }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("게임 위 작은 창", style = Type.body)
-            Segments(StatusWindow.Shape.entries, model.shape, { it.title }, Modifier.fillMaxWidth()) { model.shape = it }
+            Segments(StatusWindow.Shape.entries, model.shape, { it.title }, Modifier.fillMaxWidth()) {
+                model.shape = it
+            }
         }
         if (model.shape != StatusWindow.Shape.None && !model.windowAllowed) AllowWindow(doors)
     }
@@ -157,7 +159,8 @@ private fun OnThisPhone(program: Program, seed: DataFolder.Seed) {
     val past = program.rows.filter { !it.waits }
     var clearing by remember { mutableStateOf(false) }
     val amounts by produceState<Amounts?>(null, program.profile, program.model.saved.size) {
-        val box = runCatching { program.ask(Counted.serializer(), program.home + "api/pokemon").pokemon.size }.getOrDefault(0)
+        val counted = runCatching { program.ask(Counted.serializer(), program.home + "api/pokemon").pokemon.size }
+            val box = counted.getOrDefault(0)
         value = Amounts(box, withContext(Dispatchers.IO) { size(context.filesDir) })
     }
     Card(title = "이 휴대폰의 데이터") {

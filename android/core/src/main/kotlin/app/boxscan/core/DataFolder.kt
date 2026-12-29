@@ -13,7 +13,7 @@ import java.io.InputStream
  * The first start copies the whole seed. From then on the boxes in the folder are the phone's own: what is saved from
  * scans is only there. So a later build brings newer game data and boss lists, and never another box. Only a made-up
  * box gives way: to the user's own, and as long as nothing was saved into it to another made-up one. When a backup was
- * restored into it, it is a box of the user's own. The iPhone app's rules (ios/ScanCore/Sources/ScanCore/DataFolder.swift).
+ * restored into it, it is a box of the user's own. The iPhone app's rules (ios/ScanCore, DataFolder.swift).
  */
 class DataFolder(val folder: File) {
     /** What the seed says about itself (seed.json); the folder keeps it to know which one it was made from. */
@@ -51,7 +51,7 @@ class DataFolder(val folder: File) {
         Restored("restored"),
     }
 
-    /** Brings the folder up to date with the seed of this build. Cut short at any point, the next start does it again. */
+    /** Brings the folder up to date with the seed of this build. Cut short, the next start does it again. */
     fun plant(source: Source): Planted {
         val text = source.open(STAMP)?.use { it.readBytes() } ?: throw IOException("$STAMP: 앱에 들어 있지 않음")
         val new = json.decodeFromString(Seed.serializer(), String(text))
@@ -84,7 +84,7 @@ class DataFolder(val folder: File) {
 
     private fun change(new: Seed, text: ByteArray, source: Source): Change {
         if (!folder.exists()) return Change.Whole
-        // Left out of what is copied to a new phone (res/xml/data_extraction_rules.xml), the game data is missing there.
+        // The game data is left out of what goes to a new phone (res/xml/data_extraction_rules.xml): missing there.
         val missing = source.children("").any { it in GAME_DATA && !File(folder, it).exists() }
         val old = seed ?: return if (new.madeUp) Change.Nothing else Change.GameData
         val same = runCatching { File(folder, STAMP).readBytes() }.getOrNull()?.contentEquals(text) == true
@@ -148,7 +148,7 @@ class DataFolder(val folder: File) {
         /** What anybody's folder has the same of: it comes from the computer, and the next build brings it again. */
         val GAME_DATA = listOf("reference", "raid-bosses", "events", "releases", "availability", "research", "sprites")
 
-        /** What the phone itself has put among that: the tiers that the user has seen in the game, and saved results. */
+        /** What the phone itself has put among that: the tiers that the user saw in the game, and saved results. */
         val OWN = listOf("max-tiers.json", "cache")
 
         private const val STAMP = "seed.json"

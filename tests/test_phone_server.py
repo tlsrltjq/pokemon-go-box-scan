@@ -302,6 +302,8 @@ class TakeTests(unittest.TestCase):
         limit = re.search(r"APP_FILE_BYTES = ([\d* ]+);", page)[1]
         app = (Path(__file__).parents[1] / "ios" / "BoxScan" / "WebScreen.swift").read_text(encoding="utf-8")
         self.assertIn(f"let limit = {limit}\n", app)
+        bridge = Path(__file__).parents[1] / "android" / "app" / "src" / "main" / "assets" / "bridge.js"
+        self.assertIn(f"const LIMIT = {limit};\n", bridge.read_text(encoding="utf-8"))
 
     def test_a_scan_that_was_deleted_or_refused_is_read_anew(self):
         path = self.written(content=b"PK\x03\x04 cut off")

@@ -66,8 +66,13 @@ class WebTab(val part: Part, private val program: Program) {
     /** Where the page is; null until the tab was opened. A view that was taken away begins there again. */
     var address by mutableStateOf<String?>(null)
         private set
-    private var view: WebView? = null
+
+    /** Compose state too: when Android has taken the pages' process away, the screen asks for a new view. */
+    private var view by mutableStateOf<WebView?>(null)
     private var here: Activity? = null
+
+    /** What the scripts of the page did not manage, for the app's tests. */
+    internal val problems = mutableListOf<String>()
 
     /** Opens the first page, unless the tab was opened for another one. */
     fun begin() {
@@ -84,6 +89,7 @@ class WebTab(val part: Part, private val program: Program) {
         val before = address
         address = url
         stale = false
+        problems.clear()
         val view = view ?: return
         // Another place on the page that is open already is no new page for a web view, but the box opens the Pokémon
         // that its address names when it is read.
@@ -118,11 +124,19 @@ class WebTab(val part: Part, private val program: Program) {
         view.evaluateJavascript("window.boxscanBack?.() ?? false") { closed -> if (closed != "true") otherwise() }
     }
 
+    /** For the app's tests: what a script on the page comes to, as JSON; null when there is no page. */
+    internal fun evaluate(script: String, seen: (String?) -> Unit) {
+        view?.evaluateJavascript(script, seen) ?: seen(null)
+    }
+
+    /** For the app's tests: the pages' process ends, as when Android needs its memory. */
+    internal fun crash() = view?.loadUrl("chrome://crash")
+
     // The view
 
     /** The view in this place on the screen, made anew when there is none. */
     fun show(place: FrameLayout, activity: Activity, visible: Boolean) {
-        if (address == null) return
+        if (address == null || !ready) return  // AppScreen says what to do about a web view that is too old
         if (here !== activity) leave()
         val view = view ?: make(activity).also { made ->
             here = activity
@@ -131,7 +145,8 @@ class WebTab(val part: Part, private val program: Program) {
         }
         if (view.parent !== place) {
             (view.parent as? ViewGroup)?.removeView(view)
-            place.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            val whole = ViewGroup.LayoutParams.MATCH_PARENT
+            place.addView(view, FrameLayout.LayoutParams(whole, whole))
         }
         // Not GONE: a page may be read before its tab is opened, and it is laid out for the size that it will have.
         view.visibility = if (visible) View.VISIBLE else View.INVISIBLE
@@ -177,7 +192,9 @@ class WebTab(val part: Part, private val program: Program) {
     // What a page asks the program for
 
     /** A message of bridge.js: a request with its body, or the address of a file that the page offers. */
-    private fun heard(view: WebView, message: WebMessageCompat, from: Uri, main: Boolean, reply: JavaScriptReplyProxy) {
+    private fun heard(
+        view: WebView, message: WebMessageCompat, from: Uri, main: Boolean, reply: JavaScriptReplyProxy,
+    ) {
         if (message.type != WebMessageCompat.TYPE_ARRAY_BUFFER) {
             val said = Json.parseToJsonElement(message.data ?: "{}").jsonObject
             said["file"]?.let { program.offer(it.jsonPrimitive.content) }
@@ -185,18 +202,11 @@ class WebTab(val part: Part, private val program: Program) {
         }
         val sent = message.arrayBuffer
         ASKED.execute {
-            val cut = sent.indexOf('\n'.code.toByte())
-            val head = Json.parseToJsonElement(String(sent, 0, cut)).jsonObject
+            val head = Json.parseToJsonElement(String(sent, 0, sent.indexOf('\n'.code.toByte()))).jsonObject
             val method = head.getValue("method").jsonPrimitive.content
-            val url = head.getValue("url").jsonPrimitive.content
-            val headers = head.getValue("headers").jsonArray.map { pair ->
-                pair.jsonArray.let { it[0].jsonPrimitive.content to it[1].jsonPrimitive.content }
-            } + ("Origin" to from.toString())
-            val answer = if (sent.size - cut - 1 > LIMIT) {
-                Engine.refused(413, "휴대폰 앱은 이렇게 큰 파일을 받지 않습니다.")
-            } else {
-                program.engine.request(method, Place.target(url), headers, sent.copyOfRange(cut + 1, sent.size))
-            }
+            val target = head.getValue("target").jsonPrimitive.content
+            // As it came, without a copy: a backup can be a third of the memory that Android gives an app.
+            val answer = program.engine.request(method, target, sent)
             val said = buildJsonObject {
                 put("id", head.getValue("id").jsonPrimitive.long)
                 put("status", answer.status)
@@ -206,7 +216,7 @@ class WebTab(val part: Part, private val program: Program) {
             }
             val packed = said.toString().toByteArray() + '\n'.code.toByte() + answer.body
             MAIN.post {
-                if (answer.good && Place.changes(method, url)) program.changed(this)
+                if (answer.good && Place.changes(method, target)) program.changed(this)
                 reply.postMessage(packed)
             }
         }
@@ -223,7 +233,8 @@ class WebTab(val part: Part, private val program: Program) {
             if (answer.status in 300..399 && moved != null) {
                 val next = JsonPrimitive(Engine.ORIGIN + Place.target(URI(url).resolve(moved).toString()))
                 val page = "<!doctype html><meta charset=\"utf-8\"><script>location.replace($next)</script>"
-                return response(Engine.Answer(200, listOf("content-type" to "text/html; charset=utf-8"), page.toByteArray()))
+                val kind = listOf("content-type" to "text/html; charset=utf-8")
+                return response(Engine.Answer(200, kind, page.toByteArray()))
             }
             return response(answer)
         }
@@ -243,7 +254,8 @@ class WebTab(val part: Part, private val program: Program) {
             val url = request.url.toString()
             if (inside(url)) return request.isForMainFrame && program.follow(url, this@WebTab)
             // A link out to the web (where the game data comes from) opens in the phone's browser, when it was tapped.
-            if (request.hasGesture() && request.url.scheme in setOf("https", "http")) program.doors?.openOutside(request.url)
+            val web = request.url.scheme in setOf("https", "http")
+            if (web && request.hasGesture()) program.doors?.openOutside(request.url)
             return true
         }
 
@@ -302,6 +314,7 @@ class WebTab(val part: Part, private val program: Program) {
         override fun onConsoleMessage(message: ConsoleMessage): Boolean {
             if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                 Log.e(TAG, "a page's script, ${message.sourceId()}:${message.lineNumber()}: ${message.message()}")
+                problems += message.message()
             }
             return true
         }
@@ -312,12 +325,6 @@ class WebTab(val part: Part, private val program: Program) {
 
         /** From here on the heading of a page is behind the bar, in dp. */
         private const val HEADING = 56
-
-        /**
-         * The most that a page may send with a request: a backup of the boxes has room. A screen recording is far more,
-         * and nothing in the app reads one this way: it would only fill the phone's memory.
-         */
-        private const val LIMIT = 64 * 1024 * 1024
 
         private val MAIN = Handler(Looper.getMainLooper())
 

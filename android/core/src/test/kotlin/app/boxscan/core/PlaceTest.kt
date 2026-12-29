@@ -57,7 +57,8 @@ class PlaceTest {
 
     @Test
     fun whatTheServerIsAskedFor() {
-        assertEquals("/p/x/raid?species=%EA%B0%80&tier=5", Place.target("https://a.b/p/x/raid?species=%EA%B0%80&tier=5#top"))
+        val raid = "/p/x/raid?species=%EA%B0%80&tier=5"
+        assertEquals(raid, Place.target("https://a.b$raid#top"))
         assertEquals("/", Place.target("https://a.b"))
         assertEquals("/?scan=1", Place.target("https://a.b/?scan=1"))
         assertEquals("그란돈 1+1 100%", Place.decoded("%EA%B7%B8%EB%9E%80%EB%8F%88 1+1 100%"))

@@ -35,7 +35,8 @@ class Movie(private val context: Context, private val address: Uri) : Film {
             val high = format.getInteger(MediaFormat.KEY_HEIGHT)
             width = if (turn % 180 == 0) long else high
             height = if (turn % 180 == 0) high else long
-            length = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1e6 else 0.0
+            val known = format.containsKey(MediaFormat.KEY_DURATION)
+        length = if (known) format.getLong(MediaFormat.KEY_DURATION) / 1e6 else 0.0
         } finally {
             source.release()
         }
@@ -81,7 +82,8 @@ class Movie(private val context: Context, private val address: Uri) : Film {
                 source.seekTo(from, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 val format = source.getTrackFormat(track)
                 decoder = MediaCodec.createDecoderByType(format.kind)
-                format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+                val wanted = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, wanted)
                 decoder.configure(format, null, null, 0)
                 decoder.start()
             } catch (error: Exception) {
@@ -150,7 +152,7 @@ class Movie(private val context: Context, private val address: Uri) : Film {
             }
         }
 
-        /** What the recording says about its colours. Without a word a picture as large as a phone's screen is in HD's. */
+        /** What the recording says about its colours. Without a word a picture as large as a phone's is in HD's. */
         private fun colours(image: Image): Yuv.Colours {
             val standard = format?.number(MediaFormat.KEY_COLOR_STANDARD)
             val hd = when (standard) {

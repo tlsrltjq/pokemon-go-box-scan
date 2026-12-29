@@ -68,7 +68,8 @@ fun Sign(
 /** A sign to press, with room for a thumb around it. */
 @Composable
 fun SignButton(
-    @DrawableRes picture: Int, name: String, onClick: () -> Unit, enabled: Boolean = true, colour: Color = colours.words,
+    @DrawableRes picture: Int, name: String, onClick: () -> Unit, enabled: Boolean = true,
+    colour: Color = colours.words,
 ) {
     Box(
         Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -209,8 +210,8 @@ fun SwitchRow(title: String, checked: Boolean, caption: String? = null, onChange
 @Composable
 fun GoingRow(title: String, caption: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp)
-            .alpha(if (enabled) 1f else 0.5f),
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp).alpha(if (enabled) 1f else 0.5f),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

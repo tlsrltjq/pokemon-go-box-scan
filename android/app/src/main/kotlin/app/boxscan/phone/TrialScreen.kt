@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * How long this phone takes for a raid recommendation, in the computer's Python inside the app (docs/phone-apps.md 8.7).
+ * How long this phone takes for a raid recommendation, in the Python inside the app (docs/phone-apps.md 8.7).
  * On the main thread.
  */
 class Trial(private val context: Context, private val program: Program) {
@@ -92,7 +92,9 @@ class Trial(private val context: Context, private val program: Program) {
                         "프로그램 준비 ${started.preparing.two}초" + if (started.first) " (새로 깐 뒤 첫 실행)" else ""
                     lines += "데이터: ${started.seed.words}" + (box?.let { " · 잰 박스 ${it}마리" } ?: "")
                     if (runs.isNotEmpty()) {
-                        val times = runs.joinToString(" · ") { if (it.status == 200) "${it.seconds.two}초" else "실패(${it.status})" }
+                        val times = runs.joinToString(" · ") {
+            if (it.status == 200) "${it.seconds.two}초" else "실패(${it.status})"
+        }
                         lines += "추천 계산(${started.seed.boss} ${started.seed.tier}성): $times" +
                             if (party.isEmpty()) "" else " · 파티 ${party.size}마리"
                     }

@@ -76,7 +76,8 @@ fun HomeScreen(program: Program, doors: Doors) {
                 if (waiting.isNotEmpty()) Scans("확인할 스캔", waiting, program, doors)
                 NewScan(model, first = rows.isEmpty(), doors)
                 if (past.isNotEmpty()) {
-                    Scans("지난 스캔", if (everything) past else past.take(FEW), program, doors, past.size) { everything = true }
+                    val shown = if (everything) past else past.take(FEW)
+                    Scans("지난 스캔", shown, program, doors, past.size) { everything = true }
                 }
                 Text(
                     "로그인이 없고, 인터넷 권한도 없어 읽은 것이 밖으로 나가지 않습니다.",
@@ -118,7 +119,7 @@ private fun StartBar(model: ScanModel, onStart: () -> Unit) {
     BottomBar {
         if (model.phase == ScanModel.Phase.Home) {
             Text(
-                // One app alone can be shared from Android 14 on, but not on every phone with 14; older ones only ask whether.
+                // One app alone can be shared from Android 14 on, but not on every phone with 14; older ones only ask.
                 when {
                     Build.VERSION.SDK_INT > Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
                         "나오는 창에서 ‘앱 하나’를 고르고 포켓몬 GO를 선택하세요"

@@ -425,7 +425,8 @@ class ScanModel(private val context: Context) {
         val reader = TextReader()
         try {
             val address = chosen.toString()
-            run(RecordingReader(new.folder.apply { mkdirs() }, address, ::film, new.manifest, reader, Pictures), new.file, reader)
+            new.folder.mkdirs()
+            run(RecordingReader(new.folder, address, ::film, new.manifest, reader, Pictures), new.file, reader)
         } catch (error: Exception) {
             reader.close()
             new.folder.deleteRecursively()
@@ -475,11 +476,20 @@ class ScanModel(private val context: Context) {
         leftOver = false
     }
 
+    /** No recording is in the middle, so the app needs none of the user's any more. */
+    private fun letGo() = quietly {
+        val files = context.contentResolver
+        for (kept in files.persistedUriPermissions) {
+            files.releasePersistableUriPermission(kept.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
     private fun recordingEnded(result: Result<Manifest>, file: File) {
         recording = null
         device = null
         phase = Phase.Home
         leftOver = false
+        letGo()
         refresh()
         ScanFiles.changed(context)
         result.onSuccess { manifest ->
@@ -527,7 +537,8 @@ class ScanModel(private val context: Context) {
     }
 
     private fun keptNotes(): Map<String, Note> =
-        runCatching { Json.decodeFromString(NOTES, settings.getString("scans", null).orEmpty()) }.getOrDefault(emptyMap())
+        runCatching { Json.decodeFromString(NOTES, settings.getString("scans", null).orEmpty()) }
+            .getOrDefault(emptyMap())
 
     private fun keepNotes() = settings.edit().putString("scans", Json.encodeToString(NOTES, notes)).apply()
 

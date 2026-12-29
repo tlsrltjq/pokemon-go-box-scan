@@ -115,14 +115,19 @@ fun SearchScreen(program: Program) {
         value = runCatching { program.ask(Mine.serializer(), program.home + "api/pokemon").pokemon }.getOrDefault(value)
     }
     val bosses by produceState(emptyList<String>(), program.profile) {
-        value = runCatching { program.ask(Bosses.serializer(), program.home + "api/raid/options").species }.getOrDefault(value)
+        val asked = runCatching { program.ask(Bosses.serializer(), program.home + "api/raid/options").species }
+        value = asked.getOrDefault(value)
     }
     val words = remember(query) { query.split(Regex("\\s+")).filter { it.isNotEmpty() } }
     val mine = remember(words, box) {
         if (words.isEmpty()) emptyList() else box.asSequence().filter { it.fits(words) }.take(8).toList()
     }
     val raids = remember(words, bosses) {
-        if (words.isEmpty()) emptyList() else bosses.asSequence().filter { NameSearch.matches(it, query) }.take(5).toList()
+        if (words.isEmpty()) {
+            emptyList()
+        } else {
+            bosses.asSequence().filter { NameSearch.matches(it, query) }.take(5).toList()
+        }
     }
     val screens = remember(query) {
         SCREENS.filter { NameSearch.matches(it.page.name, query) || NameSearch.matches(it.note, query) }
@@ -148,7 +153,8 @@ fun SearchScreen(program: Program) {
             if (mine.isNotEmpty()) {
                 item { Heading("내 박스") }
                 items(mine, key = { it.id }) { entry ->
-                    Found(entry.species ?: "종 미확인", entry.note, entry.code, { Sprite(program, entry) }) { go("box#" + entry.id) }
+                    val name = entry.species ?: "종 미확인"
+                    Found(name, entry.note, entry.code, { Sprite(program, entry) }) { go("box#" + entry.id) }
                 }
             }
             if (raids.isNotEmpty()) {
@@ -186,7 +192,8 @@ private fun Field(query: String, modifier: Modifier, onChange: (String) -> Unit)
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
     ) { field ->
         Row(
-            Modifier.fillMaxWidth().background(colours.surface, shape).heightIn(min = 44.dp).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().background(colours.surface, shape).heightIn(min = 44.dp)
+            .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -221,7 +228,7 @@ private fun Found(title: String, note: String, code: String?, picture: @Composab
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, Modifier.alignByBaseline(), style = Type.body, fontWeight = FontWeight.SemiBold)
-                if (code != null) Text(code, Modifier.alignByBaseline(), color = colours.quiet, style = Type.subheadline)
+                code?.let { Text(it, Modifier.alignByBaseline(), color = colours.quiet, style = Type.subheadline) }
             }
             Text(note, color = colours.quiet, style = Type.footnote)
         }

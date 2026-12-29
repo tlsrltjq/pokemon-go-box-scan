@@ -47,7 +47,8 @@ class RecordingTest {
     private fun manifest() = Manifest(app = "test", system = "test", recognizer = "", created = "2027-01-15T08:00:00Z")
 
     private fun recording(
-        reader: ScreenReader, film: Film = Played(shown), pictures: PictureWriter = Jpeg, open: (String) -> Film = { film },
+        reader: ScreenReader, film: Film = Played(shown), pictures: PictureWriter = Jpeg,
+        open: (String) -> Film = { film },
     ) = RecordingReader(working, "film", open, manifest(), reader, pictures)
 
     private fun read(recording: RecordingReader): Result<Manifest> {
@@ -201,7 +202,7 @@ class RecordingTest {
         assertFalse(working.exists())
     }
 
-    /** The decoder gives up now and then, and goes on when it is asked again. After three times at one place it ends. */
+    /** The decoder gives up now and then, and goes on when asked again. After three times at one place it ends. */
     @Test
     fun aDecoderThatGivesUpIsAskedAgain() {
         val reader = Read()

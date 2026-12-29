@@ -258,7 +258,9 @@ class RecordingReader private constructor(
          * Goes on with a recording that the app was ended in the middle of. Null when `folder` holds none, or when the
          * app ended twice at the same place of it: then what was read before that is an ordinary cut-off scan.
          */
-        fun takeUp(folder: File, open: (String) -> Film, reader: ScreenReader, pictures: PictureWriter): RecordingReader? {
+        fun takeUp(
+            folder: File, open: (String) -> Film, reader: ScreenReader, pictures: PictureWriter,
+        ): RecordingReader? {
             if (!isIn(folder)) return null
             val address = File(folder, ADDRESS).readText()
             val left = LeftOver.of(folder)

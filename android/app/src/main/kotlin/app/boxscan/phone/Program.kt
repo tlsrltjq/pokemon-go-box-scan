@@ -132,7 +132,7 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     /** A picture that a scan was read from, shown over everything. */
     var picture by mutableStateOf<Bitmap?>(null)
 
-    /** A file that a page offers is being made, and it takes a while: one with a party against every boss in it, say. */
+    /** A file that a page offers is being made, and it takes a while: one with a party against every boss, say. */
     var making by mutableStateOf(false)
         private set
 
@@ -221,7 +221,9 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
         }
         profiles = list
         val kept = settings.getString("profile", null)
-        if (list.none { it.id == profile }) profile = (list.firstOrNull { it.id == kept } ?: list.firstOrNull())?.id.orEmpty()
+        if (list.none { it.id == profile }) {
+            profile = (list.firstOrNull { it.id == kept } ?: list.firstOrNull())?.id.orEmpty()
+        }
     }
 
     /** Shows another account's box, in every tab. */
@@ -314,7 +316,7 @@ class Program(private val context: Context, val engine: Engine, val model: ScanM
     /** The phone's way back leads somewhere inside the app; on the app's first screen it leaves the app. */
     val inside: Boolean get() = part != Part.Scan || way.isNotEmpty()
 
-    /** The phone's way back: out of a sheet, to the tab that a link came from, to a tab's first page, to the first tab. */
+    /** The phone's way back: out of a sheet, to the tab before a link, to a tab's first page, to the first tab. */
     fun back() {
         val shown = shown ?: return step()
         shown.back(::step)

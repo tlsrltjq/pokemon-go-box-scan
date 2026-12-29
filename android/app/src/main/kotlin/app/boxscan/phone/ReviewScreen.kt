@@ -54,7 +54,10 @@ fun ReviewBar(program: Program, name: String, doors: Doors) {
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 row?.let {
-                    Text(it.summary, color = colours.quiet, style = Type.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        it.summary, color = colours.quiet, style = Type.caption, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             MoreButton("더 보기", listOfNotNull(

@@ -10,6 +10,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import app.boxscan.core.Part
 import app.boxscan.core.ScanFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,6 +40,7 @@ class CaptureTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
     private val model get() = (context.applicationContext as BoxScanApp).model
+    private val program get() = (context.applicationContext as BoxScanApp).program
 
     /** The whole screen is shared: the window over the other app is in the pictures, as a black box. */
     @Test
@@ -84,7 +86,8 @@ class CaptureTest {
     private fun scan(app: String?): SavedScan? {
         open()
         instrumentation.runOnMainSync {
-            model.opened = null
+            program.choose(Part.Scan)
+            program.way = emptyList()
             model.message = null
         }
         tapStart()
@@ -96,9 +99,13 @@ class CaptureTest {
         open()
         found("중지하고 저장").click()
         waitFor("the file", seconds = 180) { model.phase == ScanModel.Phase.Home }
-        var opened: SavedScan? = null
-        instrumentation.runOnMainSync { opened = model.opened }
-        return opened ?: throw AssertionError("no file: ${model.message}")
+        // Nothing was read, so what is open now is the record of how it went.
+        var saved: SavedScan? = null
+        instrumentation.runOnMainSync {
+            val open = program.way.lastOrNull() as? Program.Screen.Record
+            saved = model.saved.firstOrNull { it.id == open?.name }
+        }
+        return saved ?: throw AssertionError("no file: ${model.message}, ${program.way}")
     }
 
     private fun common(saved: SavedScan) {

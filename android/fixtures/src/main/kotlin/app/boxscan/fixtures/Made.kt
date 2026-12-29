@@ -5,6 +5,7 @@ import app.boxscan.core.TextLine
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Two made-up Pokémon and their screens, laid out like the game's. The core's tests draw them into memory, the app's
@@ -18,6 +19,8 @@ class Made(
     val fast: Pair<String, Int>,
     val charged: Pair<String, Int>,
     val iv: List<Int>,
+    /** How many of its three mega level icons are full; null when the game shows none. */
+    val mega: Int? = null,
 ) {
     /** In the order a user goes through them. */
     val screens: List<(Sheet) -> Unit> get() = listOf(::detail, ::moves, ::appraisal)
@@ -25,6 +28,7 @@ class Made(
     fun detail(sheet: Sheet) {
         sheet.begin()
         sheet.head(this)
+        if (mega != null) sheet.megaRow(mega, 1230)
         sheet.text("이 $name(을)를 잡은 날과 장소는 2024-03-02", 360.0, 1420, 24.0, centred = true)
     }
 
@@ -49,7 +53,7 @@ class Made(
         const val HEIGHT = 1560
 
         val all = listOf(
-            Made("마기라스", 3818, 187, "물기" to 6, "스톤에지" to 100, listOf(15, 14, 13)),
+            Made("마기라스", 3818, 187, "물기" to 6, "스톤에지" to 100, listOf(15, 14, 13), mega = 2),
             Made("토게키스", 3104, 158, "애교부리기" to 20, "에어슬래시" to 90, listOf(1, 12, 0)),
         )
     }
@@ -94,6 +98,20 @@ abstract class Sheet {
         text("${made.hp} / ${made.hp} HP", 360.0, 738, 24.0, centred = true)
     }
 
+    /** The row of round icons that boxscan/scan/megaicons.py reads, with the words of the game beside it. */
+    fun megaRow(full: Int, y: Int) {
+        for (icon in 0 until 3) {
+            val middle = 122 + 50 * icon
+            for (row in -19..19) {
+                val half = sqrt(19.5 * 19.5 - row * row)
+                val colour = if (icon < full) MEGA else NO_MEGA
+                fill(colour, (middle - half).roundToInt(), y + row, (middle + half).roundToInt(), y + row + 1)
+            }
+            fill(0xEBEBEB, middle - 4, y - 8, middle + 4, y + 8)
+        }
+        text("메가진화로 포켓몬의 사탕, CP 증가", 262.0, y, 24.0)
+    }
+
     /** The bars where boxscan/scan/ivbars.py looks for them: 332 dots a row, from 62 % of the height down. */
     fun bars(values: List<Int>) {
         val dot = Made.WIDTH / Bars.REFERENCE_WIDTH.toDouble()
@@ -127,5 +145,7 @@ abstract class Sheet {
         const val FILL = 0xE59842
         const val BEST = 0xCF6676
         const val TRACK = 0xDADADA
+        const val MEGA = 0xDA3071
+        const val NO_MEGA = 0xCED2CF
     }
 }
