@@ -164,6 +164,13 @@ final class PageView: WKWebView {
     fileprivate(set) var width: Int?
     /// The recommendations that its page waits for.
     let calculations = Calculations(engine: .shared)
+    /// The user has put a finger on the page.
+    fileprivate var touched: () -> Void = {}
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches { touched() }
+        return super.hitTest(point, with: event)
+    }
 }
 
 /// One web view with a page of the program in it. Its links may lead to another tab, to the phone's browser or to a
@@ -186,6 +193,12 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     /// The address of the page that is there, unlike view.url, which is ahead while a page is on its way.
     private var there: URL?
     private var asked = false
+    /// How far down the user has the page, or had it when iOS took its memory.
+    private var down = 0.0
+    /// The page that is on its way is the one that is there, read again (freshen).
+    private var again = false
+    /// Where such a page is kept until all of it is there. See settle.
+    private var place: (down: Double, until: Date)?
     /// From here on the heading of a page is behind the bar.
     private static let heading = 56.0
     /// The pages are laid out for a width from here on.
@@ -196,6 +209,11 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         let settings = WKWebViewConfiguration()
         settings.setURLSchemeHandler(program.pages, forURLScheme: Pages.scheme)
         Pages.keepInside(settings.userContentController)
+        // WebKit's own way back to where a page was left can end with an empty screen (iOS 27.3): when the page is too
+        // short at first it stays at its top, but only the part that was seen before is drawn. The app does it: settle.
+        settings.userContentController.addUserScript(
+            WKUserScript(source: "history.scrollRestoration = 'manual'", injectionTime: .atDocumentStart,
+                         forMainFrameOnly: true))
         #if SELFTEST
         if ProcessInfo.processInfo.environment["BOXSCAN_SELFTEST"] != nil {
             // What goes wrong in a page's script is kept for the app's own test to report.
@@ -210,6 +228,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         view = PageView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: settings)
         super.init()
         view.calculations.changed = { [weak program] in program?.showWork() }
+        view.touched = { [weak self] in self?.place = nil }
         view.navigationDelegate = self
         view.uiDelegate = self
         view.isOpaque = false
@@ -226,6 +245,8 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         watches = [
             view.observe(\.url) { [weak self] _, _ in MainActor.assumeIsolated { self?.moved() } },
             view.scrollView.observe(\.contentOffset) { [weak self] _, _ in MainActor.assumeIsolated { self?.slid() } },
+            // A moment later: the web view goes to the top of a new page after it has told how long that is.
+            view.scrollView.observe(\.contentSize) { [weak self] _, _ in DispatchQueue.main.async { self?.settle() } },
         ]
         // A page whose memory iOS took while the game was in front is read again as soon as the user is back.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
@@ -263,9 +284,12 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     private func slid() {
-        guard past != scrolled else { return }
         // Told a moment later: a page that is laid out anew moves too, while SwiftUI is drawing. It may be back by then.
-        DispatchQueue.main.async { if self.past != self.scrolled { self.scrolled = self.past } }
+        DispatchQueue.main.async {
+            if self.there != nil { self.down = self.view.scrollView.contentOffset.y }
+            if self.past != self.scrolled { self.scrolled = self.past }
+            self.settle()
+        }
     }
 
     /// The page has been moved so far that its heading is behind the bar.
@@ -284,11 +308,11 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func load(_ url: URL) {
-        (asked, stale) = (true, false)
+        (asked, stale, again) = (true, false, false)
         // Another place on the page that is open already is no new page for a web view, but the box opens the Pokémon
         // that its address names when it is read.
-        if let there, Pages.target(of: there) == Pages.target(of: url), let place = url.fragment() {
-            view.evaluateJavaScript("location.hash = \(Self.quoted(place)); location.reload()")
+        if let there, Pages.target(of: there) == Pages.target(of: url), let fragment = url.fragment() {
+            view.evaluateJavaScript("location.hash = \(Self.quoted(fragment)); location.reload()")
         } else {
             view.load(URLRequest(url: url))
         }
@@ -297,6 +321,7 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     /// The first press goes up to the top of the page, one there goes to the tab's first page.
     func backToTheStart() {
         let scroll = view.scrollView, top = -scroll.adjustedContentInset.top
+        place = nil
         if scroll.contentOffset.y > top + 1 {
             scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top), animated: true)
         } else if page != part.pages[0].path {
@@ -312,11 +337,21 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         return list
     }
 
-    /// Reads the page again when something was changed elsewhere meanwhile.
+    /// Reads the page again when something was changed elsewhere meanwhile. The user finds it where they left it.
     func freshen() {
         guard stale else { return }
-        stale = false
+        (stale, again) = (false, true)
         view.reload()
+    }
+
+    /// Keeps a page that was read again where the user had left it, or as far down as it reaches: what is in it comes bit
+    /// by bit, and meanwhile WebKit stays with something that was further down or up before. Not once the user touches it.
+    private func settle() {
+        guard let place, place.until > .now else { return }
+        let scroll = view.scrollView, top = -scroll.adjustedContentInset.top
+        let last = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
+        let there = max(top, min(place.down, last))
+        if abs(scroll.contentOffset.y - there) > 1 { scroll.contentOffset.y = there }
     }
 
     private static func quoted(_ text: String) -> String {
@@ -326,12 +361,15 @@ final class WebTab: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         view.calculations.leave()  // what the page before this one was waiting for
+        place = again ? (down, .distantFuture) : nil
+        again = false
         there = view.url
         empty = false
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         tell()  // the user has set other letters while it was on its way
+        place?.until = .now + 5  // its lists are there by then
     }
 
     // MARK: - Links

@@ -27,6 +27,7 @@ struct SelfTest {
             await texts()
             await limits()
             await share()
+            await returning()
             await scan()
             await backup()
             await recording()
@@ -279,6 +280,43 @@ struct SelfTest {
         guard await text("String(document.querySelector('[name=with_scans]').closest('label').checkVisibility())",
                          in: program.tab(.box)) == "false"
         else { fail("the app offers a backup that it cannot bring back") }
+    }
+
+    /// A page that was left far down is read again when something was changed elsewhere meanwhile, or when iOS has taken
+    /// its memory: it is all there, and where the user had left it.
+    private func returning() async {
+        let end = NSSelectorFromString("_killWebContentProcess")  // for tests only
+        for part in [Part.box, .battle] {
+            let tab = program.tab(part), scroll = tab.view.scrollView
+            program.choose(part)
+            for (share, taken) in [(1, false), (0.5, false), (0.5, true)] {
+                guard await wait(60, { scroll.contentSize.height > 3 * scroll.bounds.height })
+                else { fail("the page \(tab.page) is too short for this") }
+                for _ in 0..<2 {  // the list of the box goes on when its end is seen
+                    scroll.contentOffset.y = (scroll.contentSize.height - scroll.bounds.height) * share
+                    await pause(1)
+                }
+                let place = scroll.contentOffset.y
+                program.choose(.scan)
+                await pause(3)  // by then iOS has put the page to sleep
+                if !taken {
+                    tab.stale = true
+                } else if tab.view.responds(to: end) {
+                    tab.view.perform(end)
+                    guard await wait(20, { tab.stale }) else { fail("the app has not heard that the page is gone") }
+                } else {
+                    say("the page's process cannot be ended here")
+                    continue
+                }
+                program.choose(part)
+                await pause(4)
+                let now = scroll.contentOffset.y, hole = emptiest(scroll)
+                say("read again\(taken ? " after iOS took it" : ""): \(tab.page) left at \(Int(place)), now at \(Int(now))"
+                    + " of \(Int(scroll.contentSize.height)), at most \(Int(hole)) without a letter")
+                guard abs(now - place) < 2, hole < 100 else { fail("the page \(tab.page) is not shown as it was left") }
+            }
+        }
+        await picture("again")
     }
 
     /// The scan file that the script has put into the app's folder: it is read, one Pokémon is saved from its page,
