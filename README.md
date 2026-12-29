@@ -644,7 +644,8 @@ docs/
 harness/           검증 방법, 도트 그림 그리기(draw_art.py), 휴대폰 앱과 판독 규칙 맞추기(phone_cases.py),
                    휴대폰 앱에 넣을 데이터 만들기(phone_seed.py)
 phone/             두 휴대폰 앱의 규칙 사본을 Python과 맞추는 합성 사례 (cases.json)
-ios/               아이폰 앱. python.sh가 앱에 넣을 Python과 데이터를 준비한다
+ios/               아이폰 앱. python.sh가 앱에 넣을 Python과 데이터를 준비하고, simulator-run.sh가 시뮬레이터에서 열고,
+                   check_app.py가 만들어진 앱을 내기 전에 열어 본다
   BoxScan/         화면·캡처·소리·작은 창, 앱 안의 Python과 웹 화면
   BoxScanLive/     다이내믹 아일랜드·잠금 화면 표시
   Shared/          두 쪽이 함께 쓰는 것

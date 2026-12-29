@@ -1,5 +1,5 @@
 #!/bin/bash
-# Opens the app in an iPhone simulator on this Mac, to look at its screens without an iPhone (docs/iphone-app.md 2.4):
+# Opens the app in an iPhone simulator on this Mac, to look at its screens without an iPhone (docs/iphone-app.md 2):
 #
 #   bash ios/simulator-run.sh              builds the app, puts it on the simulator and starts it
 #   bash ios/simulator-run.sh --examples   the same, with a made-up scan to check and save, and a made-up screen
