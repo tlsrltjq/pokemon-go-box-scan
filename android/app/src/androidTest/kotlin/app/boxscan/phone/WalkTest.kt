@@ -639,6 +639,7 @@ class WalkTest {
                 Triple(true, false, true), Triple(false, false, true),
                 Triple(false, true, false), Triple(false, true, true),
             )) {
+                page(tab, "window.pushes = 0")
                 // The box draws more of its rows when the end of those that are there comes near.
                 val all = if (part == Part.Box) box() else 1
                 val drawn = "document.querySelectorAll('$row').length >= $all"
@@ -646,8 +647,10 @@ class WalkTest {
                 waitFor("the bar to go", 20) { tab.calculations.seen == null }
                 // Not quite the end: without that bar, and while the scan tab is open, a page has a little more room,
                 // and the browser moves one that ends there.
-                page(tab, "scrollTo(0, scrollY ${if (end) "- 80" else "/ 2"})")
+                val down = page(tab, "(scrollTo(0, scrollY ${if (end) "- 80" else "/ 2"}), Math.round(scrollY))")
                 Thread.sleep(500)
+                // Nobody touched the page since the last time, but it does not go back there.
+                assertEquals("the page does not stay where it was moved", down, page(tab, "Math.round(scrollY)"))
                 val before = onScreen(tab, row)
                 assertTrue("no row is on the screen", before.isNotEmpty())
                 page(tab, "window.before = true")
@@ -661,7 +664,9 @@ class WalkTest {
                 }
                 if (saved) saveElsewhere()
                 main { program.choose(part) }
-                waitForPage(tab, "the page, read again", "!window.before && $there", 240)
+                waitForPage(tab, "a new page", "!window.before", 240)
+                page(tab, PUSHED)
+                waitForPage(tab, "the page, read again", there, 240)
                 val after = onScreenAgain(tab, row, before)
                 val words = "${tab.page} ${if (end) "end" else "middle"}, taken away: $taken, saved: $saved: " +
                     "${before.size} rows from ${before.first()}, now ${after.size} from ${after.firstOrNull()}"
@@ -804,6 +809,17 @@ class WalkTest {
         /** Every boss of the list has its party, or the word that nobody in the box is for it. */
         const val ALL_BOSSES = "document.querySelector('.boss-card') && ![...document.querySelectorAll(" +
             "'.boss-card .boss-outcome')].some(it => /계산 중|계산하지 못함/.test(it.textContent))"
+
+        /**
+         * Three times something above the user's place grows just when the page hears that it was moved, as the line
+         * does that says how many bosses are calculated. The browser moves the page by itself then.
+         */
+        const val PUSHED = """
+            window.pushes = 3;
+            addEventListener("scroll", () => {
+                if (pushes-- > 0) document.querySelector("main").insertAdjacentHTML("afterbegin", "<p>…</p>");
+            }, true);
+        """
 
         /** Which page with bosses that is, what the user has chosen on it, and whether it is still the same one. */
         const val ASKED = "[location.pathname.split('/').at(-1), " +

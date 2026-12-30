@@ -62,7 +62,8 @@
   const nameOf = row => `${row.closest("[id]")?.id} ${row.dataset.keep}`;  // as in lists.js (keepingPlace)
   const rows = () => [...document.querySelectorAll("main :is([data-keep], li[id], tr[id])")]
     .filter(row => row.checkVisibility());
-  let kept = null, at = 0;
+  const height = () => document.documentElement.offsetHeight;
+  let kept = null, at = 0, high = 0;
 
   const here = () => {
     if (scrollY <= 0) return null;  // whoever is at the top sees there what is new
@@ -74,12 +75,19 @@
     if (!kept) return;
     const row = kept.row && rows().find(row => nameOf(row) === kept.row);
     scrollTo({ top: row ? scrollY + top(row) - kept.top : kept.down, behavior: "instant" });
-    at = scrollY;
+    [at, high] = [scrollY, height()];
   };
   const letGo = () => { kept = null; };
 
   new ResizeObserver(settle).observe(document.documentElement);
-  addEventListener("scroll", () => { if (kept && Math.abs(scrollY - at) > 1) letGo(); });
+  addEventListener("resize", settle);
+  // The browser moves a page by itself when something above the user's place gets another height, and that is heard of
+  // here before the new height at times. When the page is as high as it was, something else has moved it.
+  addEventListener("scroll", () => {
+    if (!kept || Math.abs(scrollY - at) <= 1) return;
+    if (height() === high) letGo();
+    else settle();
+  });
   for (const touch of ["pointerdown", "wheel", "keydown"]) {
     addEventListener(touch, letGo, { capture: true, passive: true });
   }
