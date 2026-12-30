@@ -82,6 +82,8 @@ LINEUP_FILE = "raid-lineups.json"
 LINEUP_LINK = PAGE_HOST + "raid-bosses/"
 LINEUP_TYPE = "raid-lineup"
 LINEUP_TIER = re.compile(r"^(.+?)\s+in\s+([13])-star\s+raids?$", re.IGNORECASE)
+# Not at the full stop of a name (Mr. Mime, Mr. Rime, Mime Jr.): 가라르 마임맨 was read as "Mime" (2026-12-30).
+LINEUP_PART = re.compile(r";\s*|(?<!\bMr)(?<!\bJr)\.\s*")
 
 
 def _text(fragment: str) -> str:
@@ -120,7 +122,7 @@ def page_raids(page: bytes) -> dict[str, list[str]]:
 def lineup_raids(description: str) -> dict[str, list[str]]:
     """The 1- and 3-star bosses a lineup's description names, by tier ({"3": ["Wobbuffet", …]})."""
     found: dict[str, list[str]] = {}
-    for part in re.split(r"[;.]\s*", description or ""):
+    for part in LINEUP_PART.split(description or ""):
         match = LINEUP_TIER.match(part.strip())
         if not match:
             continue
@@ -370,13 +372,19 @@ MAX_WORDS = {"Dynamax": "다이맥스", "Gigantamax": "거다이맥스"}
 REGION_FORMS = {"Alolan": "Alola", "Galarian": "Galarian", "Hisuian": "Hisuian", "Paldean": "Paldea"}
 
 
-def featured(name: str, reference: Reference | None, english: dict[str, int] | None = None) -> list[dict]:
+# "Tornadus, Thundurus, and Landorus (Therian Formes)": said once, of every name before it.
+SHARED_FORM = re.compile(r"\(([^()]+?)\s+Forme?s\)")
+
+
+def featured(name: str, reference: Reference | None, english: dict[str, int] | None = None,
+             limit: int | None = 3) -> list[dict]:
     """The Pokémon an event is named after when its details list none ("Regidrago Raid Hour",
     "Dynamax Cryogonal during Max Monday", "Tornadus, Thundurus and Landorus … Raid Hour"), so the page
-    can show them in Korean. Whole words only, longer names first, in the order they appear (at most 3)."""
+    can show them in Korean. Whole words only, longer names first, in the order they appear (at most limit)."""
     english = english_names(reference) if english is None else english
     found_words = list(re.finditer(r"[A-Za-z][A-Za-z'.\-]*", name))
     words = [word[0] for word in found_words]
+    shared = SHARED_FORM.search(name)
     used, found = set(), []
     for size in (3, 2, 1):
         for i in range(len(words) - size + 1):
@@ -386,15 +394,19 @@ def featured(name: str, reference: Reference | None, english: dict[str, int] | N
             start = i
             while start > 0 and words[start - 1] in PREFIXES and start - 1 not in used:
                 start -= 1
-            written = re.match(r"\s*\([^)]*\)", name[found_words[i + size - 1].end():])  # "Tornadus (Therian Forme)"
-            hit = pokemon(" ".join(words[start:i + size]) + (written[0] if written else ""), reference, english)
+            end = found_words[i + size - 1].end()
+            written = re.match(r"\s*\([^)]*\)", name[end:])  # "Tornadus (Therian Forme)"
+            brackets = written[0] if written else ""
+            if shared and end <= shared.start() and (not brackets or shared[0] in brackets):
+                brackets = f" ({shared[1]})"
+            hit = pokemon(" ".join(words[start:i + size]) + brackets, reference, english)
             if hit["mapped"]:
                 used |= set(range(start, i + size))
                 state = next((MAX_WORDS[w] for w in words[max(0, start - 1):start] if w in MAX_WORDS), None)
                 region = next((REGION_FORMS[w] for w in words[start:i] if w in REGION_FORMS), None)
                 found.append((start, {**hit, "name": f"{state} {hit['name']}" if state else hit["name"], "max": state,
                                       "form": region or hit["form"]}))
-    return [item for _, item in sorted(found, key=lambda pair: pair[0])][:3]
+    return [item for _, item in sorted(found, key=lambda pair: pair[0])][:limit]
 
 
 def shadow_event(event: dict) -> bool:
@@ -414,7 +426,9 @@ def page_raid_bosses(event: dict, pages: dict | None, reference: Reference | Non
 
 
 def raid_bosses(event: dict, reference: Reference | None, english: dict[str, int] | None = None) -> list[dict]:
-    """The raid bosses an event lists, mapped like pokemon(), shadow when the event is a shadow raid."""
+    """The raid bosses an event lists, mapped like pokemon(), shadow when the event is a shadow raid.
+    A rotation published with an empty boss list has those its title names (2026-12-30: 영물폼 토네로스·
+    볼트로스·랜드로스 were on, but in the title and the shiny list only, and missing from the 5-star raids)."""
     english = english_names(reference) if english is None else english
     raid = event["extra"].get("raidbattles") or {}
     shadow = shadow_event(event)
@@ -428,6 +442,14 @@ def raid_bosses(event: dict, reference: Reference | None, english: dict[str, int
             if boss["mapped"]:
                 boss["name"] = f"그림자 {boss['name']}"
         bosses.append(boss)
+    if not bosses and event["type"] == "raid-battles":
+        same = lambda p: (p["species"], p["temp"], p["form"])  # noqa: E731
+        shinies = {same(pokemon(str(s["name"]), reference, english)) for s in raid.get("shinies") or []
+                   if isinstance(s, dict) and s.get("name")}
+        for boss in featured(event["name"], reference, english, limit=None):
+            if shadow and not boss["shadow"]:
+                boss |= {"shadow": True, "name": f"그림자 {boss['name']}"}
+            bosses.append({k: v for k, v in boss.items() if k != "max"} | {"shiny": same(boss) in shinies})
     return bosses
 
 

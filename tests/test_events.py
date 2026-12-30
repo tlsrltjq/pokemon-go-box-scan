@@ -109,6 +109,11 @@ class EventTests(unittest.TestCase):
         named = events.featured("Wave (Therian Forme) and Flame Raid Hour", data)
         self.assertEqual([(p["name"], p["form"]) for p in named], [("물몬 (영물폼)", "Therian"), ("불꽃몬", None)])
         self.assertEqual(events.pokemon("Unknownmon (Therian)", data)["name"], "Unknownmon (Therian)")
+        # "Formes" after the last name is said of all the names before it; "Forme" only of its own.
+        self.assertEqual([p["form"] for p in events.featured("Wave, Wave (Therian Formes) and Wave Raid Hour", data)],
+                         ["Therian", "Therian", None])
+        self.assertEqual([p["form"] for p in events.featured("Wave and Wave (Therian Forme) Raid Hour", data)],
+                         [None, "Therian"])
 
     def test_shadow_raid_rotation_marks_its_bosses_shadow(self):
         rotation = {"eventID": "s", "name": "Shadow Wave in Shadow Raids", "eventType": "raid-battles",
@@ -118,6 +123,32 @@ class EventTests(unittest.TestCase):
                    "events": events.parse(json.dumps([rotation]).encode())}
         bosses = events.view(listing, reference(), now=NOW)["events"][0]["bosses"]
         self.assertEqual([(b["name"], b["shadow"]) for b in bosses], [("그림자 물몬", True), ("Unknownmon", True)])
+
+    def test_a_rotation_without_bosses_takes_them_from_its_title(self):
+        """2026-12-30: the source left "bosses" empty for 토네로스·볼트로스·랜드로스 (영물폼); only the title and
+        the shiny list named them."""
+        from boxscan.gamedata.reference import BaseStats
+        data = reference()
+        for pokemon_id, name in ((1, "Flame"), (2, "Wave")):
+            data.stats[pokemon_id].append(BaseStats(pokemon_id, name, "Therian", 200, 150, 160))
+
+        def bosses(title, kind="raid-battles", raid=None):
+            raid = {"bosses": [], "shinies": [{"name": "Wave (Therian)"}, {"name": "Wave"}]} if raid is None else raid
+            event = {"eventID": "r", "name": title, "eventType": kind, "start": "2026-11-26T06:00:00.000",
+                     "end": "2026-12-01T22:00:00.000", "extraData": {"raidbattles": raid}}
+            return events.raid_bosses(events.parse(json.dumps([event]).encode())[0], data)
+
+        found = bosses("Flame, Wave, and Mr. Leaf (Therian Formes) in 5-star Raid Battles")
+        self.assertEqual([(b["name"], b["form"], b["shiny"]) for b in found],
+                         [("불꽃몬 (영물폼)", "Therian", False), ("물몬 (영물폼)", "Therian", True), ("풀몬", None, False)])
+        self.assertEqual([(b["name"], b["shadow"]) for b in bosses("Shadow Flame in Shadow Raids")],
+                         [("그림자 불꽃몬", True)])
+        self.assertEqual([(b["species"], b["temp"]) for b in bosses("Mega Wave in Mega Raids", raid={})],
+                         [("물몬", "MEGA")])
+        self.assertEqual(bosses("Legendary Raids"), [])  # names nobody
+        self.assertEqual(bosses("Flame Raid Hour", kind="raid-hour"), [])  # only rotations are compared with the list
+        self.assertEqual([b["name"] for b in bosses("Flame in 5-star Raid Battles", raid={"bosses": [{"name": "Wave"}]})],
+                         ["물몬"])  # published bosses come first
 
     def test_update_keeps_the_previous_calendar_when_a_download_fails(self):
         with TemporaryDirectory() as temporary:
@@ -246,6 +277,10 @@ class LineupTests(unittest.TestCase):
             {"1": ["Sableye", "Meditite", "Timburr", "Yamask"], "3": ["Wobbuffet", "Chimecho", "Hisuian Braviary"]})
         self.assertEqual(events.lineup_raids("Mega Latios in Mega Raids."), {})
         self.assertEqual(events.lineup_raids("Raichu and Garchomp in 3-star raids."), {"3": ["Raichu", "Garchomp"]})
+        # 2026-12-30: the full stop of a name is not the end of the sentence
+        self.assertEqual(events.lineup_raids("Mime Jr. and Hoothoot in 1-star raids; Galarian Mr. Mime, Aggron, and "
+                                             "Mr. Rime in 3-star raids. Lugia in 5-star raids."),
+                         {"1": ["Mime Jr.", "Hoothoot"], "3": ["Galarian Mr. Mime", "Aggron", "Mr. Rime"]})
 
     def test_lineups_use_the_local_wall_clock_and_skip_shadow_and_bossless_ones(self):
         data = json.dumps({"regular_raids": [

@@ -255,6 +255,15 @@ class CalendarCheckTests(unittest.TestCase):
         self.assertEqual((boss["label"], boss["form"], boss["form_name"], boss["tier"]),
                          ("물몬 (영물폼)", "Therian", "영물폼", "5"))
 
+    def test_a_rotation_published_without_bosses_joins_the_list(self):
+        """2026-12-30: 5성 토네로스·볼트로스·랜드로스 were missing because the calendar's boss list was empty."""
+        self.data.stats[2].append(BaseStats(2, "Wave", "Therian", 260, 150, 160))
+        listing = boss_calendar.with_calendar(self.listing, calendar([
+            rotation("five", "Wave and Mr. Leaf (Therian Formes) in 5-star Raid Battles", [],
+                     "2026-11-29T06:00:00.000", "2026-12-05T22:00:00.000")]), self.data, now=self.now, tz=KST)
+        added = [(b["label"], b["form"], b["tier"]) for b in listing["raids"] if b["source"]["level"] == "calendar"]
+        self.assertEqual(added, [("물몬 (영물폼)", "Therian", "5")])  # 풀몬 is in the source's list already
+
     def test_event_page_bosses_replace_a_list_from_before_the_event(self):
         """2026-12-08 in Seoul: the event's page listed 한카리아스·고릴타 in 3-star raids from 10:00, the
         source list still had 해무기 alone. A tier whose page bosses the list has none of is replaced; a
