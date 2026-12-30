@@ -376,9 +376,9 @@ val Part.sign: Int
 /** Something takes a while: how far it is, and a way out for whoever does not want to wait. */
 @Composable
 private fun Working(program: Program) {
-    val tab = program.shown
     program.making?.let { return WorkingBar("파일을 만드는 중입니다", it, program::giveUpFile) }
-    tab?.calculations?.seen?.let { WorkingBar("추천을 계산하는 중입니다", it, tab::stopCalculating) }
+    val calculations = program.shown?.calculations
+    calculations?.seen?.let { WorkingBar("추천을 계산하는 중입니다", it, calculations::stop) }
 }
 
 @Composable
