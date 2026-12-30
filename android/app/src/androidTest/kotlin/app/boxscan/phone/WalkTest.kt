@@ -385,7 +385,11 @@ class WalkTest {
         val field = "[...document.querySelectorAll('article.cand [name=nickname]')].at(-1)"
         page(review, "(() => { $field.value = '잠깐'; })()")
         main { program.choose(Part.Box) }
+        val box = program.tab(Part.Box)
+        waitForPage(box, "the box", "document.querySelectorAll('#pokemon li').length > 50")
+        page(box, "scrollTo(0, 2000)")
         Thread.sleep(1500)
+        val seen = onScreen(box, "#pokemon li")
         main { program.choose(Part.Scan) }
         Thread.sleep(1500)
         assertEquals("잠깐", page(review, "$field.value"))
@@ -403,10 +407,12 @@ class WalkTest {
         assertNotNull("no record", device.wait(Until.findObject(By.text("시험 기록")), 10_000))
         picture("record")
 
-        // The box's page was read before that: it is read again when its tab is opened.
+        // The box's page was read before that: it is read again when its tab is opened, and is where the user left it.
         main { program.choose(Part.Box) }
         val counted = "document.querySelector('#box-count')?.textContent.includes('${before + 1}')"
-        waitForPage(program.tab(Part.Box), "the box to count it", counted)
+        waitForPage(box, "the box to count it", counted)
+        val now = onScreenAgain(box, "#pokemon li", seen)
+        assertTrue("$seen is now $now", same(seen, now))
         main { program.delete(listOf(program.rows.first { it.id == file.name })) }
         waitFor("the scan to be deleted", 20) { program.rows.none { it.id == file.name } && !file.exists() }
         assertEquals(before + 1, box())
@@ -551,7 +557,7 @@ class WalkTest {
         waitFor("the first screen", 10) { program.way.isEmpty() }
     }
 
-    /** A second profile has a box of its own, and goes again. Its pages do not begin where the first one's were left. */
+    /** A second profile has a box of its own, and goes again. Its pages begin at their top, wherever the others are. */
     @Test
     fun aSecondProfile() {
         val first = main { program.profile }
@@ -656,10 +662,7 @@ class WalkTest {
                 if (saved) saveElsewhere()
                 main { program.choose(part) }
                 waitForPage(tab, "the page, read again", "!window.before && $there", 240)
-                val late = System.nanoTime() + 10_000_000_000
-                while (System.nanoTime() < late && !same(before, onScreen(tab, row))) Thread.sleep(150)
-                Thread.sleep(1000)  // and there it stays
-                val after = onScreen(tab, row)
+                val after = onScreenAgain(tab, row, before)
                 val words = "${tab.page} ${if (end) "end" else "middle"}, taken away: $taken, saved: $saved: " +
                     "${before.size} rows from ${before.first()}, now ${after.size} from ${after.firstOrNull()}"
                 say(words)
@@ -679,6 +682,14 @@ class WalkTest {
             .map(([id, place]) => `${"$"}{id} ${"$"}{Math.round(place.top)}`).join('\n')
         """,
     ).lines().filter { it.isNotEmpty() }.map { it.substringBeforeLast(' ') to it.substringAfterLast(' ').toInt() }
+
+    /** The rows on the screen after the page had some time to come to those before, and a second to stay there. */
+    private fun onScreenAgain(tab: WebTab, row: String, before: List<Pair<String, Int>>): List<Pair<String, Int>> {
+        val late = System.nanoTime() + 10_000_000_000
+        while (System.nanoTime() < late && !same(before, onScreen(tab, row))) Thread.sleep(150)
+        Thread.sleep(1000)
+        return onScreen(tab, row)
+    }
 
     private fun same(before: List<Pair<String, Int>>, after: List<Pair<String, Int>>) =
         before.map { it.first } == after.map { it.first } &&
