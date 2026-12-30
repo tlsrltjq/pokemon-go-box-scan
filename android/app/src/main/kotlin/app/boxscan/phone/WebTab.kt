@@ -121,28 +121,34 @@ class WebTab(val part: Part, private val program: Program) {
         }
     }
 
-    /** The user does not want to wait for a recommendation. Today's bosses are gone on with when the tab is chosen. */
-    fun stopCalculating() {
-        if (calculations.stop()) stale = true
-    }
-
-    /** The first press goes up to the top of the page, one there goes to the tab's first page. */
+    /**
+     * The first press goes up to the top of the page, one there goes to the tab's first page. After the user has
+     * stopped today's bosses it goes on with them instead (freshen).
+     */
     fun backToTheStart() {
         val view = view ?: return
         left = null
         if (view.scrollY > 0) {
             view.evaluateJavascript("boxscanStay(null); scrollTo({ top: 0, behavior: 'smooth' })", null)
-        } else if (page != part.pages[0].path) {
+        } else if (page != part.pages[0].path && !calculations.halted) {
             home()
         }
     }
 
-    /** Reads the page again when something was changed elsewhere meanwhile. The user finds it where they left it. */
+    /**
+     * Reads the page again when something was changed elsewhere meanwhile. The user finds it where they left it. For the
+     * rest of a list that was stopped the page that is there asks: a new one would not know the weather and the other
+     * things that the user has chosen for it.
+     */
     fun freshen() {
-        if (!stale) return
-        stale = false
-        again = true
-        view?.reload()
+        if (stale) {
+            stale = false
+            again = true
+            view?.reload()
+        } else if (calculations.halted) {
+            val ask = "document.querySelector('#raids-form').requestSubmit()"
+            view?.evaluateJavascript("boxscanStay($left); $ask", null)
+        }
     }
 
     /** The phone's way back on this page: closes what lies over it, or else does `otherwise`. */

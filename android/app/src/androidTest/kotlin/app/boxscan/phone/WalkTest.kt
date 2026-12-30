@@ -167,6 +167,71 @@ class WalkTest {
         assertTrue("it waited $seconds s", seconds < 3 * again.runs.sumOf { it.seconds } + 2)
     }
 
+    /**
+     * The user stops today's bosses, and the tab goes on with them when it is chosen again: on the page that is there,
+     * for the weather and the trainers that they have chosen, and where they have it when they come from another tab.
+     */
+    @Test
+    fun aListIsGoneOnWithAsItWasAskedFor() = withBosses {
+        // Without a weather the list may have been calculated ahead by now. Nobody has had it in these yet.
+        for ((weather, elsewhere) in listOf("RAINY" to false, "CLEAR" to true)) {
+            val tab = asked("raid", weather)
+            found("취소").click()
+            val stopped = "${bosses("계산 중")} === 0 && ${bosses("계산하지 못함")} > 0"
+            waitForPage(tab, "the list to stop", stopped, 20)
+            waitFor("the bar to go", 20) { tab.calculations.seen == null }
+            picture("stopped")
+            page(tab, "scrollTo(0, ${if (elsewhere) 400 else 0})")
+            Thread.sleep(500)
+            val before = onScreen(tab, ".boss-card").first { it.second >= 0 }
+            if (elsewhere) {
+                main { program.choose(Part.Scan) }
+                waitForPage(tab, "the page to be hidden", "document.hidden")
+            }
+            main { program.choose(Part.Battle) }
+            waitForPage(tab, "the rest of the list", ALL_BOSSES, 240)
+            assertEquals("raid $weather 3 true", page(tab, ASKED))
+            waitFor("the bar to go", 20) { tab.calculations.seen == null }
+            // The cards above it have a party by now, and are higher than before.
+            val after = onScreen(tab, ".boss-card").firstOrNull { it.first == before.first }
+            assertTrue("$before is now $after", after != null && abs(before.second - after.second) <= 2)
+        }
+        picture("bosses")
+
+        // The Max Battles are not the page that the tab begins with. In the made-up box nobody is for them, which is
+        // said too soon to be stopped by hand.
+        val tab = asked("max", "RAINY")
+        waitForPage(tab, "the list", ALL_BOSSES)
+        main {
+            tab.calculations.stop()
+            program.choose(Part.Battle)
+        }
+        waitFor("the page to begin with the list again", 20) { !tab.calculations.halted }
+        assertEquals("max RAINY 3 true", page(tab, ASKED))
+    }
+
+    /** One of the two pages with a list of bosses, which the user has asked for in this weather, for three trainers. */
+    private fun asked(address: String, weather: String): WebTab {
+        val form = "document.querySelector('#raids-form').elements"
+        val tab = open(Part.Battle, address, "$form.weather.options.length > 1 && ${bosses("")} > 0")
+        page(
+            tab,
+            """
+            (() => {
+                window.before = true;
+                $form.weather.value = '$weather';
+                $form.trainers.value = 3;
+                $form.weather.dispatchEvent(new Event('change', { bubbles: true }));
+            })()
+            """,
+        )
+        return tab
+    }
+
+    /** How many of today's bosses have this in the place of a party. */
+    private fun bosses(words: String) = "[...document.querySelectorAll('.boss-card .boss-outcome')]" +
+        ".filter(it => it.textContent.includes('$words')).length"
+
     /** With bosses of today, as their source lists them. The made-up data has none. */
     private fun withBosses(work: () -> Unit) {
         val lists = File(app.engine.data, "raid-bosses")
@@ -728,6 +793,11 @@ class WalkTest {
         /** Every boss of the list has its party, or the word that nobody in the box is for it. */
         const val ALL_BOSSES = "document.querySelector('.boss-card') && ![...document.querySelectorAll(" +
             "'.boss-card .boss-outcome')].some(it => /계산 중|계산하지 못함/.test(it.textContent))"
+
+        /** Which page with bosses that is, what the user has chosen on it, and whether it is still the same one. */
+        const val ASKED = "[location.pathname.split('/').at(-1), " +
+            "...['weather', 'trainers'].map(it => document.querySelector('#raids-form').elements[it].value), " +
+            "window.before].join(' ')"
 
         const val BOSSES = """
 import json, pathlib

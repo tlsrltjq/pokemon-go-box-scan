@@ -26,6 +26,10 @@ class Calculations(private val engine: Engine, private val scope: CoroutineScope
     var seen by mutableStateOf<Engine.Progress?>(null)
         private set
 
+    /** The user has stopped the list, and the page has not begun with it again. */
+    var halted = false
+        private set
+
     /** By the names of their requests. */
     private val running = linkedMapOf<String, One>()
     private var watching: Job? = null
@@ -37,6 +41,7 @@ class Calculations(private val engine: Engine, private val scope: CoroutineScope
      */
     fun refusal(target: String): Engine.Answer? {
         if (!isOfList(target)) listStopped = false
+        if (beginsList(target)) halted = false
         return if (listStopped) Engine.refused(STOPPED, LIST_STOPPED) else null
     }
 
@@ -70,8 +75,8 @@ class Calculations(private val engine: Engine, private val scope: CoroutineScope
     private fun first(): String? =
         running.keys.firstOrNull { !running.getValue(it).ofList } ?: running.keys.firstOrNull()
 
-    /** The user does not want to wait. True when it was the list, which then has bosses without a recommendation. */
-    fun stop(): Boolean {
+    /** The user does not want to wait. When it was the list, that has bosses without a recommendation then. */
+    fun stop() {
         val own = running.filterValues { !it.ofList }
         listStopped = own.isEmpty()
         for ((id, one) in own.ifEmpty { running.toMap() }) {
@@ -80,7 +85,7 @@ class Calculations(private val engine: Engine, private val scope: CoroutineScope
             giveUp(id)
         }
         if (running.isEmpty()) seen = null
-        return listStopped
+        if (listStopped) halted = true
     }
 
     /** The page is gone, and nobody waits for its answers. */
@@ -88,6 +93,7 @@ class Calculations(private val engine: Engine, private val scope: CoroutineScope
         running.keys.forEach(::giveUp)
         running.clear()
         listStopped = false
+        halted = false
         seen = null
     }
 
@@ -106,5 +112,8 @@ class Calculations(private val engine: Engine, private val scope: CoroutineScope
         private const val LIST_STOPPED = "추천 계산을 멈췄습니다. 아래 ‘배틀’을 한 번 더 누르면 이어서 계산합니다."
 
         private fun isOfList(target: String) = "/raids/current/recommend" in target
+
+        /** The page asks first for what there is already of the list. */
+        private fun beginsList(target: String) = "/raids/current/cached" in target
     }
 }
