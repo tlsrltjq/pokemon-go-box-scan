@@ -208,7 +208,8 @@ class RoutesTests(unittest.TestCase):
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name) / "data"
+        # As the app has it: on a Mac the temporary folder has two names, and the kept lists go by the folder's.
+        self.root = Path(temporary.name).resolve() / "data"
         self.box = BoxStore(self.root)
         self.dates, self.unknown = {next(iter(self.bosses)): "1/6~1/12"}, []
         for target, name, value in ((reference, "load_or_none", lambda root: self.data),
