@@ -73,6 +73,12 @@ class WebTab(val part: Part, private val program: Program) {
     var address by mutableStateOf<String?>(null)
         private set
 
+    /** What the user had on the screen when they left the page, in its own words (bridge.js). */
+    private var left: String? = null
+
+    /** The page that is on its way is the one that was there, read again. */
+    private var again = false
+
     /** The page that the tab begins with. */
     private var first = part.pages[0].path
 
@@ -102,6 +108,7 @@ class WebTab(val part: Part, private val program: Program) {
         val before = address
         address = url
         stale = false
+        left = null
         problems.clear()
         val view = view ?: return
         // Another place on the page that is open already is no new page for a web view, but the box opens the Pokémon
@@ -122,17 +129,19 @@ class WebTab(val part: Part, private val program: Program) {
     /** The first press goes up to the top of the page, one there goes to the tab's first page. */
     fun backToTheStart() {
         val view = view ?: return
+        left = null
         if (view.scrollY > 0) {
-            view.evaluateJavascript("scrollTo({ top: 0, behavior: 'smooth' })", null)
+            view.evaluateJavascript("boxscanStay(null); scrollTo({ top: 0, behavior: 'smooth' })", null)
         } else if (page != part.pages[0].path) {
             home()
         }
     }
 
-    /** Reads the page again when something was changed elsewhere meanwhile. */
+    /** Reads the page again when something was changed elsewhere meanwhile. The user finds it where they left it. */
     fun freshen() {
         if (!stale) return
         stale = false
+        again = true
         view?.reload()
     }
 
@@ -159,6 +168,7 @@ class WebTab(val part: Part, private val program: Program) {
         val view = view ?: make(activity).also { made ->
             here = activity
             view = made
+            again = true
             address?.let(made::loadUrl)
         }
         if (view.parent !== place) {
@@ -218,7 +228,7 @@ class WebTab(val part: Part, private val program: Program) {
 
     // What a page asks the program for
 
-    /** A message of bridge.js: a request with its body, or the address of a file that the page offers. */
+    /** A message of bridge.js: a request with its body, or a word about the page itself. */
     @SuppressLint("RequiresFeature")  // `ready` has asked for them
     private fun heard(
         view: WebView, message: WebMessageCompat, from: Uri, main: Boolean, reply: JavaScriptReplyProxy,
@@ -226,6 +236,9 @@ class WebTab(val part: Part, private val program: Program) {
         if (message.type != WebMessageCompat.TYPE_ARRAY_BUFFER) {
             val said = Json.parseToJsonElement(message.data ?: "{}").jsonObject
             said["file"]?.let { program.offer(it.jsonPrimitive.content) }
+            // A page that is being read again is left too, but not by the user.
+            said["left"]?.let { if (!again) left = it.toString() }
+            if ("begun" in said) begun()
             return
         }
         val sent = message.arrayBuffer
@@ -243,6 +256,12 @@ class WebTab(val part: Part, private val program: Program) {
                 if (!long || calculations.end(id)) reply.postMessage(packed)
             }
         }
+    }
+
+    /** A page begins: the one that was there where the user left it, another one at its top. */
+    private fun begun() {
+        if (again) view?.evaluateJavascript("boxscanStay($left)", null) else left = null
+        again = false
     }
 
     /** An answer as bridge.js takes it. */

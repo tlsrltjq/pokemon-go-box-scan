@@ -39,6 +39,7 @@ import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
+import kotlin.math.abs
 
 /**
  * Through the whole app the way a user goes, with made-up content only: the times of a recommendation, a party on the
@@ -166,12 +167,29 @@ class WalkTest {
         assertTrue("it waited $seconds s", seconds < 3 * again.runs.sumOf { it.seconds } + 2)
     }
 
+    /** With bosses of today, as their source lists them. The made-up data has none. */
+    private fun withBosses(work: () -> Unit) {
+        val lists = File(app.engine.data, "raid-bosses")
+        lists.deleteRecursively()
+        val python = Python.getInstance().builtins
+        val names = python.callAttr("dict")
+        names.callAttr("__setitem__", "data", app.engine.data.path)
+        python.callAttr("exec", BOSSES, names)
+        try {
+            work()
+        } finally {
+            lists.deleteRecursively()
+        }
+    }
+
     /** What the app does not do: fetch lists for made-up data, and take more from a page than there is room for. */
     @Test
     fun whatIsRefused() {
-        val refresh = answer("'api/raids/current/refresh', { method: 'POST' }")
+        val tab = open(Part.Battle, "raid", "document.querySelector('#boss-list')")
+        val refresh = answer(tab, "'api/raids/current/refresh', { method: 'POST' }")
         assertTrue(refresh, refresh.startsWith("502 ") && refresh.contains("받지 않습니다"))
         val large = answer(
+            tab,
             "'api/raid/recommend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, " +
                 "body: 'x'.repeat(64 * 1024 * 1024 + 1) }",
         )
@@ -179,8 +197,7 @@ class WalkTest {
     }
 
     /** What a request of a page is answered: "200 …", with what the answer says when it is refused. */
-    private fun answer(request: String): String {
-        val tab = open(Part.Battle, "raid", "document.querySelector('#boss-list')")
+    private fun answer(tab: WebTab, request: String): String {
         page(
             tab,
             "window.walk = null; fetch($request)" +
@@ -469,16 +486,21 @@ class WalkTest {
         waitFor("the first screen", 10) { program.way.isEmpty() }
     }
 
-    /** A second profile has a box of its own, and goes again. */
+    /** A second profile has a box of its own, and goes again. Its pages do not begin where the first one's were left. */
     @Test
     fun aSecondProfile() {
         val first = main { program.profile }
         val full = box()
         val count = main { program.profiles.size }
+        val some = "document.querySelectorAll('#pokemon li').length > 50"
+        val tab = open(Part.Box, "box", some)
+        page(tab, "scrollTo(0, 2000)")
+        main { program.choose(Part.Scan) }
+        waitForPage(tab, "the box to be hidden", "document.hidden && scrollY > 1000")
         main { program.add("둘째") }
         waitFor("a second profile", 20) { program.profiles.size == count + 1 && program.profile != first }
         assertEquals(0, box())
-        main { program.choose(Part.Scan) }
+        waitForPage(tab, "the other box", "location.pathname === '${program.home}box' && $WHOLE")
         picture("profiles")
         val second = main { program.profiles.first { it.id == program.profile } }
         main { program.rename(second, "부계정") }
@@ -487,6 +509,10 @@ class WalkTest {
         waitFor("its end", 20) { program.profiles.size == count && program.profile == first }
         assertEquals(null, main { program.problem })
         assertEquals(full, box())
+        main { program.choose(Part.Box) }
+        waitForPage(tab, "the first box", "location.pathname === '${program.home}box' && $some")
+        Thread.sleep(500)
+        assertEquals("0", page(tab, "scrollY"))
     }
 
     /** Every page of every tab opens without a problem in its script, and says something. */
@@ -523,6 +549,86 @@ class WalkTest {
         main { tab.crash() }
         waitForPage(tab, "the box again", "!!document.querySelector('#box-count') && !window.walk", 60)
         waitFor("the page to be seen", 20) { !tab.empty }
+    }
+
+    /**
+     * Whoever was far down a page has the same rows on the screen when it was read again: after something was saved on
+     * another tab, after Android took the pages' memory, and after both.
+     */
+    @Test
+    fun aPageIsReadAgainWhereItWas() = withBosses {
+        forget()
+        val lost = mutableListOf<String>()
+        for ((part, row, there) in listOf(
+            Triple(Part.Box, "#pokemon li", "document.querySelector('#pokemon li')"),
+            Triple(Part.Battle, ".boss-card", ALL_BOSSES),
+        )) {
+            val tab = open(part, part.pages[0].path, there, 240)
+            for ((end, taken, saved) in listOf(
+                Triple(true, false, true), Triple(false, false, true),
+                Triple(false, true, false), Triple(false, true, true),
+            )) {
+                // The box draws more of its rows when the end of those that are there comes near.
+                val all = if (part == Part.Box) box() else 1
+                val drawn = "document.querySelectorAll('$row').length >= $all"
+                waitForPage(tab, "all the rows", "(scrollTo(0, document.body.scrollHeight), $drawn)")
+                waitFor("the bar to go", 20) { tab.calculations.seen == null }
+                // Not quite the end: without that bar, and while the scan tab is open, a page has a little more room,
+                // and the browser moves one that ends there.
+                page(tab, "scrollTo(0, scrollY ${if (end) "- 80" else "/ 2"})")
+                Thread.sleep(500)
+                val before = onScreen(tab, row)
+                assertTrue("no row is on the screen", before.isNotEmpty())
+                page(tab, "window.before = true")
+                main { program.choose(Part.Scan) }
+                waitForPage(tab, "the page to be hidden", "document.hidden")
+                if (taken) {
+                    main { tab.crash() }
+                    waitFor("the pages' process to end", 20) { tab.empty }  // it does not answer any more
+                    waitForPage(tab, "the page, after it was taken away", "!window.before && $WHOLE")
+                    page(tab, "window.before = $saved")
+                }
+                if (saved) saveElsewhere()
+                main { program.choose(part) }
+                waitForPage(tab, "the page, read again", "!window.before && $there", 240)
+                val late = System.nanoTime() + 10_000_000_000
+                while (System.nanoTime() < late && !same(before, onScreen(tab, row))) Thread.sleep(150)
+                Thread.sleep(1000)  // and there it stays
+                val after = onScreen(tab, row)
+                val words = "${tab.page} ${if (end) "end" else "middle"}, taken away: $taken, saved: $saved: " +
+                    "${before.size} rows from ${before.first()}, now ${after.size} from ${after.firstOrNull()}"
+                say(words)
+                if (!same(before, after)) lost += words
+            }
+        }
+        forget()
+        assertEquals(emptyList<String>(), lost)
+    }
+
+    /** The rows on the screen, each with its height there. */
+    private fun onScreen(tab: WebTab, row: String): List<Pair<String, Int>> = page(
+        tab,
+        """
+        [...document.querySelectorAll('$row')].map(row => [row.id, row.getBoundingClientRect()])
+            .filter(([, place]) => place.bottom > 0 && place.top < innerHeight)
+            .map(([id, place]) => `${"$"}{id} ${"$"}{Math.round(place.top)}`).join('\n')
+        """,
+    ).lines().filter { it.isNotEmpty() }.map { it.substringBeforeLast(' ') to it.substringAfterLast(' ').toInt() }
+
+    private fun same(before: List<Pair<String, Int>>, after: List<Pair<String, Int>>) =
+        before.map { it.first } == after.map { it.first } &&
+            before.zip(after).all { (one, other) -> abs(one.second - other.second) <= 2 }
+
+    /** A page on another tab saves a Pokémon, as a scan's does. `forget` takes it out of the box again. */
+    private fun saveElsewhere() {
+        val one = Made.all[0]
+        val tab = open(Part.Growth, "growth", "document.querySelector('main')")
+        val said = answer(
+            tab,
+            "'api/pokemon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, " +
+                "body: JSON.stringify({ values: { species: '${one.name}', cp: ${one.cp} } }) }",
+        )
+        assertTrue(said, said.startsWith("201 "))
     }
 
     // Tools
@@ -618,5 +724,19 @@ class WalkTest {
         val SHARING: Pattern = Pattern.compile("(com\\.(google\\.)?android\\.intentresolver)|android")
         const val WHOLE = "document.readyState === 'complete'"
         const val VALUES = "3818 187 15 14 13 물기 | 3104 158 1 12 0 애교부리기"
+
+        /** Every boss of the list has its party, or the word that nobody in the box is for it. */
+        const val ALL_BOSSES = "document.querySelector('.boss-card') && ![...document.querySelectorAll(" +
+            "'.boss-card .boss-outcome')].some(it => /계산 중|계산하지 못함/.test(it.textContent))"
+
+        const val BOSSES = """
+import json, pathlib
+from boxscan.battle import bosses
+def made(*numbers):
+    return [{"id": f"MADE{number}", "names": {"Korean": f"가상몬{number}"}} for number in numbers]
+lists = {"raidboss.json": {"lvl5": made(150, 147, 144), "lvl3": made(149, 146, 143), "lvl1": made(148, 145, 142)},
+         "maxbattles.json": {"tier_5": made(141), "tier_3": made(140)}}
+bosses.update(pathlib.Path(data), fetch=lambda url: json.dumps({"currentList": lists[url.rsplit("/", 1)[1]]}).encode())
+"""
     }
 }
