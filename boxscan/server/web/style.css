@@ -454,6 +454,9 @@ p.empty::before { content: ""; display: block; width: 160px; height: 24px; margi
 .filter-chip:hover:not(:disabled), .tier-tab:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--field-hover); }
 .filter-chip[aria-pressed="true"], .tier-tab[aria-pressed="true"], .tier-tab[aria-selected="true"], select.filter-chip.on { border-color: var(--accent);
   background: var(--accent); color: var(--on-accent); }
+/* A phone keeps :hover on what was tapped last: the chosen one would stand there with its light text on the light ground above. */
+.filter-chip[aria-pressed="true"]:hover:not(:disabled), .tier-tab[aria-pressed="true"]:hover:not(:disabled),
+.tier-tab[aria-selected="true"]:hover:not(:disabled), select.filter-chip.on:hover:not(:disabled) { border-color: var(--accent); background: var(--accent); }
 [aria-pressed="true"] > .tab-count, [aria-selected="true"] > .tab-count { color: inherit; opacity: .8; }
 select.filter-chip option { background: var(--surface); color: var(--text); }
 .tab-count { margin-left: .25rem; font-size: .92em; font-weight: 500; color: var(--muted); }
@@ -892,6 +895,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
   background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
 .rank-types .type-chip:hover:not(:disabled) { background: var(--surface); border-color: var(--field-hover); }
 .rank-types .type-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.rank-types .type-chip[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
 .rank-note { margin: .8rem 0 .3rem; color: var(--muted); font-size: .9rem; }
 .rank-note strong { color: var(--text); }
 .rank-list { list-style: none; padding: 0; margin: 0; }

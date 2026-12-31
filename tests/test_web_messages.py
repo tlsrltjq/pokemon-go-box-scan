@@ -181,6 +181,18 @@ class RefusalTests(unittest.TestCase):
         for options in given:
             self.assertIn("focusVisible: ring", options)
 
+    def test_a_chosen_button_keeps_its_ground_after_the_tap(self):
+        # A phone keeps :hover on what was tapped last, and a rule for a hovered button outweighs the one for a chosen button:
+        # on 2026-12-31 the chosen 3성 stood there in white letters on a pale ground.
+        grounds = {}
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", read("style.css"), flags=re.S)):
+            if ground := re.search(r"background: ([^;]+);", body):
+                grounds.update({one.strip(): ground[1] for one in selectors.split(",")})
+        for chosen in ('.filter-chip[aria-pressed="true"]', "select.filter-chip.on", '.tier-tab[aria-pressed="true"]',
+                       '.tier-tab[aria-selected="true"]', '.rank-filters button[aria-pressed="true"]',
+                       '.rank-types .type-chip[aria-pressed="true"]'):
+            self.assertEqual(grounds.get(f"{chosen}:hover:not(:disabled)"), grounds[chosen], chosen)
+
     def test_wide_fields_of_the_calculator_are_on_both_pages(self):
         rule = re.search(r"#manual-dialog \.fields > \.field:has\(([^)]*)\) \{ grid-column: 1 / -1; \}", read("style.css"))
         names = re.findall(r"\[name=(\w+)\]", rule[1])
