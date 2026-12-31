@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -155,7 +156,7 @@ class WalkTest {
         assertNotNull("it does not say how far it is", device.wait(Until.findObject(far), 60_000))
         assertEquals("true", page(tab, "String($form.querySelector('button').disabled)"))
         picture("calculating")
-        found("취소").click()
+        pressAtOnce("취소")
         val told = "document.querySelector('#status').textContent === '계산을 멈췄습니다.'"
         waitForPage(tab, "the page to hear of it", "$told && !$form.querySelector('button').disabled", 10)
         assertTrue("the bar stays", device.wait(Until.gone(By.text("취소")), 10_000) == true)
@@ -176,7 +177,7 @@ class WalkTest {
         // Without a weather the list may have been calculated ahead by now. Nobody has had it in these yet.
         for ((weather, elsewhere) in listOf("RAINY" to false, "CLEAR" to true)) {
             val tab = asked("raid", weather)
-            found("취소").click()
+            pressAtOnce("취소")
             val stopped = "${bosses("계산 중")} === 0 && ${bosses("계산하지 못함")} > 0"
             waitForPage(tab, "the list to stop", stopped, 20)
             waitFor("the bar to go", 20) { tab.calculations.seen == null }
@@ -778,6 +779,22 @@ class WalkTest {
 
     private fun found(text: String) =
         device.wait(Until.findObject(By.text(text)), 15_000) ?: throw AssertionError("no “$text” on the screen")
+
+    /**
+     * Presses what is on the screen only while something is calculated. To find it and to press it the tools wait each
+     * time, for up to 10 s, until nothing has changed on the screen for half a second. A page that is being calculated
+     * changes more often, and by then it may be ready.
+     */
+    private fun pressAtOnce(text: String) {
+        val tools = Configurator.getInstance()
+        val before = tools.waitForIdleTimeout
+        tools.setWaitForIdleTimeout(0)
+        try {
+            found(text).click()
+        } finally {
+            tools.setWaitForIdleTimeout(before)
+        }
+    }
 
     /** One swipe up over the list on the screen, in steps of 5 ms: with few of them the list runs on by itself. */
     private fun swipe(steps: Int) {
