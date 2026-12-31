@@ -26,7 +26,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -153,7 +152,7 @@ class WalkTest {
             """,
         )
         val far = By.text(Pattern.compile("추천을 계산하는 중입니다 · [1-8]/8"))
-        assertNotNull("it does not say how far it is", device.wait(Until.findObject(far), 60_000))
+        waitForScreen(far, "it does not say how far it is", 60)
         assertEquals("true", page(tab, "String($form.querySelector('button').disabled)"))
         picture("calculating")
         pressAtOnce("취소")
@@ -178,6 +177,7 @@ class WalkTest {
         for ((weather, elsewhere) in listOf("RAINY" to false, "CLEAR" to true)) {
             val tab = asked("raid", weather)
             pressAtOnce("취소")
+            waitFor("the app to hear that the list is stopped", 5) { tab.calculations.halted }
             val stopped = "${bosses("계산 중")} === 0 && ${bosses("계산하지 못함")} > 0"
             waitForPage(tab, "the list to stop", stopped, 20)
             waitFor("the bar to go", 20) { tab.calculations.seen == null }
@@ -405,7 +405,7 @@ class WalkTest {
         assertEquals(main { program.rows }, main { Program(context, app.engine, ScanModel(context)).rows })
         picture("saved")
         main { program.way = listOf(Program.Screen.Record(file.name)) }
-        assertNotNull("no record", device.wait(Until.findObject(By.text("시험 기록")), 10_000))
+        waitForScreen(By.text("시험 기록"), "no record")
         picture("record")
 
         // The box's page was read before that: it is read again when its tab is opened, and is where the user left it.
@@ -517,10 +517,10 @@ class WalkTest {
     @Test
     fun theSearch() {
         main { program.searching = true }
-        val field = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10_000)
-        assertNotNull("no field to type in", field)
-        instrumentation.sendStringSync("16")
-        assertNotNull("nothing is found", device.wait(Until.findObject(By.textStartsWith("가상몬16")), 10_000))
+        // It can be typed in without a touch. What is typed here does not go through the emulator's own keyboard, which
+        // may only just be starting.
+        waitForScreen(By.clazz("android.widget.EditText").focused(true), "no field to type in").text = "16"
+        waitForScreen(By.textStartsWith("가상몬16"), "nothing is found")
         picture("search")
         device.pressBack()  // the keyboard, then the search
         Thread.sleep(700)
@@ -532,9 +532,9 @@ class WalkTest {
     @Test
     fun thePrivacyPolicy() {
         main { program.way = listOf(Program.Screen.Settings) }
-        assertNotNull("no settings", device.wait(Until.findObject(By.text("스캔하는 동안")), 10_000))
-        lower(By.text("개인정보처리방침")).click()
-        assertNotNull("no text", device.wait(Until.findObject(By.text("박스 스캔 개인정보처리방침")), 10_000))
+        waitForScreen(By.text("스캔하는 동안"), "no settings")
+        goTo(Program.Screen.Privacy, By.text("개인정보처리방침"))
+        waitForScreen(By.text("박스 스캔 개인정보처리방침"), "no text")
         picture("privacy")
         lower(By.text("문의"))
         repeat(2) { device.pressBack() }
@@ -545,8 +545,8 @@ class WalkTest {
     @Test
     fun theLicences() {
         main { program.way = listOf(Program.Screen.Settings, Program.Screen.Licences) }
-        assertNotNull("no list", device.wait(Until.findObject(By.textStartsWith("- Python 3.12")), 10_000))
-        assertNotNull("not where the data is from", device.findObject(By.text("게임 데이터")))
+        waitForScreen(By.textStartsWith("- Python 3.12"), "no list")
+        waitForScreen(By.text("게임 데이터"), "not where the data is from")
         lower(By.text("Python 3.12")).click()
         lower(By.textStartsWith("A. HISTORY OF THE SOFTWARE"))
         picture("licences")
@@ -777,8 +777,18 @@ class WalkTest {
 
     private fun box(): Int = runBlocking { program.ask(Box.serializer(), program.home + "api/pokemon").pokemon.size }
 
-    private fun found(text: String) =
-        device.wait(Until.findObject(By.text(text)), 15_000) ?: throw AssertionError("no “$text” on the screen")
+    private fun found(text: String) = waitForScreen(By.text(text), "no “$text”", 15)
+
+    /** Waits until this is on the screen. */
+    private fun waitForScreen(what: BySelector, problem: String, seconds: Int = 10): UiObject2 =
+        device.wait(Until.findObject(what), seconds * 1000L) ?: missing(problem)
+
+    /** Fails with where the app says that it is, and with what the tools see: they can miss what the user has seen. */
+    private fun missing(problem: String): Nothing {
+        picture("late")
+        val here = main { "${program.part} ${program.way}, searching: ${program.searching}" }
+        throw AssertionError("$problem. The app is at $here. On the screen: ${device.words}")
+    }
 
     /**
      * Presses what is on the screen only while something is calculated. To find it and to press it the tools wait each
@@ -809,7 +819,23 @@ class WalkTest {
             device.wait(Until.findObject(what), 1_000)?.let { return it }
             swipe(150)
         }
-        throw AssertionError("$what does not come")
+        missing("$what does not come")
+    }
+
+    /** Presses this, further down, until the app is on that screen: a touch only stops a list that still runs on. */
+    private fun goTo(screen: Program.Screen, what: BySelector) {
+        for (time in 1..3) {
+            lower(what).click()
+            val late = System.nanoTime() + 3_000_000_000
+            while (System.nanoTime() < late) {
+                if (main { program.way.lastOrNull() } == screen) {
+                    say("$screen after touch $time")
+                    return
+                }
+                Thread.sleep(100)
+            }
+        }
+        missing("$what does not lead to $screen")
     }
 
     private fun picture(name: String) {

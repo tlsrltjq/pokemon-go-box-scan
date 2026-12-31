@@ -18,7 +18,6 @@ import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.regex.Pattern
 import java.util.zip.ZipFile
@@ -92,9 +91,9 @@ class CaptureTest {
             val saved = scan(null) ?: return fail("the whole screen could not be shared")
             assertTrue("${saved.manifest.measured.window}", "안 열림" in saved.manifest.measured.window.orEmpty())
             instrumentation.runOnMainSync { program.way = emptyList() }
-            assertTrue("nothing asks for it: ${seen()}", device.wait(Until.hasObject(asked), 5000) == true)
+            assertTrue("nothing asks for it: ${device.words}", device.wait(Until.hasObject(asked), 5000) == true)
             window("allow")
-            assertTrue("it still asks: ${seen()}", device.wait(Until.gone(asked), 5000) == true)
+            assertTrue("it still asks: ${device.words}", device.wait(Until.gone(asked), 5000) == true)
         } finally {
             window("default")
         }
@@ -200,7 +199,7 @@ class CaptureTest {
                 return
             }
         }
-        fail("no start button: ${seen()}")
+        fail("no start button: ${device.words}")
     }
 
     /**
@@ -222,12 +221,12 @@ class CaptureTest {
             if (!choice.hasObject(By.text(wanted))) {  // not the one that is chosen already
                 choice.click()
                 val option = device.wait(Until.findObject(By.text(wanted)), 5000)
-                    ?: throw AssertionError("no choice: ${seen()}")
+                    ?: throw AssertionError("no choice: ${device.words}")
                 option.click()
             }
         }
         val start = device.wait(Until.findObject(By.res("android", "button1")), 5000)
-            ?: throw AssertionError("no button: ${seen()}")
+            ?: throw AssertionError("no button: ${device.words}")
         start.click()
         if (app != null) {
             // The system lists the apps; the one wanted may be further down.
@@ -239,13 +238,13 @@ class CaptureTest {
                 entry = device.wait(Until.findObject(By.text(app)), 1500)
                 tries += 1
             }
-            (entry ?: throw AssertionError("no $app: ${seen()}")).click()
+            (entry ?: throw AssertionError("no $app: ${device.words}")).click()
         }
         return true
     }
 
     private fun found(text: String): UiObject2 =
-        device.wait(Until.findObject(By.text(text)), 15_000) ?: throw AssertionError("no “$text”: ${seen()}")
+        device.wait(Until.findObject(By.text(text)), 15_000) ?: throw AssertionError("no “$text”: ${device.words}")
 
     private fun waitFor(what: String, seconds: Int = 30, done: () -> Boolean) {
         val end = System.nanoTime() + seconds * 1_000_000_000L
@@ -255,15 +254,7 @@ class CaptureTest {
             if (now) return
             Thread.sleep(200)
         }
-        fail("waited $seconds seconds for $what (${model.phase}, ${model.message}): ${seen()}")
-    }
-
-    /** What is on the screen, for finding out why a button was not there. */
-    private fun seen(): String {
-        val out = ByteArrayOutputStream()
-        device.dumpWindowHierarchy(out)
-        val words = Regex("""(?:text|resource-id|content-desc)="([^"]+)"""").findAll(out.toString())
-        return words.map { it.groupValues[1] }.distinct().take(120).joinToString(" | ")
+        fail("waited $seconds seconds for $what (${model.phase}, ${model.message}): ${device.words}")
     }
 
     private companion object {
