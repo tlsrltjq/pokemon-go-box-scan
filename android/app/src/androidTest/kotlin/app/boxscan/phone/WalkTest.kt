@@ -1,6 +1,7 @@
 package app.boxscan.phone
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.ConnectivityManager
 import android.net.TrafficStats
 import android.net.Uri
@@ -813,16 +814,23 @@ class WalkTest {
         device.waitForIdle()
     }
 
-    /** Swipes until this is on the screen. */
+    /**
+     * Swipes until this is on the screen and rests there. The tools take a screen that the app draws itself for resting
+     * at once: Compose does not tell them of its changes. A touch only stops a list that still runs on.
+     */
     private fun lower(what: BySelector): UiObject2 {
-        repeat(20) {
-            device.wait(Until.findObject(what), 1_000)?.let { return it }
-            swipe(150)
+        var before: Rect? = null
+        repeat(40) {
+            val there: UiObject2? = device.wait(Until.findObject(what), 1_000)
+            val place = there?.let { runCatching { it.visibleBounds }.getOrNull() }  // null when it is gone again
+            if (there != null && place != null && place == before) return there
+            before = place
+            if (there == null) swipe(150) else Thread.sleep(300)
         }
-        missing("$what does not come")
+        missing("$what does not come to rest on the screen")
     }
 
-    /** Presses this, further down, until the app is on that screen: a touch only stops a list that still runs on. */
+    /** Presses this, further down, until the app is on that screen. It says how many touches that took. */
     private fun goTo(screen: Program.Screen, what: BySelector) {
         for (time in 1..3) {
             lower(what).click()
