@@ -156,10 +156,10 @@ final class RecordingTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: left.path))
     }
 
-    /// The end of the film is missing, as when it was not copied to its end.
-    func testWhatComesBeforeTheBrokenPartIsKept() throws {
-        let movie = try film(inPlay: true), whole = try Data(contentsOf: movie)
-        try whole.prefix(whole.count * 7 / 10).write(to: movie)
+    /// The end of the film is missing, as when it was not copied to its end. Every picture before that place is read,
+    /// also those that the decoder had ready when it came to it.
+    func testWhatComesBeforeTheBrokenPartIsKept() async throws {
+        let movie = try film(inPlay: true), lost = try await cut(movie, at: 13)
         let recording = try RecordingReader(movie, folder: working, manifest: Self.manifest, reader: Drawn())
         let saved = try read(recording).get()
         print("broken after", saved.seconds, "seconds:", recording.broken?.localizedDescription ?? "nothing")
@@ -167,7 +167,7 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(saved.measured.stopped, recording.broken?.localizedDescription)
         XCTAssertEqual(saved.pokemon.first?.cp, Made.all[0].cp)
         XCTAssertEqual(saved.pokemon.first?.missing, [])
-        XCTAssertTrue((9..<17).contains(saved.seconds), "\(saved.seconds)")
+        XCTAssertEqual(saved.seconds, lost, accuracy: 0.1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: working.path))
     }
 
@@ -288,6 +288,22 @@ final class RecordingTests: XCTestCase {
         let left = folder.appendingPathComponent("left")
         try FileManager.default.copyItem(at: working, to: left)  // this process still holds the first one's files
         return left
+    }
+
+    /// Cuts a film off in the middle of a picture that begins at `time` or a little later. Says when the first picture
+    /// begins that is lost with it: they lie in the order in which they are decoded, and one that is shown earlier than
+    /// the one before it cannot be decoded without that one.
+    private func cut(_ movie: URL, at time: Double) async throws -> Double {
+        let tracks = try await AVURLAsset(url: movie).loadTracks(withMediaType: .video)
+        let place = try XCTUnwrap(tracks.first?.makeSampleCursorAtFirstSampleInDecodeOrder())
+        while place.presentationTimeStamp.seconds < time { XCTAssertEqual(place.stepInDecodeOrder(byCount: 1), 1) }
+        let bytes = place.currentSampleStorageRange
+        var lost = place.presentationTimeStamp.seconds
+        while place.stepInDecodeOrder(byCount: 1) == 1 { lost = min(lost, place.presentationTimeStamp.seconds) }
+        let file = try FileHandle(forWritingTo: movie)
+        try file.truncate(atOffset: UInt64(bytes.offset + bytes.length / 2))
+        try file.close()
+        return lost
     }
 
     /// Makes a film: each picture from its time on, sent again now and then as a phone does while something moves.

@@ -198,6 +198,9 @@ final class RecordingReader: @unchecked Sendable {
     private func go(through found: Found) throws {
         let second = Double(ScanLimits.ticksPerSecond)
         var tick = min(first, found.ticks), frames = 0, tried = (at: -1, times: 0)
+        // For so many seconds the decoder is asked at once. It reads ahead, and what it has ready is lost when it fails:
+        // up to a dozen pictures, another number each time. In short parts it gives every one before the broken place.
+        var reach = Double.infinity
         note(tick)
         queue.sync {
             writer.measure { $0.recording = found.recording }
@@ -225,7 +228,8 @@ final class RecordingReader: @unchecked Sendable {
         while tick < found.ticks {
             if try !wanted() { return end("사용자가 중지", frames) }
             // A little earlier: what was on the screen at the tick may have begun before it.
-            let (part, output) = try open(found, from: max(0, Double(tick) / second - 0.5))
+            let until = Double(tick) / second + reach
+            let (part, output) = try open(found, from: max(0, Double(tick) / second - 0.5), until: until)
             var shown: CVPixelBuffer?
             while tick < found.ticks, try wanted(resting: false), let sample = output.copyNextSampleBuffer() {
                 autoreleasepool {
@@ -237,12 +241,14 @@ final class RecordingReader: @unchecked Sendable {
             }
             switch part.status {
             case .completed:
-                show(&shown, until: .infinity)
+                show(&shown, until: until)
+            case .failed where reach.isFinite:
+                guard reach > 1 / second else { throw part.error ?? Refusal.unreadable }
+                reach = max(reach / 2, 1 / second)
             case .failed:
                 // The decoder is taken away when the app leaves the front, sometimes before the app is told.
                 tried = (tick, tried.at == tick ? tried.times + 1 : 1)
-                guard tried.times < Self.tries else { throw part.error ?? Refusal.unreadable }
-                Thread.sleep(forTimeInterval: 0.5)
+                if tried.times < Self.tries { Thread.sleep(forTimeInterval: 0.5) } else { reach = 1 }
             default:
                 part.cancelReading()
             }
@@ -256,11 +262,12 @@ final class RecordingReader: @unchecked Sendable {
         end(longer ? "영상이 길어 앞의 \(longest / 60)분만 읽음" : "영상이 끝남", frames)
     }
 
-    /// The recording from a place on. It is decoded at its own size: scaling every frame takes three times as long, and
-    /// only ten of up to sixty frames a second are used.
-    private func open(_ found: Found, from seconds: Double) throws -> (AVAssetReader, AVAssetReaderOutput) {
+    /// The recording from a place on, to its end when `until` is infinite. It is decoded at its own size: scaling every
+    /// frame takes three times as long, and only ten of up to sixty frames a second are used.
+    private func open(_ found: Found, from start: Double, until: Double) throws -> (AVAssetReader, AVAssetReaderOutput) {
         let part = try AVAssetReader(asset: movie)
-        part.timeRange = CMTimeRange(start: CMTime(seconds: seconds, preferredTimescale: 600), duration: .positiveInfinity)
+        part.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), duration: until.isFinite
+            ? CMTime(seconds: until - start, preferredTimescale: 600) : .positiveInfinity)
         let format = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
         let output: AVAssetReaderOutput
         if let turn = found.turn {
