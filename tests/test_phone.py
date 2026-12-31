@@ -14,7 +14,7 @@ from starlette.testclient import TestClient
 
 from boxscan import platforms
 from boxscan.scan import analysis, cleanup, ocr, phone
-from boxscan.scan.fields import HP
+from boxscan.scan.fields import HP, WINDOW_MARKS
 from boxscan.scan.video import run_next
 from boxscan.server.app import create_app
 from boxscan.store import JobStore
@@ -101,6 +101,20 @@ class RuleTests(unittest.TestCase):
                         with self.subTest(screen=case["lines"][0][0], x=x, y=y, title=title, shape=shape):
                             self.assertEqual(phone_cases.answer("screens", {**case, "lines": case["lines"] + lines}),
                                              read)
+            if any(text in WINDOW_MARKS or text.startswith("상세 ") for text, *_ in case["lines"]):
+                continue  # there is a window in this one already
+            # The upright strip: 36 of 390 points wide and 368 long, its marks one above the other, and above them on
+            # brown what the Pokémon before lacks. It has no other words. The game's rows go on right beside it.
+            for x, y in [(.026, .12), (.882, .12), (.026, 1.13), (.882, 1.13)]:
+                for missed, marks in [((), 3), ((), 4), (("조사",), 3), (("기술", "조사", "맥스"), 4)]:
+                    top = .067 + (.077 + .049 * len(missed) if missed else 0)
+                    step = (.877 - top) / marks
+                    lines = [[word, (x + .01) * width, (y + .13 + n * .049) * width, .072 * width, .036 * width]
+                             for n, word in enumerate(missed)]
+                    lines += [[word, (x + .01) * width, (y + top + (n + .5) * step - .018) * width, .072 * width,
+                               .036 * width] for n, word in enumerate(["상세", "기술", "조사", "맥스"][:marks])]
+                    with self.subTest(screen=case["lines"][0][0], x=x, y=y, missed=missed, marks=marks, shape="side"):
+                        self.assertEqual(phone_cases.answer("screens", {**case, "lines": case["lines"] + lines}), read)
 
 
 class Fixture(unittest.TestCase):

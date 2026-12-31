@@ -17,12 +17,16 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("스캔하는 동안") {
+            Section {
                 Toggle("소리로 알리기", isOn: $model.sound)
                 Toggle("다이내믹 아일랜드에 표시", isOn: $model.island)
                 Picker("게임 위 작은 창", selection: $model.shape) {
                     ForEach(StatusWindow.Shape.allCases) { Text($0.name).tag($0) }
                 }
+            } header: {
+                Text("스캔하는 동안")
+            } footer: {
+                Text("세로 띠는 화면 왼쪽 위에 두면 CP와 기술을 가리지 않습니다. 작은 창과 가는 띠는 위에서는 CP를, 아래에서는 게임의 단추를 가립니다.")
             }
             .listRowBackground(Color.surface)
             if program.started != nil {

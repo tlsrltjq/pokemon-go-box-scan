@@ -4,21 +4,33 @@ import SwiftUI
 import UIKit
 
 /// The small window over the game: a Picture in Picture "video" of what has been read. The system decides its place and
-/// size; the user can drag it to another corner, pinch it, or push it off the edge.
+/// size; the user can drag it to another corner, pinch it, or push it off the edge. A new window opens in the corner
+/// where the last one was; before that, at the top right.
 ///
 /// The window is part of the captured screen, so its words must not look like the game's: no CP, no HP, no numbers.
 final class StatusWindow: NSObject {
     enum Shape: String, CaseIterable, Identifiable {
-        case small, strip, none
+        case side, small, strip, none
         var id: String { rawValue }
         var name: String {
             switch self {
+            case .side: "세로 띠"
             case .small: "작은 창"
             case .strip: "가는 띠"
             case .none: "안 띄움"
             }
         }
-        var size: CGSize { self == .strip ? CGSize(width: 480, height: 48) : CGSize(width: 220, height: 84) }
+        /// Only the proportions count. On a screen 390 points wide iOS 27 makes of them 36×368 for `side`, 269×103 for
+        /// `small` and 366×36 for `strip`: no side is shorter than 96 unless the other would then be longer than some
+        /// 368. So every wide window lies over the CP at the top or over the buttons at the bottom, and so does a square
+        /// one. At the top left `side` ends before the names of the moves begin (some 53 points from the edge).
+        var size: CGSize {
+            switch self {
+            case .side: CGSize(width: 36, height: 368)
+            case .small, .none: CGSize(width: 220, height: 84)
+            case .strip: CGSize(width: 480, height: 48)
+            }
+        }
     }
 
     /// Must be on the app's screen when the window opens.
@@ -159,6 +171,10 @@ extension StatusWindow: AVPictureInPictureControllerDelegate, AVPictureInPicture
 
 /// Draws the window's picture on the processor.
 enum StatusPicture {
+    private static let brown = UIColor(red: 0.56, green: 0.30, blue: 0, alpha: 1)
+    private static let green = UIColor(red: 0.11, green: 0.48, blue: 0.25, alpha: 1)
+    private static let ink = UIColor(red: 0.09, green: 0.13, blue: 0.15, alpha: 1)
+
     static func draw(_ state: ScanActivity.ContentState, _ shape: StatusWindow.Shape) -> CVPixelBuffer? {
         let scale: CGFloat = 3, size = shape.size
         let width = Int(size.width * scale), height = Int(size.height * scale)
@@ -178,8 +194,11 @@ enum StatusPicture {
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
 
-        let ground = state.missed != nil ? UIColor(red: 0.56, green: 0.30, blue: 0, alpha: 1)
-            : state.complete ? UIColor(red: 0.11, green: 0.48, blue: 0.25, alpha: 1) : UIColor(Palette.teal)
+        let ground = state.missed != nil ? brown : state.complete ? green : UIColor(Palette.teal)
+        if shape == .side {
+            side(state, size)
+            return buffer
+        }
         ground.setFill()
         UIRectFill(CGRect(origin: .zero, size: size))
         let strip = shape == .strip
@@ -208,10 +227,62 @@ enum StatusPicture {
                 path.stroke()
             }
             text(screen.name, UIFont.systemFont(ofSize: 17, weight: screen.read ? .bold : .medium),
-                 screen.read ? UIColor(red: 0.09, green: 0.13, blue: 0.15, alpha: 1) : .white, .center,
+                 screen.read ? ink : .white, .center,
                  CGRect(x: box.minX, y: box.midY - 11, width: box.width, height: 22))
         }
         return buffer
+    }
+
+    /// The upright strip: a cell for each screen, from the top in the order in which they are looked at. It turns green as
+    /// a whole when all are read. What the Pokémon before this one lacks stands above them on brown.
+    ///
+    /// It has no other words than the names of the screens, and signs: the moves of the game are right beside it, and
+    /// these four words are the ones that are never taken for a move (fields.WINDOW_MARKS).
+    private static func side(_ state: ScanActivity.ContentState, _ size: CGSize) {
+        let all = CGRect(origin: .zero, size: size), end: CGFloat = 26  // the system cuts the ends to a point
+        let ground = state.late ? UIColor(white: 0.32, alpha: 1) : state.complete ? green : UIColor(Palette.teal)
+        ground.setFill()
+        UIRectFill(all)
+        if state.late { return sign("hourglass", 20, CGPoint(x: all.midX, y: all.midY)) }
+
+        var room = all.insetBy(dx: 2, dy: end)
+        if let missed = state.missed {
+            let names = missed.split(separator: "·"), line: CGFloat = 19
+            let block = CGRect(x: 0, y: 0, width: size.width, height: end + 24 + line * CGFloat(names.count) + 6)
+            brown.setFill()
+            UIRectFill(block)
+            sign("arrow.uturn.backward", 15, CGPoint(x: all.midX, y: end + 9))
+            for (index, name) in names.enumerated() {
+                text(String(name), .systemFont(ofSize: 14, weight: .bold), .white, .center,
+                     CGRect(x: 0, y: end + 24 + line * CGFloat(index), width: size.width, height: line))
+            }
+            room = CGRect(x: room.minX, y: block.maxY + 5, width: room.width, height: room.maxY - block.maxY - 5)
+        }
+        if state.complete { return sign("checkmark", 22, CGPoint(x: room.midX, y: room.midY)) }
+        let gap: CGFloat = 4, count = CGFloat(state.screens.count)
+        let piece = (room.height - gap * (count - 1)) / count
+        for (index, screen) in state.screens.enumerated() {
+            let box = CGRect(x: room.minX, y: room.minY + CGFloat(index) * (piece + gap), width: room.width,
+                             height: piece)
+            let path = UIBezierPath(roundedRect: box.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 6)
+            if screen.read {
+                UIColor(Palette.sun).setFill()
+                path.fill()
+            } else {
+                UIColor.white.withAlphaComponent(0.55).setStroke()
+                path.lineWidth = 1.5
+                path.stroke()
+            }
+            text(screen.name, .systemFont(ofSize: 14, weight: screen.read ? .bold : .medium),
+                 screen.read ? ink : .white, .center, CGRect(x: 0, y: box.midY - 9, width: size.width, height: 18))
+        }
+    }
+
+    private static func sign(_ name: String, _ size: CGFloat, _ middle: CGPoint) {
+        let shape = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
+        guard let image = UIImage(systemName: name, withConfiguration: shape)?
+            .withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
+        image.draw(at: CGPoint(x: middle.x - image.size.width / 2, y: middle.y - image.size.height / 2))
     }
 
     /// A bold font of this size, or a smaller one when the words need more than this width.

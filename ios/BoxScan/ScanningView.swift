@@ -18,15 +18,22 @@ struct ScanningView: View {
                 }
                 if model.shape != .none {
                     Card(title: "게임 위에 뜨는 창") {
-                        StatusWindowPreview(window: model.window)
-                            .aspectRatio(model.shape.size, contentMode: .fit)
-                            .frame(maxWidth: model.shape == .small ? 220 : .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                        Text("이름과 CP를 가리면 왼쪽 위로 끌어다 놓거나, 화면 밖으로 밀어 접어 두세요. 접어도 소리로 알려 줍니다.")
-                            .font(.footnote)
-                            .foregroundStyle(Color.quiet)
-                        Button("게임으로 가도 안 뜨면 여기서 띄우기", action: model.window.open)
-                            .font(.subheadline.weight(.semibold))
+                        if model.shape == .side {
+                            HStack(alignment: .top, spacing: 14) {
+                                window.frame(width: 25)
+                                VStack(alignment: .leading, spacing: 12) {
+                                    Text("읽은 화면의 칸이 노랗게 차고, 다 읽으면 전체가 초록색이 됩니다. 위쪽에 갈색으로 나오는 것은 앞 "
+                                         + "포켓몬에서 못 읽은 화면입니다.")
+                                        .font(.subheadline)
+                                    aboutWindow("처음에 한 번 화면 왼쪽 위로 끌어다 놓으세요. 다음에도 거기서 뜹니다. 창 없이 소리만 들으려면 "
+                                                + "설정에서 '안 띄움'을 고르세요.")
+                                }
+                            }
+                        } else {
+                            window.frame(maxWidth: model.shape == .small ? 220 : .infinity)
+                            aboutWindow("화면 위쪽에서는 CP를, 아래쪽에서는 게임의 단추를 가립니다. 화면 옆으로 밀어 접어 두면 소리로만 알려 "
+                                        + "줍니다.")
+                        }
                     }
                 }
                 Card(title: model.pokemon.isEmpty ? "아직 읽은 포켓몬이 없습니다" : "읽은 포켓몬 \(model.pokemon.count)마리") {
@@ -54,6 +61,20 @@ struct ScanningView: View {
         .toolbarBackground(Color.bar, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+
+    private var window: some View {
+        StatusWindowPreview(window: model.window)
+            .aspectRatio(model.shape.size, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder private func aboutWindow(_ words: String) -> some View {
+        Text(words)
+            .font(.footnote)
+            .foregroundStyle(Color.quiet)
+        Button("게임으로 가도 안 뜨면 여기서 띄우기", action: model.window.open)
+            .font(.subheadline.weight(.semibold))
     }
 }
 

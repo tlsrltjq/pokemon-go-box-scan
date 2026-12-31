@@ -58,7 +58,8 @@ final class ScanModel: ObservableObject {
     var turned: () -> Void = {}
 
     @AppStorage("sound") var sound = true
-    @AppStorage("window") var shape = StatusWindow.Shape.small
+    // Not the older key "window": the upright strip shall come up where another shape was chosen before it existed.
+    @AppStorage("windowShape") var shape = StatusWindow.Shape.side
     @AppStorage("island") var island = true
     /// Not remembered: it is about this one scan.
     @Published var allShiny = false

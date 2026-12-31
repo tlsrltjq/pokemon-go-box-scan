@@ -80,9 +80,12 @@ enum Fields {
     private static let middleCost = Pattern(#"^[^가-힣]{0,3}\d{1,3}$"#)
     private static let moveHeader = Pattern(#"체육관|채육관|제육|레이드|레미드"#)
     private static let statusBar = 0.1
-    // The words of the app's own window, which is in the pictures (ios/BoxScan/StatusWindow.swift).
+    // The words of the app's own window, which is in the pictures (ios/BoxScan/StatusWindow.swift): side by side with
+    // the Pokémon's name above them or to their right, or in the upright strip one above the other, in a column at the
+    // edge of the screen, and nothing else.
     private static let windowMarks: Set<String> = ["상세", "기술", "조사", "맥스"]
     private static let windowFirstMark = Pattern(#"^상세(?:\s|$)"#)
+    private static let windowColumn = 0.13
     private static let head = 0.9
     private static let buttons: Set<String> = [
         "해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화",
@@ -128,7 +131,20 @@ enum Fields {
     /// Move rows, top to bottom (fields.parse_moves). The small digits of the power are missed more often than the
     /// name. The computer then takes the name when the species can learn the move; the phone has no list of these and
     /// counts every name.
-    static func moves(_ lines: [TextLine], width: Double) -> Moves {
+    static func moves(_ all: [TextLine], width: Double) -> Moves {
+        func isMark(_ line: TextLine) -> Bool {
+            windowMarks.contains(line.text.stripped) || windowFirstMark.matches(line.text.stripped)
+        }
+        func onRow(of line: TextLine, _ other: TextLine) -> Bool {
+            abs(other.centreY - line.centreY) <= max(8, line.height * 0.6)
+        }
+        let marks = all.filter(isMark), lines = all.filter { !isMark($0) }
+        let sideBySide = marks.enumerated().filter { index, mark in
+            windowFirstMark.matches(mark.text.stripped)
+                && (mark.right > windowColumn * width && mark.left < (1 - windowColumn) * width
+                    || !windowMarks.contains(mark.text.stripped)
+                    || marks.enumerated().contains { $0.offset != index && onRow(of: mark, $0.element) })
+        }.map(\.element)
         let maxPart = lines.filter { maxHeader.matches($0.text.stripped) }.map(\.centreY).min() ?? Double.infinity
         var rows: [Row] = []
         for (index, line) in lines.enumerated() {
@@ -144,9 +160,7 @@ enum Fields {
             }
             if line.left > 0.3 * width || !moveName.matches(name) || buttons.contains(name)
                 || line.centreY < statusBar * width { continue }
-            let sameRow = lines.enumerated().filter {
-                $0.offset != index && abs($0.element.centreY - line.centreY) <= max(8, line.height * 0.6)
-            }.map(\.element)
+            let sameRow = lines.enumerated().filter { $0.offset != index && onRow(of: line, $0.element) }.map(\.element)
             if sameRow.contains(where: { cost.matches($0.text) }) { continue }
             if sameRow.contains(where: {
                 0.3 * width < $0.left && $0.right < 0.7 * width && middleCost.matches($0.text.stripped)
@@ -154,12 +168,11 @@ enum Fields {
             let atRight = sameRow.filter { $0.left > 0.7 * width }
             let powers = atRight.compactMap { power.search($0.text.stripped) }
             if atRight.isEmpty {
-                // The app's own window has its marks below the name, its strip to the left of it.
-                let marks = lines.filter {
+                // The app's own window has its marks below the name, its flat strip to the left of it.
+                let inWindow = sideBySide.contains {
                     0 < $0.centreY - line.centreY && $0.centreY - line.centreY <= 3 * line.height
-                } + sameRow.filter { $0.left < line.left }
-                let inWindow = windowMarks.contains(name)
-                    || marks.contains { windowFirstMark.matches($0.text.stripped) }
+                        || onRow(of: line, $0) && $0.left < line.left
+                }
                 if !spaced, !inWindow, !plusName.matches(line.text),
                    !maxMove.matches(name), line.centreY < maxPart {
                     rows.append(Row(name: name, plus: false, y: line.centreY, height: line.height, alone: true))

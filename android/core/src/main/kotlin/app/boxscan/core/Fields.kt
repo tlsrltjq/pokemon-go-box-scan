@@ -81,9 +81,11 @@ object Fields {
     private val moveHeader = Pattern("""체육관|채육관|제육|레이드|레미드""")
     private const val STATUS_BAR = 0.1
 
-    // The words of the app's own window, which is in the iPhone's pictures.
+    // The words of the app's own window, which is in the iPhone's pictures: side by side with the Pokémon's name above
+    // them or to their right, or one above the other in a column at the edge of the screen and nothing else.
     private val windowMarks = setOf("상세", "기술", "조사", "맥스")
     private val windowFirstMark = Pattern("""^상세(?:\s|$)""")
+    private const val WINDOW_COLUMN = 0.13
     private const val HEAD = 0.9
     private val buttons = setOf(
         "해방", "해빙", "해벙", "애방", "해바", "해밤", "강화", "강차", "감화", "교환", "교한", "교체", "합체", "진화",
@@ -137,7 +139,20 @@ object Fields {
      * The computer then takes the name when the species can learn the move; the phone has no list of these and counts
      * every name.
      */
-    internal fun moves(lines: List<TextLine>, width: Double): Moves {
+    internal fun moves(all: List<TextLine>, width: Double): Moves {
+        fun isMark(line: TextLine) =
+            line.text.trim() in windowMarks || windowFirstMark.matches(line.text.trim())
+        fun onRowOf(line: TextLine, other: TextLine) =
+            abs(other.centreY - line.centreY) <= max(8.0, line.height * 0.6)
+        val marks = all.filter { isMark(it) }
+        val lines = all.filter { !isMark(it) }
+        val sideBySide = marks.filterIndexed { index, mark ->
+            windowFirstMark.matches(mark.text.trim()) && (
+                mark.right > WINDOW_COLUMN * width && mark.left < (1 - WINDOW_COLUMN) * width ||
+                    mark.text.trim() !in windowMarks ||
+                    marks.withIndex().any { (other, it) -> other != index && onRowOf(mark, it) }
+                )
+        }
         val maxPart = lines.filter { maxHeader.matches(it.text.trim()) }.minOfOrNull { it.centreY }
         val found = mutableListOf<Row>()
         for ((index, line) in lines.withIndex()) {
@@ -154,9 +169,7 @@ object Fields {
             if (line.left > 0.3 * width || !moveName.matches(name) || name in buttons ||
                 line.centreY < STATUS_BAR * width
             ) continue
-            val sameRow = lines.filterIndexed { other, it ->
-                other != index && abs(it.centreY - line.centreY) <= max(8.0, line.height * 0.6)
-            }
+            val sameRow = lines.filterIndexed { other, it -> other != index && onRowOf(line, it) }
             if (sameRow.any { cost.matches(it.text) }) continue
             if (sameRow.any { 0.3 * width < it.left && it.right < 0.7 * width && middleCost.matches(it.text.trim()) }) {
                 continue
@@ -164,11 +177,11 @@ object Fields {
             val atRight = sameRow.filter { it.left > 0.7 * width }
             val powers = atRight.mapNotNull { power.search(it.text.trim()) }
             if (atRight.isEmpty()) {
-                // The app's own window has its marks below the name, its strip to the left of it.
-                val marks = lines.filter {
-                    0 < it.centreY - line.centreY && it.centreY - line.centreY <= 3 * line.height
-                } + sameRow.filter { it.left < line.left }
-                val inWindow = name in windowMarks || marks.any { windowFirstMark.matches(it.text.trim()) }
+                // The app's own window has its marks below the name, its flat strip to the left of it.
+                val inWindow = sideBySide.any {
+                    0 < it.centreY - line.centreY && it.centreY - line.centreY <= 3 * line.height ||
+                        onRowOf(line, it) && it.left < line.left
+                }
                 if (!spaced && !inWindow && !plusName.matches(line.text) && !maxMove.matches(name) &&
                     (maxPart == null || line.centreY < maxPart)
                 ) found.add(Row(name, false, line.centreY, line.height, alone = true))

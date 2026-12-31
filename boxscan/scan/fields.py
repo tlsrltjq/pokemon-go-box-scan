@@ -87,9 +87,12 @@ MOVE_HEADER = re.compile(r"체육관|채육관|제육|레이드|레미드")
 # as the power, so 해무기 got a charged attack "츜결" with power 79). No move row is that high: the
 # band is a share of the width so that it holds for 332 and 720 px wide frames.
 STATUS_BAR = 0.1
-# The iPhone app's own window over the game is in its pictures too: the Pokémon's name and right under it a mark for
-# each screen (ios/BoxScan/StatusWindow.swift). They are no names of moves.
+# The iPhone app's own window over the game is in its pictures too, with a mark for each screen
+# (ios/BoxScan/StatusWindow.swift). These words are no names of moves. In the small window and the flat strip the marks
+# stand side by side, with the Pokémon's name above them or to their right. In the upright strip they stand one above
+# the other in a column at the edge of the screen, right beside the rows of the game, and there are no other words.
 WINDOW_MARKS = {"상세", "기술", "조사", "맥스"}
+WINDOW_COLUMN = 0.13  # a share of the width; on an iPhone 17e the upright strip ends at 0.118
 WINDOW_FIRST_MARK = re.compile(r"^상세(?:\s|$)")
 
 
@@ -108,6 +111,16 @@ def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -
     def centre(line):
         return line["box"][1] + line["box"][3] / 2
 
+    def on_row_of(line, other):
+        return abs(centre(other) - centre(line)) <= max(8, line["box"][3] * 0.6)
+
+    marks = [line for line in lines
+             if line["text"].strip() in WINDOW_MARKS or WINDOW_FIRST_MARK.match(line["text"].strip())]
+    lines = [line for line in lines if not any(line is mark for mark in marks)]
+    side_by_side = [mark for mark in marks if WINDOW_FIRST_MARK.match(mark["text"].strip()) and (
+        mark["box"][0] + mark["box"][2] > WINDOW_COLUMN * width and mark["box"][0] < (1 - WINDOW_COLUMN) * width
+        or mark["text"].strip() not in WINDOW_MARKS
+        or any(other is not mark and on_row_of(mark, other) for other in marks))]
     headers = [centre(line) for line in lines if MOVE_HEADER.search(line["text"])]
     max_header = min((centre(line) for line in lines if MAX_HEADER.match(line["text"].strip())), default=None)
     rows = []
@@ -124,8 +137,7 @@ def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -
             name = "10" + name  # "• 10만볼트": the digits are part of the name, not an icon
         if x > 0.3 * width or not MOVE_NAME.match(name) or name in BUTTONS or centre(line) < STATUS_BAR * width:
             continue
-        same_row = [other for other in lines if other is not line
-                    and abs(centre(other) - centre(line)) <= max(8, h * 0.6)]
+        same_row = [other for other in lines if other is not line and on_row_of(line, other)]
         if any(COST.search(other["text"]) for other in same_row):
             continue
         if any(0.3 * width < other["box"][0] and other["box"][0] + other["box"][2] < 0.7 * width
@@ -137,11 +149,9 @@ def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -
             continue
         if not powers and not any(other["box"][0] > 0.7 * width for other in same_row):
             plus = bool(re.search(r"[가-힣]\s*\+", line["text"]))
-            # The app's own window has its marks below the name, its strip to the left of it.
-            in_window = name in WINDOW_MARKS or any(
-                WINDOW_FIRST_MARK.match(other["text"].strip())
-                and (0 < centre(other) - centre(line) <= 3 * h or other in same_row and other["box"][0] < x)
-                for other in lines)
+            # The app's own window has its marks below the name, its flat strip to the left of it.
+            in_window = any(0 < centre(mark) - centre(line) <= 3 * h or on_row_of(line, mark) and mark["box"][0] < x
+                            for mark in side_by_side)
             if not plus and not in_window and not MAX_MOVE.match(name) \
                     and (max_header is None or centre(line) < max_header):
                 rows.append({"name": name, "power": None, "mega_plus": False, "boost": None, "boost_kind": None,

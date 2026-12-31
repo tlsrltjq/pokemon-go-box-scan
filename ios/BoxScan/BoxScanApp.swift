@@ -62,8 +62,8 @@ enum Pretend {
             manifest.measured = Measurements(
                 textRuns: 148, textRunsBehind: 148, textSeconds: 41.4, textSlowest: 0.6, textWaiting: 2, screens: 9120,
                 screenFormat: "720×1560 420f", stopped: "사용자가 중지", heat: ["0초 보통", "140초 조금 따뜻함"],
-                batteryStart: 0.82, batteryEnd: 0.79, memoryMegabytes: 92, window: "작은 창 열림",
-                windowSize: "540×206", details: 40, detailsUnread: 2, appraised: 3, appraisedUnread: 0)
+                batteryStart: 0.82, batteryEnd: 0.79, memoryMegabytes: 92, window: "세로 띠 열림",
+                windowSize: "36×368", details: 40, detailsUnread: 2, appraised: 3, appraisedUnread: 0)
             let scan = SavedScan(url: URL(fileURLWithPath: "/박스 스캔.boxscan"), manifest: manifest, bytes: 14_200_000)
             model.pretend(saved: scan)
             program.way = [.record(scan.id)]
