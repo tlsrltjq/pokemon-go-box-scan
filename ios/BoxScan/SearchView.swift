@@ -36,7 +36,7 @@ struct SearchView: View {
         static let all: [Screen] = {
             let notes = ["": "화면을 읽어 박스에 넣기", "box": "저장한 포켓몬 목록", "raid": "보스별 혼자 최단 처치 파티",
                          "max": "다이맥스·거다이맥스 파티", "events": "이벤트 달력·레이드 일정",
-                         "research": "필드 리서치 보상과 100% CP", "growth": "키울 순서와 달성 여부",
+                         "research": "필드 리서치 보상과 100% CP", "growth": "키울 순서 뽑기, 저장한 목표",
                          "rankings": "타입별 어태커·탱커 순위"]
             return Part.allCases.flatMap { part in
                 part.pages.map { Screen(part: part, page: $0, note: notes[$0.path] ?? "") }
