@@ -425,7 +425,7 @@ main.wide { max-width: 96rem; }
 .entry-list .cp { font-size: 1rem; font-weight: 800; }
 .entry-list .cp small, .entry-head .cp small { display: inline; font-size: .7rem; font-weight: 500; color: var(--muted); }
 .entry-list .percent { font-size: .86rem; font-weight: 700; }
-.list-note { display: flex; justify-content: space-between; gap: .6rem; margin: .55rem 0 .5rem; font-size: .82rem; color: var(--muted); }
+.list-note { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin: .55rem 0 .5rem; font-size: .82rem; color: var(--muted); }
 .list-note .link-button { color: var(--text); font-size: inherit; font-weight: 600; text-underline-offset: .2em; }
 .rows-end { height: 1px; }
 .empty { padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
@@ -866,7 +866,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .35); }
 .agenda-day h3 { font-size: .95rem; margin: 0 0 .3rem; }
 @media (max-width: 44rem) {
   .event-row { grid-template-columns: auto minmax(0, 1fr); }
-  .event-when { grid-column: 2; text-align: left; white-space: normal; }
+  .event-when { grid-column: 2; text-align: left; white-space: normal; word-break: keep-all; }
   .today-more { margin-left: 0; }
 }
 .tier-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
