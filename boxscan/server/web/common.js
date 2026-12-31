@@ -499,20 +499,22 @@ document.addEventListener("DOMContentLoaded", () => {
   bar.append(trigger);
 });
 
-// "포켓몬 이미지 받기": shows how many images are missing and fetches them on a press.
+// "포켓몬 이미지 받기": shows how many images are missing and fetches them on a press. The images that the source did not
+// have are looked for again after a month; then the button offers that.
 function spriteDownloader(holder) {
   if (IN_APP) { holder.hidden = true; return; }
   const button = element("button", { type: "button", class: "secondary" }, "포켓몬 이미지 확인 중");
   const note = element("span", { class: "muted sprite-note", role: "status" });
   holder.replaceChildren(button, note);
   const show = info => {
-    button.disabled = info.missing === 0;
-    button.textContent = info.missing ? `포켓몬 이미지 받기 (${info.missing}개, 인터넷 접속)` : "포켓몬 이미지 모두 받음";
-    note.textContent = info.stored ? `저장된 이미지 ${info.stored}개 · ${info.bytes < 1024 * 1024 ? `${Math.ceil(info.bytes / 1024)}KB` : `${(info.bytes / 1024 / 1024).toFixed(1)}MB`}` : "";
+    button.disabled = !info.missing && !info.again;
+    button.textContent = info.missing ? `포켓몬 이미지 받기 (${info.missing.toLocaleString()}개, 인터넷 접속)`
+      : info.again ? "새 포켓몬 이미지 확인 (인터넷 접속)" : info.wanted ? "포켓몬 이미지 모두 받음" : "포켓몬 이미지 받기";
+    note.textContent = !info.wanted ? "기준 데이터를 받은 뒤에 받을 수 있습니다."
+      : info.stored ? `저장된 이미지 ${info.stored.toLocaleString()}개 · ${info.bytes < 1024 * 1024 ? `${Math.ceil(info.bytes / 1024)}KB` : `${(info.bytes / 1024 / 1024).toFixed(1)}MB`}` : "";
   };
-  // Asked only once the button is on screen (a folded section or the box's tool window): counting the wanted
-  // images walks the box, the boss lists and every type ranking, 0.2 s alone and up to 1 s while the page's
-  // other requests run (2026-12-09), on every page that has the button.
+  // Asked only once the button is on screen (a folded section or the box's tool window): five pages have it, and few
+  // visits need it.
   const seen = new IntersectionObserver(found => {
     if (!found.some(item => item.isIntersecting)) return;
     seen.disconnect();
@@ -522,12 +524,18 @@ function spriteDownloader(holder) {
   button.addEventListener("click", async () => {
     button.disabled = true;
     button.textContent = "이미지를 받고 있습니다";
+    note.textContent = "처음 받을 때는 몇 분 걸릴 수 있습니다.";
     try {
       const result = await jsonResponse(await fetch("api/sprites/download", { method: "POST" }));
       show(result);
-      note.textContent = `${result.saved}개 받음` + (result.not_found ? ` · 출처에 없는 ${result.not_found}개는 글자로 표시` : "") +
-        (result.failed ? ` · 실패 ${result.failed}개` : "") + " · 새로 고치면 보입니다.";
-      setTimeout(() => location.reload(), 1200);
+      if (result.failed && !result.saved) {
+        note.textContent = `이미지를 받지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요: ${result.errors[0]}`;
+        return;
+      }
+      note.textContent = (result.saved ? `${result.saved.toLocaleString()}개 받음` : "새로 받을 이미지가 없습니다") +
+        (result.not_found ? ` · 출처에 없는 모습 ${result.not_found.toLocaleString()}개는 기본 모습으로 보입니다` : "") +
+        (result.failed ? ` · ${result.failed.toLocaleString()}개는 받지 못해, 다시 누르면 이어서 받습니다` : "");
+      if (result.saved && !result.failed) setTimeout(() => location.reload(), 1200);
     } catch (error) {
       note.textContent = error.message;
       button.disabled = false;

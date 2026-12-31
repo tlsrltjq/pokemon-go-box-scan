@@ -32,7 +32,7 @@ if __name__ == "__main__":
 from boxscan.battle import bosses  # noqa: E402
 from boxscan.box import profiles  # noqa: E402
 from boxscan.box.box import DATABASE, BoxStore  # noqa: E402
-from boxscan.gamedata import level, reference  # noqa: E402
+from boxscan.gamedata import level, reference, sprites  # noqa: E402
 from boxscan.gamedata.reference import BaseStats, Reference  # noqa: E402
 
 STAMP = "seed.json"
@@ -207,6 +207,11 @@ def game(data_dir: Path, out: Path) -> dict:
     return _stamp(out, False, _boss(out), 0, version)
 
 
+def pictures_left(data_dir: Path) -> int:
+    """How many Pokémon pictures nobody has looked for on this computer yet. The app fetches none by itself."""
+    return sprites.status(data_dir, sprites.known(reference.load(data_dir)))["missing"]
+
+
 def _game_data(data_dir: Path, out: Path, version: str) -> None:
     """The game data that the program reads (not the downloaded originals, 20 MB), and the saved boss lists and
     calendars."""
@@ -253,6 +258,10 @@ def main() -> None:
     size = sum(path.stat().st_size for path in asked.out.rglob("*") if path.is_file())
     print(f"{asked.out}: {'made-up' if info['made_up'] else 'copied'} seed, box {info['box']}, "
           f"reference {info['reference']}, {size / 1e6:.1f} MB")
+    if asked.kind == "copy" and (left := pictures_left(asked.data)):
+        # To the error output: it writes a letter that the console does not know as \x…, where the other one stops.
+        print(f"{left} pictures are not in it: press 포켓몬 이미지 받기 on the computer's page of the box, "
+              "and then make this again", file=sys.stderr)
 
 
 if __name__ == "__main__":

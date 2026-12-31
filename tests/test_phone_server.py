@@ -4,8 +4,10 @@ import contextlib
 import errno
 import io
 import json
+import os
 import re
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -700,6 +702,17 @@ class SeedTests(unittest.TestCase):
             "sprites/1.png"]))
         self.assertEqual(self.rows(self.root / "seed"), 10)
         self.assertEqual(reference.to_json(reference.load(self.root / "seed")), reference.to_json(reference.load(data)))
+
+    def test_whoever_builds_the_app_hears_of_missing_pictures(self):
+        """The app fetches none itself. The build goes on, also where the console does not know the letters."""
+        data = self.computer()
+        left = 2 * len(reference.load(data).stats) - 1  # plain and shiny; one is there
+        for console in ("utf-8", "cp949", "ascii"):
+            made = subprocess.run(
+                [sys.executable, str(Path(phone_seed.__file__)), "copy", str(data), str(self.root / "seed")],
+                capture_output=True, env={**os.environ, "PYTHONIOENCODING": console})
+            self.assertEqual(made.returncode, 0, made.stderr)
+            self.assertTrue(made.stderr.startswith(f"{left} pictures are not in it".encode()), made.stderr)
 
     def test_made_up_raids_can_be_calculated(self):
         phone_seed.made_up(self.root / "seed", species=8, box=10)
