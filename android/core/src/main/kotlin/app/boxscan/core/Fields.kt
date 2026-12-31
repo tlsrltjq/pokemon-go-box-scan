@@ -163,8 +163,13 @@ object Fields {
                 spaced = moveName.matches(compact)
                 if (spaced) name = compact
             }
-            if (name.startsWith("만") && Pattern("""(?<!\d)1[0O]\s*""" + Regex.escape(name)).matches(line.text)) {
-                name = "10$name"  // "• 10만볼트": the digits are part of the name, not an icon
+            if (name.startsWith("만")) {
+                // "• 10만볼트": the digits are part of the name, not an icon. Also in "10 만 볼 트" and "• 10만볼트 그",
+                // where the letters of the name have spaces between them in the line.
+                val letters = name.map { Regex.escape(it.toString()) }
+                if (Pattern("""(?<!\d)1[0O]\s*""" + letters.joinToString("""\s*""")).matches(line.text)) {
+                    name = "10$name"
+                }
             }
             if (line.left > 0.3 * width || !moveName.matches(name) || name in buttons ||
                 line.centreY < STATUS_BAR * width

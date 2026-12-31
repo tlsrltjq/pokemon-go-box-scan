@@ -377,11 +377,12 @@ class FieldParserTests(unittest.TestCase):
         self.assertIsNone(parse_types(boxed(*row, ("얼음", 40, 403, 18, 11)), 332))  # not in the middle
 
     def test_ten_man_move_keeps_its_digits(self):
-        lines = boxed(("체육관 배틀 & 레이드배틀", 63, 400, 94, 11), ("테스트펀치", 43, 435, 50, 16), ("12", 290, 434, 16, 14),
-                      ("• 10만볼트 |", 37, 463, 70, 16), ("90", 288, 464, 18, 14))
-        names = [m["name"] for m in parse_frame(lines, 332)["moves"]]
-        self.assertIn("10만볼트", names)
-        self.assertNotIn("만볼트", names)
+        # The third: the type's icon read as a letter. The fourth: spaces between the letters, as Windows OCR gives them.
+        for text, name in (("• 10만볼트 |", "10만볼트"), ("5 1O만볼트", "10만볼트"), ("• 10만볼트 그", "10만볼트그"),
+                           ("10 만 볼 트", "10만볼트"), ("0 만 볼 트", "만볼트"), ("210만볼트", "만볼트")):
+            lines = boxed(("체육관 배틀 & 레이드배틀", 63, 400, 94, 11), ("테스트펀치", 43, 435, 50, 16),
+                          ("12", 290, 434, 16, 14), (text, 37, 463, 70, 16), ("90", 288, 464, 18, 14))
+            self.assertEqual([m["name"] for m in parse_frame(lines, 332)["moves"]], ["테스트펀치", name], text)
 
     def test_a_different_code_starts_a_new_individual(self):
         frames = [frame(n, "CP1000", code) for n, code in ((1, "PK1"), (2, "PK1"), (3, "PK2"), (4, "PK2"))]

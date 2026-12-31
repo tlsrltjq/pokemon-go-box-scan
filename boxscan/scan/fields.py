@@ -133,8 +133,10 @@ def parse_moves(lines: list[dict], width: int | None, name_only: bool = False) -
         spaced = not MOVE_NAME.match(name) and bool(MOVE_NAME.match(compact := re.sub(r"\s+", "", name)))
         if spaced:
             name = compact
-        if name.startswith("만") and re.search(r"(?<!\d)1[0O]\s*" + re.escape(name), line["text"]):
-            name = "10" + name  # "• 10만볼트": the digits are part of the name, not an icon
+        # "• 10만볼트": the digits are part of the name, not an icon. Also in "10 만 볼 트" and "• 10만볼트 그", where
+        # the letters of the name have spaces between them in the line.
+        if name.startswith("만") and re.search(r"(?<!\d)1[0O]\s*" + r"\s*".join(map(re.escape, name)), line["text"]):
+            name = "10" + name
         if x > 0.3 * width or not MOVE_NAME.match(name) or name in BUTTONS or centre(line) < STATUS_BAR * width:
             continue
         same_row = [other for other in lines if other is not line and on_row_of(line, other)]

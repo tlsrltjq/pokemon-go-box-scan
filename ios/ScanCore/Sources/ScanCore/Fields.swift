@@ -154,9 +154,13 @@ enum Fields {
                 spaced = moveName.matches(compact)
                 if spaced { name = compact }
             }
-            if name.hasPrefix("만"),
-               Pattern(#"(?<!\d)1[0O]\s*"# + NSRegularExpression.escapedPattern(for: name)).matches(line.text) {
-                name = "10" + name  // "• 10만볼트": the digits are part of the name, not an icon
+            if name.hasPrefix("만") {
+                // "• 10만볼트": the digits are part of the name, not an icon. Also in "10 만 볼 트" and "• 10만볼트 그",
+                // where the letters of the name have spaces between them in the line.
+                let letters = name.map { NSRegularExpression.escapedPattern(for: String($0)) }
+                if Pattern(#"(?<!\d)1[0O]\s*"# + letters.joined(separator: #"\s*"#)).matches(line.text) {
+                    name = "10" + name
+                }
             }
             if line.left > 0.3 * width || !moveName.matches(name) || buttons.contains(name)
                 || line.centreY < statusBar * width { continue }
